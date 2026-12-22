@@ -16,6 +16,7 @@ import os
 import secrets
 import socketserver
 import sys
+import threading
 import webbrowser
 from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +27,7 @@ from urllib.parse import unquote, urlsplit
 _FRONTEND_DIR = Path(__file__).resolve().parent
 if str(_FRONTEND_DIR) not in sys.path:
     sys.path.insert(0, str(_FRONTEND_DIR))
+import batch
 import academic  # noqa: E402
 import llama_wrapper  # noqa: E402
 import qq_sync  # noqa: E402
@@ -507,6 +509,7 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
             "bootstrap",
             "qq/overview",
             "qq/sync",
+            "academic/status", "academic/run", "academic/configure", "academic/ignore",
             "academic/extract",
             "academic/save",
             "academic/list",
@@ -632,7 +635,7 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         if length < 0:
             self._send_json(400, {"error": "invalid_request"})
             return
-        if length > MAX_ACADEMIC_BODY_BYTES:
+        if length > (MAX_SNAPSHOT_BYTES if action == "run" else MAX_ACADEMIC_BODY_BYTES):
             self.close_connection = True
             self._send_json(413, {"error": "payload_too_large"})
             return
@@ -666,7 +669,10 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
                 )
                 return
 
-        result = academic.handle(action, body, server.academic_db_path)
+        if action in ("status", "run", "configure", "ignore"):
+            result = server.batch.handle(action, body)
+        else:
+            result = academic.handle(action, body, server.academic_db_path)
         self._send_json(200, result)
 
     def _send_bytes(
@@ -726,6 +732,7 @@ class MessageCenterServer(ThreadingHTTPServer):
             if llama_supervisor is not None
             else llama_wrapper.LocalLlamaSupervisor()
         )
+        self.batch = batch.Batch(self)
         super().__init__(server_address, MessageCenterHandler)
         self.port = int(self.server_address[1])
 
@@ -742,6 +749,7 @@ class MessageCenterServer(ThreadingHTTPServer):
 
     def server_close(self) -> None:
         try:
+            self.batch.stop.set()
             supervisor = getattr(self, "llama_supervisor", None)
             if supervisor is not None:
                 supervisor.shutdown()
@@ -826,6 +834,7 @@ def main(argv: list[str] | None = None) -> int:
             )
 
     try:
+        threading.Thread(target=server.batch.schedule, daemon=True).start()
         server.serve_forever(poll_interval=0.25)
     except KeyboardInterrupt:
         pass
