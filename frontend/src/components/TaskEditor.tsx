@@ -79,12 +79,17 @@ export function TaskEditor({ token, task, items, onSaved, onClose }: Props) {
       return;
     }
     setBusy('ai');
-    const result = await postAcademic<{ minutes: number; deadline: string; location: string; reason: string }>(
-      token, 'suggest-task', { id: task.id, version: task.version, note: note.trim(), deadline: dl, location: location.trim() },
+    const result = await postAcademic<{ minutes: number; deadline: string; location: string; reason: string; slot?:Task['slot'] }>(
+      token, 'suggest-task', { id: task.id, version: task.version, note: note.trim(), deadline: dl, location: location.trim(),
+        slot:slot && {date:slot.date,start:Number(slot.start),end:Number(slot.end)} },
     );
     if (result.ok) {
       setMinutes(String(result.data.minutes));
-      setDeadline(result.data.deadline);
+      const next = result.data.slot;
+      if (slot && next && (next.date !== slot.date || String(next.start) !== slot.start || String(next.end) !== slot.end)) {
+        editSlot({date:next.date,start:String(next.start),end:String(next.end)});
+      }
+      if (!slot) setDeadline(result.data.deadline);
       setLocation(result.data.location);
       setReason(result.data.reason);
     } else setError(result.error);
@@ -129,10 +134,10 @@ export function TaskEditor({ token, task, items, onSaved, onClose }: Props) {
           标题
           <input className={INPUT} value={title} onChange={(e) => setTitle(e.target.value)} disabled={busy !== null} />
         </label>
-        <label className="block text-xs text-muted">
+        {!slot && <label className="block text-xs text-muted">
           截止时间
           <input className={INPUT} value={deadline} onChange={(e) => setDeadline(e.target.value)} placeholder="YYYY-MM-DD 或 YYYY-MM-DD HH:MM" disabled={busy !== null} />
-        </label>
+        </label>}
         <label className="block text-xs text-muted">
           地点
           <input className={INPUT} value={location} onChange={(e) => setLocation(e.target.value)} disabled={busy !== null} />

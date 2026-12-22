@@ -71,11 +71,20 @@ def suggest(server, action, body, now):
                 if t['id'] == body['id'] and t['version'] == body['version'])
     data.update({k: task[k] for k in ('course', 'title', 'kind', 'requirements')})
     data.update(deadline=academic._normalize_deadline(body['deadline']), location=clean(body['location']))
-    raw = model(server, '按用户补充调整当前任务，返回 minutes(剩余工作分钟正整数，考虑开卷等条件)，'
+    if task.get('slot'):
+        data['slot'] = body.get('slot') or task['slot']
+    raw = model(server, '若输入有slot则同时返回slot对象，按明确调课信息修正date、start、end，'
+                '其余保留原节次。五大节依次对应1-2、3-4、5-6、7-8、9-10小节。'
+                '按用户补充调整当前任务，返回 minutes(剩余工作分钟正整数，考虑开卷等条件)，'
                 'reason(一句中文理由)，deadline(YYYY-MM-DD 或 YYYY-MM-DD HH:MM)，location。'
                 '无明确更正时原样保留日期和地点，包括空串。', data)
     check(type(raw['minutes']) is int and 1 <= raw['minutes'] <= 60000)
-    return dict(minutes=raw['minutes'], reason=clean(raw['reason'], 1000),
+    slot = None
+    if task.get('slot'):
+        proposed = raw.get('slot') or data['slot']
+        parsed = timetable.lesson_fields(dict(proposed, location='', cancel=False))
+        slot = {k: parsed[k] for k in ('date','start','end')}
+    return dict(slot=slot, minutes=raw['minutes'], reason=clean(raw['reason'], 1000),
                 deadline=academic._normalize_deadline(raw.get('deadline', data['deadline'])),
                 location=clean(raw.get('location', data['location'])))
 
@@ -99,6 +108,13 @@ def save_task(db, body, weights):
         db.execute('DELETE FROM placements WHERE task_id=?', (row['id'],))
         schedule.place(db, row['id'], row['kind'], slot)
         db.execute('UPDATE placements SET done=? WHERE task_id=?', (extra['done'], row['id']))
+    if slot:
+        # A scheduled event has one effective start. Preserve a precise time on note-only edits.
+        if slot['start'] != old['start']:
+            start = {1:'08:00', 3:'10:00', 5:'14:00', 7:'16:00', 9:'19:00'}.get(slot['start'])
+            deadline = slot['date'] + (' ' + start if start else '')
+        else:
+            deadline = slot['date'] + row['deadline'][10:]
     stamp = academic._now_iso()
     db.execute('UPDATE tasks SET title=?,location=?,deadline=?,updated_at=?,version=version+1 WHERE id=?',
                (title, location, deadline, stamp, row['id']))

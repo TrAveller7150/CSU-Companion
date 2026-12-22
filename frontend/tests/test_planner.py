@@ -59,3 +59,15 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(timetable._timetable(self.path)['courses'], [original])
         self.call('save-lesson', **body, undo=True)
         self.assertEqual(timetable._timetable(self.path),data)
+
+    def test_exam_move(self):
+        slot = dict(date='2026-12-23',start=1,end=2,replaces='')
+        saved = academic.handle('save', dict(message=dict(id='e',text='期末',sentAt=1797910500),
+            draft=dict(kind='exam',course='测试',title='期末',deadline='2026-12-23 08:00'),slot=slot), self.path)
+        self.assertIn('task', saved)
+        t = self.call()['scheduled'][0]
+        moved = dict(slot,date='2026-12-25',start=5,end=6)
+        self.assertTrue(self.call('save-plan-task', **dict(t,slot=moved))['ok'])
+        plan = self.call()
+        self.assertEqual(plan['scheduled'][0]['deadline'], '2026-12-25 14:00')
+        self.assertEqual(next(t['deadline'] for t in plan['tasks'] if t.get('slot') == moved), '2026-12-25 14:00')
