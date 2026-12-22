@@ -42,6 +42,7 @@ export interface QqGroupInfo {
   synced: boolean;
   messageCount: number;
   lastSyncAt: number | null;
+  lastMessageAt: number | null;
   start: number | null;
   endExclusive: number | null;
 }
@@ -208,6 +209,7 @@ function parseOverviewResponse(value: unknown): QqOverviewResponse {
       synced: item.synced === true,
       messageCount: optionalNumber(item.messageCount) ?? 0,
       lastSyncAt: optionalNumber(item.lastSyncAt),
+      lastMessageAt: optionalNumber(item.lastMessageAt),
       start: optionalNumber(item.start),
       endExclusive: optionalNumber(item.endExclusive),
     };

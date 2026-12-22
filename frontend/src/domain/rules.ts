@@ -39,13 +39,13 @@ export const CANDIDATE_KIND_LABELS: Record<CandidateDisplayKind, string> = {
 };
 
 export const CANDIDATE_FULL_LABELS: Record<CandidateDisplayKind, string> = {
-  homework: '作业候选',
-  exam: '考试候选',
-  postponement: '延期候选',
-  manual: '人工候选',
+  homework: '作业提示',
+  exam: '考试提示',
+  postponement: '延期提示',
+  manual: '已标记',
 };
 
-export const MANUAL_CANDIDATE_RULE = '人工标记：候选';
+export const MANUAL_CANDIDATE_RULE = '本次浏览有效';
 
 const ABS_DATE_RE =
   /(?<!\d)(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*日?(?:\s*(上午|下午|晚上|中午)?\s*(\d{1,2})\s*[:：]\s*(\d{2}))?/;

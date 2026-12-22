@@ -23,6 +23,7 @@ import {
   type QqSyncRecord,
 } from './data/qqSync';
 import {
+  buildSourceKey,
   createEmptyWorkspace,
   deriveSources,
   deriveStats,
@@ -87,7 +88,18 @@ export default function App() {
   const busy = isImporting || snapshotLoading || sync.syncing;
   const syncAvailable = !isTauri && launcherToken !== null;
 
-  const sources = useMemo(() => deriveSources(workspace), [workspace]);
+  const { sources, sortedGroups } = useMemo(() => {
+    const account = sync.account?.alias ?? '';
+    const times = new Map(sync.groups.map(g => [g.alias, g.lastMessageAt ?? 0]));
+    for (const m of workspace.messages) {
+      if (m.accountAlias === account) times.set(m.groupAlias, Math.max(times.get(m.groupAlias) ?? 0, m.sentAt));
+    }
+    const recent = new Map(Array.from(times, ([group, t]) => [buildSourceKey('qq', account, group), t]));
+    const sortedGroups = sync.groups
+      .map(g => ({ ...g, lastMessageAt: times.get(g.alias) || null }))
+      .sort((a, b) => (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0));
+    return { sources: deriveSources(workspace, recent), sortedGroups };
+  }, [workspace, sync.account, sync.groups]);
   const stats = useMemo(() => deriveStats(workspace, sources), [workspace, sources]);
   const visibleMessages = useMemo(
     () => filterAndSortMessages(workspace.messages, sourceFilter, query),
@@ -257,7 +269,7 @@ export default function App() {
             previous.selectedGroupId &&
             overview?.groups.some((group) => group.groupId === previous.selectedGroupId)
               ? previous.selectedGroupId
-              : (overview?.groups[0]?.groupId ?? null);
+              : null;
           return {
             ...previous,
             phase: overview ? 'ready' : 'error',
@@ -326,7 +338,7 @@ export default function App() {
           previous.selectedGroupId &&
           overview.groups.some((group) => group.groupId === previous.selectedGroupId)
             ? previous.selectedGroupId
-            : (overview.groups[0]?.groupId ?? null),
+            : null,
         error: overview.online ? null : (overview.message ?? '本机 QQ 未连接'),
       }));
       if (!overview.online) {
@@ -542,7 +554,7 @@ export default function App() {
         phase: sync.phase,
         online: sync.online,
         account: sync.account,
-        groups: sync.groups,
+        groups: sortedGroups,
         synced: sync.synced,
         selectedGroupId: sync.selectedGroupId,
         query: sync.query,

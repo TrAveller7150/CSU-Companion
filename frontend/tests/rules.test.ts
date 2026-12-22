@@ -105,7 +105,7 @@ describe('规则候选', () => {
     const manual = createManualCandidate('改到周五，地点不变', BASE_START);
     expect(manual.source).toBe('manual');
     expect(manual.kind).toBe('manual');
-    expect(manual.ruleName).toBe('人工标记：候选');
+    expect(manual.ruleName).toBe('本次浏览有效');
     expect(typeof manual.suggestedDeadline).toBe('number');
   });
 
@@ -116,6 +116,6 @@ describe('规则候选', () => {
       postponement: '延期',
       manual: '人工',
     });
-    expect(CANDIDATE_FULL_LABELS.manual).toBe('人工候选');
+    expect(CANDIDATE_FULL_LABELS.manual).toBe('已标记');
   });
 });

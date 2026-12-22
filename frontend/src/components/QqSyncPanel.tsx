@@ -193,8 +193,7 @@ export function QqSyncPanel({
                       {group.groupName}
                     </span>
                     <span className="block truncate text-[10px] text-muted">
-                      群 {group.groupId}
-                      {group.memberCount !== null ? ` · ${group.memberCount} 人` : ''}
+                      {group.lastMessageAt ? `最近发言 ${formatLocalDateTime(group.lastMessageAt)}` : '暂无发言时间'}
                     </span>
                   </span>
                   {group.synced ? (

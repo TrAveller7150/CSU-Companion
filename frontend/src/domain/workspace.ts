@@ -72,7 +72,7 @@ export function createEmptyWorkspace(): WorkspaceState {
   return { messages: [], packages: [], manualCandidateKeys: [] };
 }
 
-function buildSourceKey(platform: string, accountAlias: string, groupAlias: string): string {
+export function buildSourceKey(platform: string, accountAlias: string, groupAlias: string): string {
   return JSON.stringify([platform, accountAlias, groupAlias]);
 }
 
@@ -185,8 +185,9 @@ export function importQQFiles(state: WorkspaceState, files: readonly ImportFile[
   };
 }
 
-/** 从已载入的包派生来源群；保留首次出现顺序。 */
-export function deriveSources(state: WorkspaceState): SourceGroup[] {
+/** 从已载入的包派生来源群；按最近发言降序，时间相同保留首次出现顺序。 */
+export function deriveSources(state: WorkspaceState, recent?: ReadonlyMap<string, number>): SourceGroup[] {
+  const latest = new Map(recent);
   const groups = new Map<string, SourceGroup>();
   for (const loaded of state.packages) {
     const pkg = loaded.package;
@@ -211,9 +212,10 @@ export function deriveSources(state: WorkspaceState): SourceGroup[] {
     const group = groups.get(message.sourceKey);
     if (group) {
       group.messageCount += 1;
+      latest.set(group.key, Math.max(latest.get(group.key) ?? 0, message.sentAt));
     }
   }
-  return Array.from(groups.values());
+  return Array.from(groups.values()).sort((a, b) => (latest.get(b.key) ?? 0) - (latest.get(a.key) ?? 0));
 }
 
 /** 汇总全部已载入文件的覆盖时段与导出时间；覆盖状态始终为 unverified。 */

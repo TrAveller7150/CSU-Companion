@@ -76,7 +76,7 @@ export function DetailPanel({
           </div>
           <p className="mt-3 text-[13px] font-medium text-ink">选择一条消息查看详情</p>
           <p className="mt-1 max-w-[280px] text-[11.5px] leading-5 text-muted">
-            原文、规则候选与手工标记会显示在这里。
+            查看消息原文和时间提示。
           </p>
         </div>
       ) : (
@@ -103,17 +103,17 @@ export function DetailPanel({
               </div>
             </section>
 
-            <section aria-label="候选标记">
+            <section aria-label="消息提示">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h2 className="flex items-center gap-2 text-[12px] font-semibold text-ink">
-                    候选
+                    消息提示
                     <span className="rounded-md border border-line bg-white px-1.5 py-0.5 text-[10px] font-medium text-muted tabular-nums">
                       {candidates.length}
                     </span>
                   </h2>
                   <p className="mt-0.5 text-[11px] leading-4 text-muted">
-                    关键词和手动标记仅供参考。
+                    临时标记仅方便回看，刷新后清除，不会创建待办。
                   </p>
                 </div>
                 <button
@@ -121,8 +121,8 @@ export function DetailPanel({
                   onClick={onToggleManual}
                   title={
                     manualMarked
-                      ? '取消手工标记（规则候选仍保留）'
-                      : '把这条消息手工标为候选'
+                      ? '取消临时标记'
+                      : '本次浏览中突出显示这条消息'
                   }
                   className={cx(
                     'focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11.5px] font-medium transition-colors',
@@ -136,7 +136,7 @@ export function DetailPanel({
                   ) : (
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  {manualMarked ? '取消候选' : '标为候选'}
+                  {manualMarked ? '取消标记' : '临时标记'}
                 </button>
               </div>
 
@@ -169,7 +169,7 @@ export function DetailPanel({
                                   : 'border-accent-line bg-accent-soft text-accent-strong',
                               )}
                             >
-                              {candidate.source === 'rule' ? '规则候选' : '手工标记'}
+                              {candidate.source === 'rule' ? '关键词匹配' : '手动'}
                             </span>
                           </div>
                           <p className="mt-1 break-words text-[11.5px] leading-5 text-ink-soft">

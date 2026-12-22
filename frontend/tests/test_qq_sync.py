@@ -34,6 +34,9 @@ def _noop_env_token(_token: str):
 
 
 class FakeOneBot:
+    def recent_group_times(self, token: str) -> dict:
+        return {}
+
     def __init__(self) -> None:
         self.tokens: list[str] = []
 
@@ -140,6 +143,18 @@ class QqSyncServiceTests(unittest.TestCase):
             onebot_client=onebot,
             clock=lambda: now[0],
         )
+
+    def test_recent_activity_is_group_only(self) -> None:
+        client = qq_sync.OneBotClient()
+        with mock.patch.object(client, "call", return_value=[
+            {"chatType": 1, "peerUin": "1", "msgTime": "500"},
+            {"chatType": 2, "peerUin": "2", "msgTime": "420", "lastestMsg": {"text": "ignored"}},
+            {"chatType": 2, "peerUin": "2", "msgTime": "300"},
+            {"chatType": 2, "peerUin": "3", "msgTime": None}, None,
+        ]):
+            self.assertEqual(client.recent_group_times("test"), {"2": 420})
+        with mock.patch.object(client, "call", side_effect=qq_sync._onebot_protocol_error()):
+            self.assertEqual(client.recent_group_times("test"), {})
 
     def test_sync_restart_incremental_and_bootstrap(self) -> None:
         now = [1_000_000]

@@ -351,3 +351,14 @@ describe('统计、候选与筛选', () => {
     expect(filterAndSortMessages(outcome.state.messages, 'unknown-source', '')).toEqual([]);
   });
 });
+
+it('按最新发言排序，合并在线时间与本地消息，空群排末尾', () => {
+  const {state} = importQQFiles(createEmptyWorkspace(), [
+    packageFile('empty', makeTestPackage({groupAlias:'empty',messages:[]})),
+    packageFile('older', makeTestPackage()),
+    packageFile('newer', makeTestPackage({groupAlias:'newer', messages:[{id:idFor(2),sentAt:BASE_START+2,text:'hi'}]})),
+  ]);
+  expect(deriveSources(state).map(s => s.groupAlias)).toEqual(['newer', 'SOA', 'empty']);
+  const times = new Map([[state.messages[0].sourceKey, BASE_START+10]]);
+  expect(deriveSources(state, times)[0].groupAlias).toBe('SOA');
+});

@@ -231,7 +231,7 @@ def _normalize_onebot_id(value: Any) -> str:
 class OneBotClient:
     """仅访问 127.0.0.1 上指定端口的最小 OneBot HTTP 客户端（只允许两个只读查询）。"""
 
-    ALLOWED_ACTIONS = frozenset({"get_login_info", "get_group_list"})
+    ALLOWED_ACTIONS = frozenset({"get_login_info", "get_group_list", "get_recent_contact"})
 
     def __init__(
         self,
@@ -309,6 +309,22 @@ class OneBotClient:
             nickname = ""
         nickname = nickname.strip()[:128] or f"QQ {account_id}"
         return {"id": account_id, "nickname": nickname}
+
+    def recent_group_times(self, token: str) -> dict[str, int]:
+        # NapCat also includes previews and private chats. Keep only group timestamps.
+        try:
+            recent = self.call("get_recent_contact", {"count": 100}, token)
+        except SyncError:
+            return {}
+        latest: dict[str, int] = {}
+        if isinstance(recent, list):
+            for row in recent:
+                if not isinstance(row, dict) or str(row.get("chatType")) != "2":
+                    continue
+                group, stamp = str(row.get("peerUin")), str(row.get("msgTime"))
+                if group.isdecimal() and stamp.isdecimal() and len(stamp) <= 10:
+                    latest[group] = max(latest.get(group, 0), int(stamp))
+        return latest
 
     def get_group_list(self, token: str) -> list[dict[str, Any]]:
         data = self.call("get_group_list", {}, token)
@@ -581,6 +597,7 @@ class QqSyncService:
             (record["accountId"], record["groupId"]): record for record in synced
         }
         groups: list[dict[str, Any]] = []
+        latest = self._onebot.recent_group_times(token)
         for group in raw_groups:
             group_id = str(group["groupId"])
             record = records_by_key.get((account_id, group_id))
@@ -588,6 +605,7 @@ class QqSyncService:
                 {
                     "groupId": group_id,
                     "groupName": group["groupName"],
+                    "lastMessageAt": latest.get(group_id),
                     "memberCount": group.get("memberCount"),
                     "maxMemberCount": group.get("maxMemberCount"),
                     "alias": group_alias_for(group_id),

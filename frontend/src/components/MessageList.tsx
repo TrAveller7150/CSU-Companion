@@ -292,7 +292,7 @@ export function MessageList({
                             ))}
                             {manual ? (
                               <span className="rounded-md border border-accent-line bg-accent-soft px-1.5 py-px text-[10px] font-medium leading-4 text-accent-strong">
-                                人工
+                                已标记
                               </span>
                             ) : null}
                           </div>
