@@ -14,6 +14,8 @@ import {
   PRIMARY_SNAPSHOT_NAME,
   formatImportedFileNames,
 } from '../data/snapshotSource';
+import { QqSyncPanel } from './QqSyncPanel';
+import type { QqSyncPanelProps } from './QqSyncPanel';
 import type { CoverageSummary, WorkspaceStats } from '../domain/workspace';
 import type { SourceGroup } from '../domain/types';
 import { cx } from '../lib/cx';
@@ -30,6 +32,8 @@ interface SidebarProps {
   snapshot: SnapshotState;
   importedFiles: string[];
   isTauri: boolean;
+  sync: QqSyncPanelProps | null;
+  syncSourceLabel: string | null;
 }
 
 const AVATAR_TONES = [
@@ -106,8 +110,30 @@ export function Sidebar({
   snapshot,
   importedFiles,
   isTauri,
+  sync,
+  syncSourceLabel,
 }: SidebarProps) {
-  const sourceInfo = describeSnapshot(snapshot, importedFiles, isTauri);
+  const sourceInfo = syncSourceLabel
+    ? {
+        headline: '本机 QQ 同步',
+        details: [
+          syncSourceLabel,
+          ...(snapshot.phase === 'loaded'
+            ? [`离线快照备份可用：${snapshot.source}${snapshot.fallback ? '（回退）' : ''}`]
+            : []),
+          ...(importedFiles.length > 0
+            ? [`手动补导：${formatImportedFileNames(importedFiles)}`]
+            : []),
+        ],
+      }
+    : describeSnapshot(snapshot, importedFiles, isTauri);
+  const syncFallbackNote = sync
+    ? snapshot.phase === 'error'
+      ? '离线快照读取失败，可继续使用本机 QQ 群同步或备用文件导入。'
+      : snapshot.phase === 'missing'
+        ? '未找到离线快照；本机 QQ 群同步与文件导入仍可使用。'
+        : null
+    : null;
 
   return (
     <aside className="sidebar-surface flex h-full min-h-0 w-full flex-col border-r border-line">
@@ -126,19 +152,29 @@ export function Sidebar({
         </span>
       </div>
 
+      {sync ? (
+        <div className="shrink-0 px-4 pb-2.5 pt-1">
+          <QqSyncPanel {...sync} />
+        </div>
+      ) : null}
+
       <div className="shrink-0 px-4 pb-4 pt-1">
         <button
           type="button"
           onClick={onImport}
           disabled={busy}
-          className="primary-button focus-ring flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-[12.5px] font-medium text-white transition-[filter,transform] duration-150 disabled:opacity-60 disabled:shadow-none"
+          className={
+            sync
+              ? 'focus-ring flex w-full items-center justify-center gap-2 rounded-lg border border-line bg-white px-3 py-1.5 text-[11.5px] font-medium text-ink-soft transition-colors hover:border-[#d8dae8] hover:bg-[#f8f8fc] hover:text-ink disabled:opacity-60'
+              : 'primary-button focus-ring flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-[12.5px] font-medium text-white transition-[filter,transform] duration-150 disabled:opacity-60 disabled:shadow-none'
+          }
         >
           <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-          {busy ? '正在校验与导入…' : '导入本机 JSON'}
+          {busy ? '正在校验与导入…' : sync ? '备用：导入本机 JSON' : '导入本机 JSON'}
         </button>
         <p className="mt-1.5 flex items-center gap-1 text-[10.5px] leading-4 text-muted">
           <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
-          本机读取、不上传；支持多文件补导
+          {sync ? '文件导入降级备用；仅当前会话' : '本机读取、不上传；支持多文件补导'}
         </p>
       </div>
 
@@ -339,8 +375,13 @@ export function Sidebar({
 
           <p className="flex items-center gap-1 text-[10px] leading-4 text-muted">
             <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
-            会话内状态 · 刷新即清空 · 不写入磁盘
+            {sync
+              ? 'QQ 同步保存在本机 SQLite · 文件导入仅本次会话'
+              : '会话内状态 · 刷新即清空 · 不写入磁盘'}
           </p>
+          {syncFallbackNote ? (
+            <p className="break-words text-[10px] leading-4 text-muted">{syncFallbackNote}</p>
+          ) : null}
         </div>
       </div>
     </aside>

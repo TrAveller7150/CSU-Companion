@@ -1,8 +1,9 @@
 """CSU Companion QQ 消息中心本地启动器（仅标准库）。
 
-在 127.0.0.1 的随机端口上提供 frontend/dist 静态资源，以及单个受随机临时
-路径保护的只读快照接口；不记录请求、不输出令牌、不启用 CORS、不接受任意
-文件路径。默认打开浏览器并自动载入本机默认快照；关闭窗口或按 Ctrl+C 停止。
+在 127.0.0.1 的随机端口上提供 frontend/dist 静态资源、受随机临时令牌保护的
+只读快照接口，以及同一令牌前缀下的本机 QQ 选群同步 API；不记录请求、不输出
+令牌、不启用 CORS、不接受任意文件路径。默认打开浏览器并自动载入本机默认快照；
+关闭窗口或按 Ctrl+C 停止。
 """
 
 from __future__ import annotations
@@ -22,11 +23,18 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+_FRONTEND_DIR = Path(__file__).resolve().parent
+if str(_FRONTEND_DIR) not in sys.path:
+    sys.path.insert(0, str(_FRONTEND_DIR))
+import qq_sync  # noqa: E402
+
 PRIMARY_SNAPSHOT_NAME = "CSU-class-7d.json"
 FALLBACK_SNAPSHOT_NAME = "Suki-24h-history.json"
 SNAPSHOT_KIND = "csu-companion-snapshot"
 SNAPSHOT_ROUTE_PREFIX = "/__snapshot/"
 MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
+API_ROUTE_PREFIX = "/api/"
+MAX_API_BODY_BYTES = 8192
 
 STATIC_CSP = (
     "default-src 'self'; "
@@ -238,6 +246,35 @@ def constant_time_equals(left: str, right: str) -> bool:
     return hmac.compare_digest(left.encode("utf-8"), right.encode("utf-8"))
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate field")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value: str) -> Any:
+    raise ValueError(f"invalid constant: {value}")
+
+
+def parse_api_json_body(raw: bytes) -> dict[str, Any]:
+    """解析限长 JSON POST 请求体；拒绝重复字段、非有限数值与非对象顶层。"""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("invalid utf-8") from exc
+    parsed = json.loads(
+        text,
+        object_pairs_hook=_unique_json_object,
+        parse_constant=_reject_json_constant,
+    )
+    if not isinstance(parsed, dict):
+        raise ValueError("body must be object")
+    return parsed
+
+
 def content_type_for(path: Path) -> str:
     suffix = path.suffix.lower()
     override = _MIME_OVERRIDES.get(suffix)
@@ -309,7 +346,7 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         self._handle_request(include_body=False)
 
     def do_POST(self) -> None:
-        self._handle_request(include_body=False)
+        self._handle_request(include_body=True)
 
     def do_PUT(self) -> None:
         self._handle_request(include_body=False)
@@ -349,15 +386,6 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         if not is_allowed_origin(self.headers.get("Origin"), port):
             self._send_bytes(403, b"Forbidden", "text/plain; charset=utf-8", include_body)
             return
-        if self.command not in ("GET", "HEAD"):
-            self._send_bytes(
-                405,
-                b"Method Not Allowed",
-                "text/plain; charset=utf-8",
-                include_body=False,
-                extra_headers={"Allow": "GET, HEAD"},
-            )
-            return
 
         try:
             split = urlsplit(self.path)
@@ -370,6 +398,15 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
 
         path = split.path
         if constant_time_equals(path, server.snapshot_route):
+            if self.command not in ("GET", "HEAD"):
+                self._send_bytes(
+                    405,
+                    b"Method Not Allowed",
+                    "text/plain; charset=utf-8",
+                    include_body=False,
+                    extra_headers={"Allow": "GET, HEAD"},
+                )
+                return
             if split.query:
                 self._send_bytes(400, b"Bad Request", "text/plain; charset=utf-8", include_body)
                 return
@@ -383,6 +420,18 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         if path.startswith(SNAPSHOT_ROUTE_PREFIX):
             self._send_bytes(404, b"Not Found", "text/plain; charset=utf-8", include_body)
             return
+        if path.startswith(API_ROUTE_PREFIX):
+            self._dispatch_api(split, include_body)
+            return
+        if self.command not in ("GET", "HEAD"):
+            self._send_bytes(
+                405,
+                b"Method Not Allowed",
+                "text/plain; charset=utf-8",
+                include_body=False,
+                extra_headers={"Allow": "GET, HEAD"},
+            )
+            return
 
         resolved = resolve_static_path(server.dist_root, path)
         if resolved is None:
@@ -394,6 +443,140 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
             self._send_bytes(404, b"Not Found", "text/plain; charset=utf-8", include_body)
             return
         self._send_bytes(200, body, content_type_for(resolved), include_body)
+
+    def _send_json(
+        self,
+        status: int,
+        payload: Mapping[str, Any],
+        *,
+        include_body: bool = True,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> None:
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        self._send_bytes(
+            status,
+            body,
+            "application/json; charset=utf-8",
+            include_body,
+            extra_headers=extra_headers,
+        )
+
+    def _api_error(
+        self,
+        status: int,
+        code: str,
+        message: str,
+        *,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> None:
+        self._send_json(
+            status,
+            {"ok": False, "apiVersion": 1, "code": code, "message": message},
+            include_body=True,
+            extra_headers=extra_headers,
+        )
+
+    def _dispatch_api(self, split: Any, include_body: bool) -> None:
+        server = self.server
+        path = split.path
+        prefix = server.api_prefix
+        if (
+            not prefix
+            or not path.startswith(prefix)
+            or not constant_time_equals(path[: len(prefix)], prefix)
+        ):
+            self._send_bytes(404, b"Not Found", "text/plain; charset=utf-8", include_body)
+            return
+        if split.query:
+            self._api_error(400, "invalid_request", "接口不接受查询参数。")
+            return
+        action = path[len(prefix) :]
+        if action not in ("bootstrap", "qq/overview", "qq/sync"):
+            self._api_error(404, "not_found", "未找到本机同步接口。")
+            return
+
+        if action == "qq/sync":
+            if self.command != "POST":
+                self._api_error(
+                    405,
+                    "method_not_allowed",
+                    "该接口仅接受 POST。",
+                    extra_headers={"Allow": "POST"},
+                )
+                return
+            content_type = self.headers.get("Content-Type") or ""
+            media_type = content_type.split(";", 1)[0].strip().lower()
+            if media_type != "application/json":
+                self.close_connection = True
+                self._api_error(415, "invalid_content_type", "请求内容必须为 JSON。")
+                return
+            length_header = self.headers.get("Content-Length")
+            if length_header is None:
+                self._api_error(411, "length_required", "请求缺少内容长度。")
+                return
+            try:
+                length = int(length_header)
+            except (TypeError, ValueError):
+                self._api_error(400, "invalid_request", "请求内容长度无效。")
+                return
+            if length < 0:
+                self._api_error(400, "invalid_request", "请求内容长度无效。")
+                return
+            if length > MAX_API_BODY_BYTES:
+                self.close_connection = True
+                self._api_error(413, "payload_too_large", "请求内容超过长度上限。")
+                return
+            try:
+                raw = self.rfile.read(length)
+            except OSError:
+                self._api_error(400, "invalid_request", "无法读取请求内容。")
+                return
+            if len(raw) != length:
+                self._api_error(400, "invalid_request", "请求内容不完整。")
+                return
+            try:
+                body = parse_api_json_body(raw)
+            except (ValueError, json.JSONDecodeError):
+                self._api_error(400, "invalid_json", "请求内容不是有效的 JSON 对象。")
+                return
+            if "groupId" not in body:
+                self._api_error(400, "invalid_request", "请求缺少 groupId。")
+                return
+            group_id = body.get("groupId")
+            if type(group_id) is bool or not isinstance(group_id, (str, int)):
+                self._api_error(400, "invalid_request", "groupId 格式无效。")
+                return
+            try:
+                result = server.qq_service.sync_group(group_id)
+            except qq_sync.SyncError as exc:
+                self._api_error(exc.http_status, exc.code, exc.message)
+                return
+            except Exception:
+                self._api_error(500, "internal_error", "本机同步服务内部错误。")
+                return
+            self._send_json(200, result, include_body=True)
+            return
+
+        if self.command != "GET":
+            self._api_error(
+                405,
+                "method_not_allowed",
+                "该接口仅接受 GET。",
+                extra_headers={"Allow": "GET"},
+            )
+            return
+        try:
+            if action == "bootstrap":
+                result = server.qq_service.bootstrap()
+            else:
+                result = server.qq_service.overview()
+        except qq_sync.SyncError as exc:
+            self._api_error(exc.http_status, exc.code, exc.message)
+            return
+        except Exception:
+            self._api_error(500, "internal_error", "本机同步服务内部错误。")
+            return
+        self._send_json(200, result, include_body=include_body)
 
     def _send_bytes(
         self,
@@ -431,10 +614,15 @@ class MessageCenterServer(ThreadingHTTPServer):
         dist_root: Path,
         snapshot_route: str,
         snapshot_body: bytes,
+        *,
+        api_prefix: str = "",
+        qq_service: Any | None = None,
     ) -> None:
         self.dist_root = dist_root
         self.snapshot_route = snapshot_route
         self.snapshot_body = snapshot_body
+        self.api_prefix = api_prefix
+        self.qq_service = qq_service if qq_service is not None else qq_sync.QqSyncService()
         super().__init__(server_address, MessageCenterHandler)
         self.port = int(self.server_address[1])
 
@@ -455,8 +643,9 @@ def create_server(
     exports_dir: str | Path,
     *,
     snapshot_payload: Mapping[str, Any] | None = None,
+    qq_service: Any | None = None,
 ) -> tuple[MessageCenterServer, str]:
-    """绑定 127.0.0.1 随机端口；返回 (server, 快照路径令牌)。"""
+    """绑定 127.0.0.1 随机端口；返回 (server, 快照/API 共用的随机令牌)。"""
     root = Path(dist_dir).resolve(strict=True)
     if not root.is_dir() or not (root / "index.html").is_file():
         raise FileNotFoundError("dist/index.html 不存在")
@@ -469,11 +658,14 @@ def create_server(
 
     token = secrets.token_urlsafe(24)
     snapshot_route = f"{SNAPSHOT_ROUTE_PREFIX}{token}.json"
+    api_prefix = f"{API_ROUTE_PREFIX}{token}/"
     server = MessageCenterServer(
         ("127.0.0.1", 0),
         root,
         snapshot_route,
         encode_snapshot_payload(payload),
+        api_prefix=api_prefix,
+        qq_service=qq_service,
     )
     return server, token
 

@@ -39,6 +39,7 @@ interface MessageListProps {
   busy: boolean;
   sourceDisplay: string;
   emptySourceNote: string;
+  syncAvailable: boolean;
 }
 
 const RULE_CHIP_TONES: Record<CandidateKind, string> = {
@@ -73,6 +74,7 @@ export function MessageList({
   busy,
   sourceDisplay,
   emptySourceNote,
+  syncAvailable,
 }: MessageListProps) {
   const manualSet = useMemo(() => new Set(manualCandidateKeys), [manualCandidateKeys]);
 
@@ -221,10 +223,18 @@ export function MessageList({
                 className="primary-button focus-ring mt-4 inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-[12px] font-medium text-white transition-[filter,transform] duration-150 disabled:opacity-60 disabled:shadow-none"
               >
                 <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                {busy ? '正在处理…' : packageCount > 0 ? '补导本机 JSON' : '选择本机 JSON 文件'}
+                {busy
+                  ? '正在处理…'
+                  : packageCount > 0
+                    ? '补导本机 JSON'
+                    : syncAvailable
+                      ? '备用：选择本机 JSON 文件'
+                      : '选择本机 JSON 文件'}
               </button>
               <p className="mt-2.5 text-[10.5px] leading-4 text-muted">
-                仅在本机读取 · 不写入磁盘 · 不发起外部请求
+                {syncAvailable
+                  ? 'QQ 同步写入本机 SQLite · 文件导入仅当前会话'
+                  : '仅在本机读取 · 不写入磁盘 · 不发起外部请求'}
               </p>
             </div>
           </div>

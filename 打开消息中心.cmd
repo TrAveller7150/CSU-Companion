@@ -9,15 +9,20 @@ if not exist "dist\index.html" (
   pause
   exit /b 1
 )
-where py >nul 2>nul
-if errorlevel 1 (
-  echo [CSU Companion] Python launcher "py -3" was not found.
-  echo Install Python 3 with the py launcher and try again.
-  echo.
-  pause
-  exit /b 1
+set "PYEXE=%~dp0..\tools\nh-venv\Scripts\python.exe"
+if exist "%PYEXE%" (
+  "%PYEXE%" launcher.py
+) else (
+  where py >nul 2>nul
+  if errorlevel 1 (
+    echo [CSU Companion] Python launcher "py -3" was not found.
+    echo Install Python 3 with the py launcher and try again.
+    echo.
+    pause
+    exit /b 1
+  )
+  py -3 launcher.py
 )
-py -3 launcher.py
 if errorlevel 1 (
   echo.
   echo [CSU Companion] The message center stopped with an error.
