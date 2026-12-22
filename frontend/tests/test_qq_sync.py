@@ -144,6 +144,10 @@ class QqSyncServiceTests(unittest.TestCase):
             clock=lambda: now[0],
         )
 
+    def test_first_window_is_thirty_days(self):
+        now = 1_800_000_000
+        self.assertEqual(qq_sync._compute_fetch_range(None, now), (now - 30 * 86400, now + 1))
+
     def test_recent_activity_is_group_only(self) -> None:
         client = qq_sync.OneBotClient()
         with mock.patch.object(client, "call", return_value=[
@@ -182,11 +186,11 @@ class QqSyncServiceTests(unittest.TestCase):
                 "added": 2,
                 "duplicates": 0,
                 "totalMessages": 2,
-                "fetchStart": 395_200,
+                "fetchStart": 1,
                 "fetchEndExclusive": 1_000_001,
             },
         )
-        self.assertEqual(factory.calls[0][3:], (395_200, 1_000_001))
+        self.assertEqual(factory.calls[0][3:], (1, 1_000_001))
         self.assertEqual(factory.ports, [qq_sync.ONEBOT_PORT])
 
         now[0] = 1_000_100
@@ -215,7 +219,7 @@ class QqSyncServiceTests(unittest.TestCase):
         self.assertEqual(record["lastSyncAt"], 1_000_100)
         self.assertEqual(record["lastFetchedStart"], 999_701)
         self.assertEqual(record["lastFetchedEndExclusive"], 1_000_101)
-        self.assertEqual(record["start"], 395_200)
+        self.assertEqual(record["start"], 1)
         self.assertEqual(record["endExclusive"], 1_000_101)
 
     def test_failed_sync_rolls_back_and_preserves_last_data(self) -> None:

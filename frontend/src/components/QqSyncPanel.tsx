@@ -212,7 +212,7 @@ export function QqSyncPanel({
         <p className="mt-1.5 break-words text-[10px] leading-4 text-muted">
           {selectedSynced && selectedGroup.lastSyncAt !== null
             ? `已同步 ${selectedGroup.messageCount} 条 · 上次 ${formatLocalDateTime(selectedGroup.lastSyncAt)}`
-            : '尚未同步，仅拉取所选群最近 7 天消息'}
+            : '尚未同步，仅拉取所选群最近 30 天消息'}
         </p>
       ) : null}
 
@@ -237,7 +237,7 @@ export function QqSyncPanel({
               ? '请先选择 QQ 群'
               : selectedSynced
                 ? '更新同步'
-                : '同步最近 7 天'}
+                : '同步最近 30 天'}
       </button>
 
       {error ? (

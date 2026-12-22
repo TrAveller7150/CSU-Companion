@@ -8,10 +8,8 @@ import { Sidebar } from './components/Sidebar';
 import type { QqSyncPanelProps } from './components/QqSyncPanel';
 import {
   isTauriRuntime,
-  loadLauncherSnapshot,
   readLocalImportFile,
   readSnapshotTokenFromHash,
-  type SnapshotLoadResult,
 } from './data/snapshotSource';
 import {
   loadQqBootstrap,
@@ -20,7 +18,6 @@ import {
   upsertQqSyncRecord,
   type QqAccountInfo,
   type QqGroupInfo,
-  type QqOverviewResponse,
   type QqSyncRecord,
 } from './data/qqSync';
 import {
@@ -138,7 +135,7 @@ export default function App() {
     setSelectedKey(visibleMessages.length > 0 ? visibleMessages[0].key : null);
   }, [visibleMessages, selectedKey]);
 
-  // 启动器通过 URL 片段传入一次性随机令牌；快照回退、已同步包恢复与 QQ 状态并行加载。
+  // 启动器通过 URL 片段传入一次性随机令牌；仅恢复用户先前主动同步的群。
   useEffect(() => {
     const token = isTauri ? null : readSnapshotTokenFromHash(window.location.hash);
     if (!token) {
@@ -151,23 +148,9 @@ export default function App() {
 
     void (async () => {
       try {
-        const snapshotPromise: Promise<SnapshotLoadResult> = loadLauncherSnapshot(token).catch(
-          (error): SnapshotLoadResult => ({
-            status: 'error',
-            source: null,
-            message: error instanceof Error ? error.message : '无法读取本机快照',
-          }),
-        );
-        const bootstrapPromise = isTauri ? Promise.resolve(null) : loadQqBootstrap(token);
-        const overviewPromise = isTauri ? Promise.resolve(null) : loadQqOverview(token);
-        const [snapResult, bootResult, overResult] = await Promise.all([
-          snapshotPromise,
-          bootstrapPromise,
-          overviewPromise,
-        ]);
+        const bootResult = await loadQqBootstrap(token);
         if (cancelled) return;
 
-        let workspaceFromSynced = false;
         let syncLoadMessage: string | null = null;
         let restoredCount = 0;
         let syncedRecords: QqSyncRecord[] = [];
@@ -183,7 +166,6 @@ export default function App() {
                 })),
               );
               setWorkspace(outcome.state);
-              workspaceFromSynced = true;
               restoredCount = bootResult.packages.length;
             } catch (error) {
               syncLoadMessage =
@@ -198,96 +180,10 @@ export default function App() {
           syncLoadMessage = bootResult.message;
         }
 
-        let noticeToSet: Notice | null = null;
-        if (!workspaceFromSynced) {
-          if (snapResult.status === 'error') {
-            noticeToSet = {
-              tone: 'error',
-              title: '本机记录读取失败',
-              lines: [snapResult.message, '已保持空态，未载入其他文件。'],
-            };
-          } else if (snapResult.status === 'ready') {
-            try {
-              const outcome = importQQFiles(createEmptyWorkspace(), [
-                { fileName: snapResult.source, text: snapResult.text },
-              ]);
-              backupKeys.current = new Set(outcome.summary.newMessageKeys);
-              setWorkspace(outcome.state);
-            } catch (error) {
-              const message =
-                error instanceof ImportBatchError
-                  ? error.issues.map((issue) => issue.message).join('；')
-                  : error instanceof Error
-                    ? error.message
-                    : '本机快照校验失败';
-              noticeToSet = {
-                tone: 'error',
-                title: '本机记录校验失败',
-                lines: [message, '已保持空态，未回退到其他文件。'],
-              };
-            }
-          }
-          if (
-            noticeToSet === null &&
-            syncLoadMessage !== null &&
-            snapResult.status === 'ready'
-          ) {
-            noticeToSet = {
-              tone: 'info',
-              title: '已同步数据暂不可用，已回退离线快照',
-              lines: [syncLoadMessage],
-            };
-          } else if (
-            noticeToSet === null &&
-            bootResult?.status === 'error' &&
-            snapResult.status === 'ready'
-          ) {
-            noticeToSet = {
-              tone: 'info',
-              title: '同步服务不可用，已载入离线快照',
-              lines: [bootResult.message],
-            };
-          }
-        } else {
-          if (syncLoadMessage) noticeToSet = { tone: 'info', title: '部分消息未能恢复', lines: [syncLoadMessage] };
-        }
-        if (noticeToSet) setNotice(noticeToSet);
-
-        let overview: QqOverviewResponse | null = null;
-        let syncErrorMessage = syncLoadMessage;
-        if (overResult?.status === 'ready') {
-          overview = overResult.overview;
-          if (overview.synced.length > 0 || !workspaceFromSynced) {
-            syncedRecords = overview.synced;
-          }
-          if (!overview.online) {
-            syncErrorMessage = overview.message ?? '本机 QQ 未连接';
-          } else if (!workspaceFromSynced || restoredCount > 0) {
-            syncErrorMessage = workspaceFromSynced ? null : syncErrorMessage;
-          }
-        } else if (overResult?.status === 'error' && !syncErrorMessage) {
-          syncErrorMessage = overResult.message;
-        }
-        setSync((previous) => {
-          const selectedGroupId =
-            previous.selectedGroupId &&
-            overview?.groups.some((group) => group.groupId === previous.selectedGroupId)
-              ? previous.selectedGroupId
-              : null;
-          return {
-            ...previous,
-            phase: overview ? 'ready' : 'error',
-            online: overview ? overview.online : false,
-            account: overview ? overview.account : null,
-            groups: overview ? overview.groups : [],
-            synced: syncedRecords,
-            selectedGroupId,
-            syncing: false,
-            refreshing: false,
-            error: syncErrorMessage,
-            restoredCount,
-          };
-        });
+        if (syncLoadMessage) setNotice({ tone: 'info', title: '消息恢复失败', lines: [syncLoadMessage] });
+        setSync(previous => ({
+          ...previous, phase: 'offline', synced: syncedRecords, restoredCount,
+        }));
       } catch (error) {
         if (cancelled) return;
         const message = error instanceof Error ? error.message : '无法读取本机快照';
@@ -314,7 +210,7 @@ export default function App() {
 
   const sourceDisplay = sync.online ? 'QQ 已连接' : syncAvailable ? '本机记录' : '离线浏览';
   const emptySourceNote = busy ? '正在加载…' : syncAvailable
-    ? '选择课程群，同步最近 7 天的消息。' : '导入消息，或使用「打开消息中心」连接 QQ。';
+    ? '选择课程群，同步最近 30 天的消息。' : '导入消息，或使用「打开消息中心」连接 QQ。';
   const handleSyncQueryChange = (value: string) => {
     setSync((previous) => ({ ...previous, query: value }));
   };
@@ -608,7 +504,10 @@ export default function App() {
           token={launcherToken}
           messages={workspace.messages.filter(m => backupKeys.current.has(m.key))}
           groupsOpen={groupsOpen}
-          setGroupsOpen={setGroupsOpen}
+          setGroupsOpen={open => {
+            setGroupsOpen(open);
+            if (open) void handleRefreshGroups();
+          }}
           groupName={groupName}
           activeSourceKey={sourceFilter}
           onSelectSource={handleSelectSource}
@@ -649,7 +548,7 @@ export default function App() {
               notice={notice}
               onDismissNotice={() => setNotice(null)}
               onClearFilters={handleClearFilters}
-              onImport={syncAvailable ? () => { setMobilePane('sources'); setGroupsOpen(true); } : openFilePicker}
+              onImport={syncAvailable ? () => { setMobilePane('sources'); setGroupsOpen(true); void handleRefreshGroups(); } : openFilePicker}
               onBackToSources={() => setMobilePane('sources')}
               busy={busy}
               sourceDisplay={sourceDisplay}

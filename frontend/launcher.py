@@ -817,7 +817,7 @@ def main(argv: list[str] | None = None) -> int:
 
     exports_dir = default_exports_dir()
     try:
-        payload = build_snapshot_payload(exports_dir)
+        payload = {"available": False, "reason": "missing", "checked": []}
         server, token = create_server(dist_dir, exports_dir, snapshot_payload=payload)
     except Exception:  # 启动失败只给出简短提示，不输出路径或令牌。
         print("启动失败：请检查本机端口占用与快照目录权限后重试。", file=sys.stderr)
@@ -826,7 +826,7 @@ def main(argv: list[str] | None = None) -> int:
     port = server.port
     print("CSU Companion QQ 消息中心已启动。")
     print(f"本机地址：http://127.0.0.1:{port}/")
-    print(f"实际来源：{describe_snapshot(payload)}")
+    print("仅恢复主动同步的群。新群请选择后同步。")
     print("保持此窗口打开；关闭窗口或按 Ctrl+C 可停止服务。")
     sys.stdout.flush()
 
