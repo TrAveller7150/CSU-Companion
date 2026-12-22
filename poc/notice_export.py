@@ -11,12 +11,59 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/notice-hub"))
 from noticehub.application.history import backfill_range
+from noticehub.adapters.qq.onebot import flatten_message
 from noticehub.ingest.catchup import NapCatClient
 from noticehub.platform.config import Settings
 
 
 class HistoryClient(NapCatClient):
     """NapCat 4.18.42 needs reverse_order to page towards older records."""
+    batch = None
+
+    def expand_forwards(self, page):
+        # Keep the parent intact. Independent IDs avoid conflicts on replay or a failed lookup.
+        batch = self.batch
+        if batch is None:
+            return
+        for parent in page:
+            sent = int(parent.get("time") or 0)
+            if str(parent.get("group_id")) != batch.group or not batch.start <= sent < batch.end:
+                continue
+            for segment in parent.get("message") or []:
+                if not isinstance(segment, dict) or segment.get("type") != "forward":
+                    continue
+                data = segment.get("data") or {}
+                if not isinstance(data, dict):
+                    continue
+                resource = data.get("id") or parent.get("message_id")
+                if not resource:
+                    continue
+                children = data.get("content")
+                if not children:
+                    try:
+                        children = self.call("get_forward_msg", {"id": str(resource)})["data"]["messages"]
+                    except Exception:
+                        continue
+                if not isinstance(children, list):
+                    continue
+                for index, child in enumerate(children):
+                    if not isinstance(child, dict):
+                        continue
+                    node = child.get("data") if child.get("type") == "node" else child
+                    if not isinstance(node, dict):
+                        continue
+                    try:
+                        text = flatten_message(node.get("message") or node.get("content") or node.get("raw_message"))
+                    except (AttributeError, TypeError):
+                        continue
+                    if not text:
+                        continue
+                    original = str(node.get("time") or "")
+                    stamp = datetime.fromtimestamp(int(original)).strftime("%Y-%m-%d %H:%M") if original.isdecimal() and len(original)==10 else ""
+                    label = f"转发 · {stamp}" if stamp else "转发 · 原时间未知"
+                    batch.insert_message(msg_id=f"forward:{parent.get('message_id')}:{resource}:{index}", group_id=batch.group,
+                                         ts=datetime.fromtimestamp(sent).isoformat(), content=f"【{label}】{text}")
+
     def group_history(self, group_id, count, message_seq=None):
         payload = dict(group_id=str(group_id), count=min(count, 50), reverse_order=True)
         if message_seq is not None:
@@ -30,6 +77,7 @@ class HistoryClient(NapCatClient):
                 if len(page) == 1:
                     return []
                 raise ValueError("History cursor stalled")
+        self.expand_forwards(page)
         return page
 
 
@@ -104,6 +152,7 @@ class Batch:
         if self.platform != "qq" or not 1 <= port <= 65535:
             raise ValueError("OneBot requires QQ and a local HTTP port")
         client = HistoryClient(f"http://127.0.0.1:{port}", os.getenv("CSU_ONEBOT_TOKEN", ""), timeout=30)
+        client.batch = self
         result = backfill_range(Settings(), self, groups=[self.group], since=self.start,
                                 until=self.end - 1, client=client)
         if not result["ok"] or result["groups"][0]["capped"]:

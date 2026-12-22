@@ -6,7 +6,8 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from notice_export import Batch, epoch
+from notice_export import Batch, epoch, HistoryClient
+from unittest.mock import Mock
 from noticehub.infrastructure.sqlite.store import Store
 from tests.test_catchup import history_message
 
@@ -45,6 +46,20 @@ class ExportTest(unittest.TestCase):
             write()
             with self.assertRaises(ValueError):
                 b.chatlab(path)
+
+    def test_forwards(self):
+        c = HistoryClient('http://127.0.0.1')
+        c.batch = batch()
+        c.call = Mock(return_value={'data':{'messages':[{'message':[{'type':'text','data':{'text':'期末考试'}}]}]}})
+        m = dict(time=T, message_id='p', group_id='g1', message=[dict(type='forward', data={'id':'r'})])
+        c.expand_forwards([dict(m,time=T-1),dict(m,group_id='g2')])
+        c.call.assert_not_called()
+        c.expand_forwards([m,m])
+        row, = c.batch.rows.values()
+        self.assertIn('期末考试',row['text'])
+        c.call.side_effect = RuntimeError()
+        c.expand_forwards([m])
+        self.assertEqual(len(c.batch.rows),1)
 
     def test_http(self):
         calls = []
