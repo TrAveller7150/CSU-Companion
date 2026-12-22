@@ -29,6 +29,7 @@ if str(_FRONTEND_DIR) not in sys.path:
     sys.path.insert(0, str(_FRONTEND_DIR))
 import batch
 import academic  # noqa: E402
+import timetable  # noqa: E402
 import llama_wrapper  # noqa: E402
 import qq_sync  # noqa: E402
 
@@ -41,7 +42,15 @@ API_ROUTE_PREFIX = "/api/"
 MAX_API_BODY_BYTES = 8192
 MAX_ACADEMIC_BODY_BYTES = 64 * 1024
 BATCH_ACTIONS = ("status", "run", "configure", "ignore")
-ACADEMIC_ACTIONS = ("extract", "save", "list", "history", *BATCH_ACTIONS)
+ACADEMIC_ACTIONS = (
+    "extract",
+    "save",
+    "list",
+    "history",
+    "timetable",
+    "import-timetable",
+    *BATCH_ACTIONS,
+)
 
 STATIC_CSP = (
     "default-src 'self'; "
@@ -668,6 +677,8 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
 
         if action in BATCH_ACTIONS:
             result = server.batch.handle(action, body)
+        elif action in ("timetable", "import-timetable"):
+            result = timetable.handle(action, body, server.academic_db_path)
         else:
             result = academic.handle(action, body, server.academic_db_path)
         self._send_json(200, result)
