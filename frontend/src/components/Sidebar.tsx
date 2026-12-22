@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Inbox, Layers, MessageSquareText, Plus, Settings2, Sparkles, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { CalendarDays, Inbox, Layers, MessageSquareText, Plus, Settings2, Sparkles, X } from 'lucide-react';
 import type { WorkspaceStats } from '../domain/workspace';
 import type { MessageRecord, SourceGroup } from '../domain/types';
 import { cx } from '../lib/cx';
@@ -9,6 +10,11 @@ import { AcademicPanel, academicErrorMessage, postAcademic, type Review } from '
 import { ModelSettings } from './ModelSettings';
 
 interface SidebarProps {
+  panel: 'settings' | 'review' | null;
+  setPanel: (panel: 'settings' | 'review' | null) => void;
+  calendar: boolean;
+  onCalendar: () => void;
+  onTaskSaved: () => void;
   stats: WorkspaceStats;
   sources: SourceGroup[];
   activeSourceKey: string;
@@ -36,9 +42,9 @@ interface Status {
 }
 
 export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImport, busy,
-  sync, token, messages, groupsOpen, setGroupsOpen, groupName }: SidebarProps) {
+  sync, token, messages, groupsOpen, setGroupsOpen, groupName,
+  panel, setPanel, calendar, onCalendar, onTaskSaved }: SidebarProps) {
   const [status, setStatus] = useState<Status>();
-  const [panel, setPanel] = useState<'settings' | 'review' | null>(null);
   const [item, setItem] = useState<Review | null>(null);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -105,6 +111,10 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           <Plus size={16} />{sync ? '选择 QQ 群同步' : '导入消息'}
         </button>
         {token && <div className="mt-4 border-b border-line pb-4">
+          <button className={cx(row, calendar && 'bg-accent-soft font-medium text-accent-strong')}
+            aria-pressed={calendar} onClick={onCalendar}>
+            <CalendarDays size={16} />课表与待办
+          </button>
           <button className={row} onClick={() => setPanel('review')}>
             <Inbox size={16} />待确认事务<span className="ml-auto rounded-md bg-accent-soft px-2 text-accent-strong">{pending.length}</span>
           </button>
@@ -119,8 +129,8 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
         </div>}
         <h2 className="mb-1 mt-5 px-3 text-xs text-muted">我的群聊</h2>
         {[{ key: 'all', label: '全部来源', count: stats.messageCount }, ...sources.map(s => ({key: s.key, label: groupName(s), count: s.messageCount}))].map(s => (
-          <button key={s.key} className={cx(row, activeSourceKey === s.key && 'bg-accent-soft font-medium text-accent-strong')}
-            aria-pressed={activeSourceKey === s.key} onClick={() => onSelectSource(s.key)} title={s.label}>
+          <button key={s.key} className={cx(row, !calendar && activeSourceKey === s.key && 'bg-accent-soft font-medium text-accent-strong')}
+            aria-pressed={!calendar && activeSourceKey === s.key} onClick={() => onSelectSource(s.key)} title={s.label}>
             {s.key === 'all' ? <Layers size={16} /> : <span className="w-4 text-center text-accent">#</span>}
             <span className="min-w-0 flex-1 truncate">{s.label}</span><span className="text-xs tabular-nums">{s.count}</span>
           </button>
@@ -132,7 +142,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           <Settings2 size={17} />模型与 API Key
         </button>
       </div>
-      <dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '选择 QQ 群' : panel === 'settings' ? '模型与 API Key' : '待确认事务'}
+      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '选择 QQ 群' : panel === 'settings' ? '模型与 API Key' : '待确认事务'}
         className="m-auto max-h-[90dvh] w-[560px] max-w-[94vw] overflow-y-auto rounded-2xl border border-line bg-white text-ink shadow-xl backdrop:bg-slate-900/25">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white px-5 py-3">
           <h2 className="text-base font-semibold">{groupsOpen ? '选择 QQ 群' : panel === 'settings' ? '模型与 API Key' : '待确认事务'}</h2>
@@ -150,7 +160,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             <button className="text-accent" onClick={() => setItem(null)}>← 返回列表</button>
             <p className="mt-3 text-xs text-muted">{groupName(item.message)} · {formatLocalDateTime(item.message.sentAt)}</p>
             <p className="my-3 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-canvas p-3">{item.message.text}</p>
-            <AcademicPanel key={item.key} item={item} token={token} onSaved={refresh} />
+            <AcademicPanel key={item.key} item={item} token={token} onSaved={() => { void refresh(); onTaskSaved(); }} />
           </> : <div className="divide-y divide-line">
             {!pending.length && <p className="py-8 text-center text-muted">暂无待确认事务</p>}
             {pending.map(v => <div className="flex items-center gap-3 py-2" key={v.key}>
@@ -162,7 +172,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             </div>)}
           </div>)}
         </div>
-      </dialog>
+      </dialog>, document.body)}
     </aside>
   );
 }

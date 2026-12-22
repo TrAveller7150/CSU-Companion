@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
+import { CalendarView } from './components/CalendarView';
 import { DetailPanel } from './components/DetailPanel';
 import { MessageList } from './components/MessageList';
 import type { Notice } from './components/NoticeBanner';
@@ -36,7 +37,7 @@ import {
 import type { ImportFile, ImportIssue } from './domain/workspace';
 import { cx } from './lib/cx';
 
-type MobilePane = 'sources' | 'messages' | 'detail';
+type MobilePane = 'sources' | 'messages' | 'detail' | 'calendar';
 
 type SyncPhase = 'offline' | 'loading' | 'ready' | 'error';
 
@@ -78,6 +79,9 @@ export default function App() {
   const [sourceFilter, setSourceFilter] = useState('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>('sources');
+  const [panel, setPanel] = useState<'settings' | 'review' | null>(null);
+  const [revision, setRevision] = useState(0);
+  const calendar = mobilePane === 'calendar' && launcherToken !== null;
   const [notice, setNotice] = useState<Notice | null>(null);
   const [isImporting, setIsImporting] = useState(false);
 
@@ -594,6 +598,11 @@ export default function App() {
         )}
       >
         <Sidebar
+          panel={panel}
+          setPanel={setPanel}
+          calendar={calendar}
+          onCalendar={() => setMobilePane('calendar')}
+          onTaskSaved={() => setRevision(n => n + 1)}
           stats={stats}
           sources={sources}
           token={launcherToken}
@@ -609,50 +618,63 @@ export default function App() {
         />
       </div>
 
-      <div
-        className={cx(
-          'h-full min-h-0 w-full min-w-0 flex-1 flex-col lg:flex',
-          mobilePane === 'messages' ? 'flex' : 'hidden',
-        )}
-      >
-        <MessageList
-          visibleMessages={visibleMessages}
-          totalMessages={workspace.messages.length}
-          packageCount={workspace.packages.length}
-          query={query}
-          onQueryChange={setQuery}
-          activeSourceLabel={activeSourceLabel}
-          groupName={groupName}
-          selectedKey={selectedKey}
-          onSelectMessage={handleSelectMessage}
-          manualCandidateKeys={workspace.manualCandidateKeys}
-          notice={notice}
-          onDismissNotice={() => setNotice(null)}
-          onClearFilters={handleClearFilters}
-          onImport={syncAvailable ? () => { setMobilePane('sources'); setGroupsOpen(true); } : openFilePicker}
-          onBackToSources={() => setMobilePane('sources')}
-          busy={busy}
-          sourceDisplay={sourceDisplay}
-          emptySourceNote={emptySourceNote}
-          syncAvailable={syncAvailable}
-        />
-      </div>
+      {calendar ? (
+        <main className="col-span-2 h-full min-h-0 min-w-0 flex-1">
+          <CalendarView
+            token={launcherToken}
+            revision={revision}
+            onBack={() => setMobilePane('sources')}
+            onReview={() => setPanel('review')}
+          />
+        </main>
+      ) : (
+        <>
+          <div
+            className={cx(
+              'h-full min-h-0 w-full min-w-0 flex-1 flex-col lg:flex',
+              mobilePane === 'messages' ? 'flex' : 'hidden',
+            )}
+          >
+            <MessageList
+              visibleMessages={visibleMessages}
+              totalMessages={workspace.messages.length}
+              packageCount={workspace.packages.length}
+              query={query}
+              onQueryChange={setQuery}
+              activeSourceLabel={activeSourceLabel}
+              groupName={groupName}
+              selectedKey={selectedKey}
+              onSelectMessage={handleSelectMessage}
+              manualCandidateKeys={workspace.manualCandidateKeys}
+              notice={notice}
+              onDismissNotice={() => setNotice(null)}
+              onClearFilters={handleClearFilters}
+              onImport={syncAvailable ? () => { setMobilePane('sources'); setGroupsOpen(true); } : openFilePicker}
+              onBackToSources={() => setMobilePane('sources')}
+              busy={busy}
+              sourceDisplay={sourceDisplay}
+              emptySourceNote={emptySourceNote}
+              syncAvailable={syncAvailable}
+            />
+          </div>
 
-      <div
-        className={cx(
-          'h-full min-h-0 w-full min-w-0 flex-1 flex-col lg:flex',
-          mobilePane === 'detail' ? 'flex' : 'hidden',
-        )}
-      >
-        <DetailPanel
-          message={selectedMessage}
-          groupName={selectedMessage ? groupName(selectedMessage) : ''}
-          candidates={candidates}
-          manualMarked={manualMarked}
-          onToggleManual={handleToggleManual}
-          onBackToList={() => setMobilePane('messages')}
-        />
-      </div>
+          <div
+            className={cx(
+              'h-full min-h-0 w-full min-w-0 flex-1 flex-col lg:flex',
+              mobilePane === 'detail' ? 'flex' : 'hidden',
+            )}
+          >
+            <DetailPanel
+              message={selectedMessage}
+              groupName={selectedMessage ? groupName(selectedMessage) : ''}
+              candidates={candidates}
+              manualMarked={manualMarked}
+              onToggleManual={handleToggleManual}
+              onBackToList={() => setMobilePane('messages')}
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 }
