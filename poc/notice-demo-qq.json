@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "platform": "qq",
+  "accountAlias": "demo",
+  "groupAlias": "SOA",
+  "start": 1797552000,
+  "endExclusive": 1797552060,
+  "exportedAt": 1797827031,
+  "coverage": "unverified",
+  "messages": [
+    {
+      "id": "b008f35bc831b2f60e1d66fa7ceaf6907995520805975993af36d1b4c1cea4db",
+      "sentAt": 1797552000,
+      "text": "第三次实验周四提交📚"
+    },
+    {
+      "id": "e6805e4c699659c29eb4f6cdd8afc33c64c67ec66f2538a7279e1e75092aa1d6",
+      "sentAt": 1797552030,
+      "text": "改到周五，地点不变"
+    }
+  ]
+}

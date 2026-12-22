@@ -1,0 +1,188 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans:
+    "Inter", "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC",
+    "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-mono:
+    "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  --color-canvas: #f4f4f9;
+  --color-panel: #ffffff;
+  --color-ink: #1b1c25;
+  --color-ink-soft: #555b6d;
+  --color-muted: #858a9d;
+  --color-line: #e5e6ef;
+  --color-line-soft: #eef0f6;
+  --color-accent: #6258e8;
+  --color-accent-strong: #5045d6;
+  --color-accent-soft: #f0efff;
+  --color-accent-line: #dad7ff;
+  --color-good: #177d5b;
+  --color-good-soft: #eef8f4;
+  --color-warn: #95610f;
+  --color-warn-soft: #fdf6e9;
+  --color-danger: #b23c50;
+  --color-danger-soft: #fdf0f2;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+::selection {
+  background: rgba(98, 88, 232, 0.18);
+}
+
+.app-shell {
+  background:
+    radial-gradient(900px 460px at 6% -12%, rgba(108, 92, 240, 0.1), transparent 62%),
+    radial-gradient(820px 460px at 102% -4%, rgba(79, 130, 247, 0.08), transparent 58%),
+    var(--color-canvas);
+}
+
+.sidebar-surface {
+  background: linear-gradient(180deg, rgba(245, 245, 250, 0.94) 0%, rgba(240, 240, 247, 0.92) 100%);
+  backdrop-filter: blur(12px);
+}
+
+.detail-surface {
+  background: linear-gradient(180deg, rgba(252, 252, 255, 0.96) 0%, rgba(248, 248, 253, 0.96) 100%);
+}
+
+.brand-gradient {
+  background: linear-gradient(135deg, #6d5df1 0%, #5577f4 58%, #4b8df5 100%);
+}
+
+.brand-glow {
+  box-shadow:
+    0 6px 18px -8px rgba(88, 82, 231, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.primary-button {
+  background: linear-gradient(135deg, #6558ec 0%, #5276f2 100%);
+  box-shadow:
+    0 8px 18px -10px rgba(84, 80, 224, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.primary-button:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+
+.primary-button:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.row-selected {
+  background: linear-gradient(90deg, rgba(98, 88, 232, 0.105) 0%, rgba(98, 88, 232, 0.035) 100%);
+  box-shadow: inset 2px 0 0 var(--color-accent);
+}
+
+.accent-rail {
+  background: linear-gradient(180deg, #6b5df0 0%, #4f7df7 100%);
+}
+
+.quote-surface {
+  background: linear-gradient(180deg, #ffffff 0%, #fcfcff 100%);
+}
+
+.focus-ring:focus-visible {
+  outline: 2px solid rgba(98, 88, 232, 0.55);
+  outline-offset: 2px;
+}
+
+.focus-ring-inset:focus-visible {
+  outline: 2px solid rgba(98, 88, 232, 0.45);
+  outline-offset: -2px;
+}
+
+.scroll-area {
+  scrollbar-width: thin;
+  scrollbar-color: #d5d7e4 transparent;
+}
+
+.scroll-area::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.scroll-area::-webkit-scrollbar-thumb {
+  background: #d5d7e4;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+
+.scroll-area::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.detail-enter {
+  animation: detail-enter 180ms ease-out;
+}
+
+.loading-pulse {
+  animation: loading-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes detail-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes loading-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail-enter,
+  .loading-pulse {
+    animation: none;
+  }
+
+  .primary-button:active:not(:disabled) {
+    transform: none;
+  }
+}

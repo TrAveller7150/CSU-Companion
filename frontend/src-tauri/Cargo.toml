@@ -1,0 +1,20 @@
+[package]
+name = "csu-companion"
+version = "0.1.0"
+description = "CSU Companion QQ 消息中心"
+authors = ["CSU Companion"]
+edition = "2021"
+
+[lib]
+name = "csu_companion_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = []
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
