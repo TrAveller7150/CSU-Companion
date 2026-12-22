@@ -468,6 +468,9 @@ def _compute_fetch_range(
         return start, end
     previous_end = int(existing["last_end_exclusive"])
     start = max(1, previous_end - OVERLAP_SECONDS)
+    # Upgrade old seven-day caches once, only on an explicit sync of that group.
+    if existing.get("first_start", 1) > max(1, now - INITIAL_WINDOW_SECONDS):
+        start = min(start, max(1, now - INITIAL_WINDOW_SECONDS))
     end = max(now + 1, previous_end, start + 1)
     if start >= end:
         start = max(1, end - 1)
@@ -898,6 +901,7 @@ class QqSyncService:
                 ).fetchone()
                 existing = (
                     {
+                        "first_start": int(existing_row["first_start"]),
                         "last_end_exclusive": int(existing_row["last_end_exclusive"]),
                         "last_start": int(existing_row["last_start"]),
                     }

@@ -148,6 +148,14 @@ class QqSyncServiceTests(unittest.TestCase):
         now = 1_800_000_000
         self.assertEqual(qq_sync._compute_fetch_range(None, now), (now - 30 * 86400, now + 1))
 
+    def test_existing_seven_day_cache_expands_once(self):
+        now = 1_800_000_000
+        old = dict(first_start=now-7*86400, last_end_exclusive=now-3600)
+        start, end = qq_sync._compute_fetch_range(old, now)
+        self.assertEqual(start, now-30*86400)
+        current = dict(first_start=start, last_end_exclusive=end)
+        self.assertEqual(qq_sync._compute_fetch_range(current, now+1)[0], end-300)
+
     def test_recent_activity_is_group_only(self) -> None:
         client = qq_sync.OneBotClient()
         with mock.patch.object(client, "call", return_value=[

@@ -236,7 +236,9 @@ export function QqSyncPanel({
             : selectedGroup === null
               ? '请先选择 QQ 群'
               : selectedSynced
-                ? '更新同步'
+                ? selectedGroup.start && selectedGroup.start > Math.floor(Date.now() / 1000) - 30 * 86400
+                  ? '补齐近 30 天并更新'
+                  : '更新同步'
                 : '同步最近 30 天'}
       </button>
 
