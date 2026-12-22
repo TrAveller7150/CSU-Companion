@@ -105,7 +105,7 @@ class AcademicTests(unittest.TestCase):
     def test_system_prompt_appends_verified_classification_examples(self) -> None:
         suffix = (
             "优先判断变更：出现延期、改到、推迟、取消必须填change，保留任务原名；"
-            "仅明确考试或测验才是exam；实验、报告、提交、作业均是homework。闲聊为other。"
+            "仅明确考试或测验才是exam；上实验课、上机安排为lab，实验报告提交、作业为homework。闲聊为other。"
             '示例：数据库实验二报告周五提交 => {"kind":"homework","course":"数据库",'
             '"title":"实验二报告","deadline":"","location":"","requirements":""}。'
             '数据库实验二报告延期 => {"kind":"change","course":"数据库",'

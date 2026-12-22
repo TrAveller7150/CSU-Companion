@@ -186,8 +186,8 @@ class AcademicLauncherIntegrationTests(unittest.TestCase):
                 self.server.batch.lock.release()
             self.assertEqual(post.call_count, 1)
         item, = self.request("status", {})[1]["pending"]
-        self.assertEqual(item["draft"]["deadline"], "")
-        self.assertIn("2025-03-05", item["draft"]["requirements"])
+        self.assertEqual(item["draft"]["deadline"], "2025-03-05")
+        self.assertNotIn("23:59", item["draft"]["deadline"])
         self.assertTrue(self.request("ignore", {"key": item["key"]})[1]["ignored"])
         self.assertEqual(self.request("status", {})[1]["pending"], [])
 

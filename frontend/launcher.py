@@ -47,6 +47,7 @@ ACADEMIC_ACTIONS = (
     "save",
     "list",
     "history",
+    "complete", "unschedule", "ocr", "screenshot",
     "timetable",
     "import-timetable",
     *BATCH_ACTIONS,
@@ -641,7 +642,7 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         if length < 0:
             self._send_json(400, {"error": "invalid_request"})
             return
-        if length > (MAX_SNAPSHOT_BYTES if action == "run" else MAX_ACADEMIC_BODY_BYTES):
+        if length > {"run": MAX_SNAPSHOT_BYTES, "ocr": 9 * 1024 * 1024}.get(action, MAX_ACADEMIC_BODY_BYTES):
             self.close_connection = True
             self._send_json(413, {"error": "payload_too_large"})
             return
@@ -675,7 +676,10 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
                 )
                 return
 
-        if action in BATCH_ACTIONS:
+        if action in ("ocr", "screenshot"):
+            import screenshots
+            result = screenshots.handle(action, body, server)
+        elif action in BATCH_ACTIONS:
             result = server.batch.handle(action, body)
         elif action in ("timetable", "import-timetable"):
             result = timetable.handle(action, body, server.academic_db_path)

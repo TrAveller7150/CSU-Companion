@@ -157,7 +157,7 @@ class Batch:
                     if 'error' in result:
                         self.progress['failed'] += 1
                         self.progress['problem'] = result['error']
-                        if result['error'] in ('model_http', 'model_redirect', 'model_network'):
+                        if result['error'] in ('model_http', 'model_auth', 'model_redirect', 'model_network'):
                             self.progress['failed'] = len(unique) - self.progress['done']
                             break
                         continue
