@@ -40,7 +40,8 @@ MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
 API_ROUTE_PREFIX = "/api/"
 MAX_API_BODY_BYTES = 8192
 MAX_ACADEMIC_BODY_BYTES = 64 * 1024
-ACADEMIC_ACTIONS = ("extract", "save", "list", "history")
+BATCH_ACTIONS = ("status", "run", "configure", "ignore")
+ACADEMIC_ACTIONS = ("extract", "save", "list", "history", *BATCH_ACTIONS)
 
 STATIC_CSP = (
     "default-src 'self'; "
@@ -509,11 +510,7 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
             "bootstrap",
             "qq/overview",
             "qq/sync",
-            "academic/status", "academic/run", "academic/configure", "academic/ignore",
-            "academic/extract",
-            "academic/save",
-            "academic/list",
-            "academic/history",
+            *(f"academic/{name}" for name in ACADEMIC_ACTIONS),
         ):
             self._api_error(404, "not_found", "未找到本机同步接口。")
             return
@@ -669,7 +666,7 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
                 )
                 return
 
-        if action in ("status", "run", "configure", "ignore"):
+        if action in BATCH_ACTIONS:
             result = server.batch.handle(action, body)
         else:
             result = academic.handle(action, body, server.academic_db_path)

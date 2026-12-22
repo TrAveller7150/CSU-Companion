@@ -170,6 +170,27 @@ class AcademicLauncherIntegrationTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_batch_routes_and_date_without_time(self):
+        status, data, _ = self.request("status", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["pending"], [])
+        self.assertNotIn("apiKey", data)
+        self.assertEqual(self.request("status", {}, token="wrong")[0], 404)
+        self.assertTrue(self.request("configure", launcher.batch.LOCAL)[1]["saved"])
+        self.supervisor.available = True
+        reply = model_reply(draft(deadline="2025-03-05"))
+        with mock.patch.object(launcher.academic, "_post_json", return_value=reply) as post:
+            for _ in range(2):
+                self.assertTrue(self.request("run", {"messages": [message()]})[1]["started"])
+                self.assertTrue(self.server.batch.lock.acquire(timeout=3))
+                self.server.batch.lock.release()
+            self.assertEqual(post.call_count, 1)
+        item, = self.request("status", {})[1]["pending"]
+        self.assertEqual(item["draft"]["deadline"], "")
+        self.assertIn("2025-03-05", item["draft"]["requirements"])
+        self.assertTrue(self.request("ignore", {"key": item["key"]})[1]["ignored"])
+        self.assertEqual(self.request("status", {})[1]["pending"], [])
+
     def test_extract_save_list_history_direct_objects_with_temp_db(self) -> None:
         reply = model_reply(draft())
         with mock.patch.object(

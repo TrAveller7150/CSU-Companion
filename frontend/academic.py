@@ -340,13 +340,19 @@ def _model_draft(raw: Any) -> dict[str, str]:
     if not isinstance(raw, Mapping):
         raise _ApiError("model_invalid")
     try:
+        deadline = _clean_text(raw.get("deadline"))
+        requirements = _clean_text(raw.get("requirements"))
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", deadline):
+            datetime.strptime(deadline, "%Y-%m-%d")
+            requirements = f"截止日期 {deadline}（具体时间待确认）\n{requirements}".strip()
+            deadline = ""
         return {
             "kind": _clean_kind(raw.get("kind")),
             "course": _clean_text(raw.get("course")),
             "title": _clean_text(raw.get("title")),
-            "deadline": _normalize_deadline(raw.get("deadline")),
+            "deadline": _normalize_deadline(deadline),
             "location": _clean_text(raw.get("location")),
-            "requirements": _clean_text(raw.get("requirements")),
+            "requirements": requirements,
         }
     except (TypeError, ValueError):
         raise _ApiError("model_invalid") from None
