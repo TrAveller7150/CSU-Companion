@@ -1,0 +1,296 @@
+"""启动器学业接口集成测试：临时 dist、临时 SQLite、模拟模型响应，不联网。"""
+
+from __future__ import annotations
+
+import http.client
+import importlib.util
+import json
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+FRONTEND_DIR = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location(
+    "csu_launcher_academic_test", FRONTEND_DIR / "launcher.py"
+)
+assert SPEC is not None and SPEC.loader is not None
+launcher = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = launcher
+SPEC.loader.exec_module(launcher)
+
+
+def message(
+    message_id: str = "m1",
+    text: str = "实验一 3 月 5 日截止",
+    sent_at: int = 1740787200,
+) -> dict:
+    return {
+        "id": message_id,
+        "text": text,
+        "sentAt": sent_at,
+        "groupAlias": "group-a",
+        "accountAlias": "acc-a",
+    }
+
+
+def draft(**overrides) -> dict:
+    value = {
+        "kind": "homework",
+        "course": "数据结构",
+        "title": "实验一",
+        "deadline": "2025-03-05 23:59",
+        "location": "",
+        "requirements": "提交源码与报告",
+    }
+    value.update(overrides)
+    return value
+
+
+def model_reply(payload: dict) -> dict:
+    return {
+        "choices": [
+            {"message": {"content": json.dumps(payload, ensure_ascii=False)}}
+        ]
+    }
+
+
+class DummyQqService:
+    def bootstrap(self) -> dict:
+        return {"ok": True, "apiVersion": 1, "packages": [], "synced": []}
+
+    def overview(self) -> dict:
+        return {
+            "ok": True,
+            "apiVersion": 1,
+            "online": False,
+            "account": None,
+            "groups": [],
+            "synced": [],
+        }
+
+
+class DummySupervisor:
+    def __init__(self) -> None:
+        self.available = False
+        self.ensure_calls = 0
+        self.shutdown_calls = 0
+
+    def ensure_started(self) -> tuple[bool, str | None]:
+        self.ensure_calls += 1
+        if self.available:
+            return True, None
+        return False, "local_model_unavailable"
+
+    def shutdown(self) -> None:
+        self.shutdown_calls += 1
+
+
+class AcademicLauncherIntegrationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._temp.cleanup)
+        base = Path(self._temp.name)
+        self.dist = base / "dist"
+        self.dist.mkdir()
+        (self.dist / "index.html").write_text("<html></html>", encoding="utf-8")
+        self.exports = base / "exports"
+        self.exports.mkdir()
+        self.db_path = base / "academic.sqlite3"
+        self.supervisor = DummySupervisor()
+        snapshot = {
+            "kind": launcher.SNAPSHOT_KIND,
+            "apiVersion": 1,
+            "available": False,
+            "source": None,
+            "fallback": False,
+            "reason": "missing",
+            "checked": [],
+        }
+        self.server, self.token = launcher.create_server(
+            self.dist,
+            self.exports,
+            snapshot_payload=snapshot,
+            qq_service=DummyQqService(),
+            academic_db_path=self.db_path,
+            llama_supervisor=self.supervisor,
+        )
+        self.port = self.server.port
+        self.thread = threading.Thread(
+            target=self.server.serve_forever,
+            kwargs={"poll_interval": 0.05},
+            daemon=True,
+        )
+        self.thread.start()
+        self.addCleanup(self._stop_server)
+
+    def _stop_server(self) -> None:
+        self.server.shutdown()
+        self.thread.join(timeout=3)
+        self.server.server_close()
+
+    def request(
+        self,
+        action: str,
+        body: object | bytes | None,
+        *,
+        token: str | None = None,
+        method: str = "POST",
+        content_type: str = "application/json",
+    ) -> tuple[int, dict | None, dict[str, str]]:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            headers = {
+                "Host": f"127.0.0.1:{self.port}",
+                "Origin": f"http://127.0.0.1:{self.port}",
+                "Content-Type": content_type,
+            }
+            raw: bytes | None
+            if body is None:
+                raw = None
+            elif isinstance(body, bytes):
+                raw = body
+            else:
+                raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            conn.request(
+                method,
+                f"/api/{token or self.token}/academic/{action}",
+                body=raw,
+                headers=headers,
+            )
+            response = conn.getresponse()
+            data = response.read()
+            try:
+                parsed = json.loads(data.decode("utf-8")) if data else None
+            except ValueError:
+                parsed = None
+            return response.status, parsed, dict(response.getheaders())
+        finally:
+            conn.close()
+
+    def test_extract_save_list_history_direct_objects_with_temp_db(self) -> None:
+        reply = model_reply(draft())
+        with mock.patch.object(
+            launcher.academic, "_post_json", return_value=reply
+        ) as post:
+            status, extracted, _ = self.request(
+                "extract",
+                {
+                    "message": message(),
+                    "config": {
+                        "baseUrl": "https://model.example.invalid/v1",
+                        "model": "mock-model",
+                        "apiKey": "",
+                    },
+                },
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(extracted, {"draft": draft(), "matches": []})
+        self.assertEqual(
+            post.call_args.args[0],
+            "https://model.example.invalid/v1/chat/completions",
+        )
+
+        status, created, _ = self.request(
+            "save", {"message": message(), "draft": draft()}
+        )
+        self.assertEqual(status, 200)
+        task = created["task"]
+        self.assertEqual(task["id"], 1)
+        self.assertEqual(task["version"], 1)
+        self.assertTrue(self.db_path.is_file())
+
+        status, listed, _ = self.request("list", {})
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in listed["tasks"]], [1])
+
+        status, history, _ = self.request("history", {"taskId": 1})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(history["history"]), 6)
+        self.assertTrue(all(item["action"] == "create" for item in history["history"]))
+
+        status, duplicate, _ = self.request(
+            "save",
+            {
+                "message": message("m2", "重复通知", 1740790800),
+                "draft": draft(),
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(duplicate, {"error": "duplicate_task"})
+
+        status, updated, _ = self.request(
+            "save",
+            {
+                "message": message("m3", "实验一延期至 3 月 10 日", 1740873600),
+                "draft": draft(deadline="2025-03-10 23:59"),
+                "taskId": "1",
+                "version": 1,
+                "fields": ["deadline"],
+            },
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["task"]["version"], 2)
+        self.assertEqual(updated["task"]["deadline"], "2025-03-10 23:59")
+
+        status, history, _ = self.request("history", {"taskId": "1"})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(history["history"]), 7)
+        last = history["history"][-1]
+        self.assertEqual(last["field"], "deadline")
+        self.assertEqual(last["oldValue"], "2025-03-05 23:59")
+        self.assertEqual(last["newValue"], "2025-03-10 23:59")
+
+    def test_auth_and_json_post_boundaries(self) -> None:
+        status, _payload, _ = self.request(
+            "list", {}, token="wrong-token", method="POST"
+        )
+        self.assertEqual(status, 404)
+
+        status, payload, headers = self.request("list", None, method="GET")
+        self.assertEqual(status, 405)
+        self.assertEqual(payload, {"error": "method_not_allowed"})
+        self.assertEqual(headers.get("Allow"), "POST")
+
+        status, payload, _ = self.request("list", b"{bad", method="POST")
+        self.assertEqual(status, 400)
+        self.assertEqual(payload, {"error": "invalid_json"})
+
+        status, payload, _ = self.request(
+            "list", {}, content_type="text/plain"
+        )
+        self.assertEqual(status, 415)
+        self.assertEqual(payload, {"error": "invalid_content_type"})
+
+    def test_local_extract_uses_supervisor_and_reports_missing_model(self) -> None:
+        local_body = {
+            "message": message(),
+            "config": {
+                "baseUrl": "http://127.0.0.1:18081/v1",
+                "model": "qwen",
+                "apiKey": "",
+            },
+        }
+        with mock.patch.object(
+            launcher.academic,
+            "_post_json",
+            return_value=model_reply(draft()),
+        ) as post:
+            status, payload, _ = self.request("extract", local_body)
+            self.assertEqual(status, 200)
+            self.assertEqual(payload, {"error": "local_model_unavailable"})
+            self.assertEqual(self.supervisor.ensure_calls, 1)
+            post.assert_not_called()
+
+            self.supervisor.available = True
+            status, payload, _ = self.request("extract", local_body)
+            self.assertEqual(status, 200)
+            self.assertEqual(payload["draft"], draft())
+            self.assertEqual(self.supervisor.ensure_calls, 2)
+            post.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

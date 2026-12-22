@@ -15,9 +15,11 @@ import type { CandidateDisplayKind, CandidateItem, MessageRecord } from '../doma
 import { CANDIDATE_FULL_LABELS } from '../domain/rules';
 import { cx } from '../lib/cx';
 import { formatLocalDateTime } from '../lib/format';
+import { AcademicPanel } from './AcademicPanel';
 
 interface DetailPanelProps {
   message: MessageRecord | null;
+  launcherToken: string | null;
   candidates: CandidateItem[];
   manualMarked: boolean;
   onToggleManual: () => void;
@@ -40,6 +42,7 @@ function CandidateIcon({ kind }: { kind: CandidateDisplayKind }) {
 
 export function DetailPanel({
   message,
+  launcherToken,
   candidates,
   manualMarked,
   onToggleManual,
@@ -106,6 +109,8 @@ export function DetailPanel({
                 </p>
               </div>
             </section>
+
+            <AcademicPanel message={message} token={launcherToken} />
 
             <section aria-label="消息信息">
               <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 rounded-xl border border-line bg-white/75 px-4 py-3.5 sm:grid-cols-2">

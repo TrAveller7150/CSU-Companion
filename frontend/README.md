@@ -1,8 +1,8 @@
-# CSU Companion · QQ 消息中心（阶段 3）
+# CSU Companion · QQ 消息中心（阶段 5）
 
-React 19 + TypeScript + Vite 7 + Tailwind CSS 4 + lucide-react + Tauri 2 的本地 QQ 消息整理前端。浅色三栏紧凑界面：来源群筛选、原文搜索、按时间倒序消息列表、原文详情、确定性规则候选、手工标为候选/取消、统计、时间范围与「覆盖未核实」提示；移动端逐级返回（消息 → 来源、详情 → 消息）。
+React 19 + TypeScript + Vite 7 + Tailwind CSS 4 + lucide-react + Tauri 2 的本地 QQ 消息整理前端。浅色三栏紧凑界面：来源群筛选、原文搜索、按时间倒序消息列表、原文详情、确定性规则候选、手工标为候选/取消、统计、时间范围与「覆盖未核实」提示；消息详情原文下方支持事务提取、人工字段仲裁、保存与历史证据查看；移动端逐级返回（消息 → 来源、详情 → 消息）。
 
-新界面的标记仅保留在当前页面会话，不写入 localStorage、IndexedDB 或 SQLite。浏览器启动器从本机读取已导出的真实 QQ 快照，Tauri 桌面版由用户选取文件。两者均不直接同步 QQ，不上传消息。覆盖状态始终显示为 `unverified`。
+候选标记仅保留在当前页面会话，不写入 localStorage 或 IndexedDB。学业任务由本机启动器写入 `%LOCALAPPDATA%\CSUCompanion\academic.sqlite3`（测试可注入临时库）。浏览器启动器从本机读取已导出的真实 QQ 快照，Tauri 桌面版由用户选取文件。覆盖状态始终显示为 `unverified`。
 
 ## 安装与运行
 
@@ -11,21 +11,30 @@ cd frontend
 npm install
 npm run build        # 生成 dist/
 npm test             # Vitest：协议校验、规则、补导/冲突、快照接口
-py -3 -m unittest discover -s tests -v   # 启动器纯函数测试，不启动服务
+py -3 -m unittest discover -s tests -v   # 启动器、学业临时库模拟集成、本地模型包装测试
 npm run dev          # 浏览器开发模式 http://127.0.0.1:5173
 npm run tauri -- dev # Tauri 2 桌面开发（使用纯前端 <input type="file"> 选择本机文件）
 npm run tauri -- build
 ```
 
-也可在仓库根目录双击 `打开消息中心.cmd`（ASCII、任意目录可用、使用 `py -3`；缺少 `dist` 时会提示先构建）。
+也可在仓库根目录双击 `打开消息中心.cmd`（ASCII、任意目录可用；优先使用 `..\tools\nh-venv\Scripts\python.exe`，不存在时改用 `py -3`；缺少 `dist` 时会提示先构建）。
 
 ## 一键启动器（frontend/launcher.py）
 
-- 仅使用 Python 标准库；绑定 `127.0.0.1` 随机端口，只提供 `dist/` 静态资源与一个带随机临时路径的只读快照接口。
+- 仅使用 Python 标准库；绑定 `127.0.0.1` 随机端口，提供 `dist/` 静态资源、只读快照接口、QQ 同步接口与同源鉴权学业接口。
 - 校验 `Host`（必须为 `127.0.0.1:<端口>`）与 `Origin`；静态路径拒绝目录穿越、反斜杠、NUL、隐藏路径、目录与符号链接逃逸；不记录请求、路径或令牌，不输出任何 CORS 响应头，附严格 CSP。
 - 启动后自动打开默认浏览器，并将快照令牌放在 URL 片段中（不发送给静态服务器）；前端读取后立即从地址栏移除。
 - 自动读取 `%LOCALAPPDATA%\CSUCompanion\exports\CSU-class-7d.json`；主文件**缺失**时回退到同目录 `Suki-24h-history.json`，并在界面明确显示实际来源与回退提示；两者都不存在则显示空态；文件读取/校验失败不会静默回退。
 - 关闭启动器窗口或按 `Ctrl+C` 即停止服务。可加 `--no-browser` 仅启动服务。界面内仍可通过文件选择器手动补导多个本机 JSON。
+
+## 学业接口与本地模型
+
+- 学业接口为同源鉴权 JSON POST：`/api/{token}/academic/{extract,save,list,history}`，直接转发给 `academic.handle` 并原样返回结果对象（含 `{"error":"code"}`）；只接受 POST + `application/json`，拒绝查询参数、重复字段、非对象顶层与超长请求体（64 KiB）。
+- 默认数据库为 `%LOCALAPPDATA%\CSUCompanion\academic.sqlite3`；`create_server(..., academic_db_path=...)` 可注入临时库用于测试，首次调用自动建表。
+- 模型预设：本地为 `http://127.0.0.1:18081/v1` + `qwen`；DeepSeek 预设为官方 `https://api.deepseek.com` + `deepseek-flash`；也可选择自定义兼容 API。远程提取前会确认目标域名，API Key 仅保留在当前页面内存。
+- 当 `打开消息中心.cmd` 所在的仓库 `..\tools\llama` 下同时存在 `llama-server.exe` 与 `qwen.gguf` 时，`launcher.py` 在首次本地提取需要时隐藏启动轻量包装脚本 `llama_wrapper.py`，再隐藏启动 llama-server（`-m qwen.gguf -a qwen --host 127.0.0.1 --port 18081 -c 4096 -t 6 --no-webui --log-disable`），不打开额外窗口；对自己启动的进程会等待 HTTP `/health` 就绪后再返回。退出时仅清理自己启动的进程，若 18081 已被占用则视为已有服务，不启动也不结束它。未安装时返回 `local_model_unavailable`，界面提示在模型设置中配置自带 API。
+- 安全约定：模型 API Key 仅取当次请求的 `config.apiKey`，不回退环境变量；凭证不落盘、不回显。前端切换模型来源或手动修改 API 地址时立即清空内存中的 Key；远程地址必须为 https，本地 http 仅限回环地址；模型请求禁止重定向且不使用系统代理，仅发送当前消息正文与北京时间参考。
+- 前后端字段与错误码保持一致：任务 ID 由后端返回整数、前端按字符串展示并兼容回传；历史记录按字段记录 `oldValue/newValue/evidence`；更新已有任务时必须勾选至少一个冲突字段并携带匹配的 `version`。
 
 ## QQ v1 数据约定
 
@@ -45,11 +54,13 @@ src/domain/json.ts, qq.ts        严格 JSON 与 QQ v1 校验
 src/domain/rules.ts             关键词规则与截止时间提示
 src/domain/workspace.ts         补导去重、原子错误、统计、筛选、候选状态
 src/data/snapshotSource.ts      可迁移数据入口：启动器快照 + 本机文件选择
-src/components/                 Sidebar / MessageList / DetailPanel / NoticeBanner
+src/components/                 Sidebar / MessageList / DetailPanel / AcademicPanel / NoticeBanner
 src/App.tsx                     会话状态、响应式逐级导航
 launcher.py                     标准库本地启动器
+academic.py                     学业抽取/保存/历史与 SQLite 存储
+llama_wrapper.py                本地 llama-server 隐藏包装与生命周期管理
 src-tauri/                      Tauri 2 最小可构建配置（图标已随项目提供于 src-tauri/icons/）
-tests/                          Vitest 与 Python unittest（仅合成数据与临时目录）
+tests/                          Vitest 与 Python unittest（合成数据、临时库/临时目录与模拟模型响应）
 ```
 
 项目内不包含任何真实消息或用户数据；测试仅使用合成示例与临时文件。

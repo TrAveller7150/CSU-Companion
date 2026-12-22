@@ -733,6 +733,7 @@ export default function App() {
       >
         <DetailPanel
           message={selectedMessage}
+          launcherToken={launcherToken}
           candidates={candidates}
           manualMarked={manualMarked}
           onToggleManual={handleToggleManual}

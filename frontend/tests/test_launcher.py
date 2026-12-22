@@ -105,6 +105,17 @@ class SnapshotPayloadTests(unittest.TestCase):
             Path(r"C:\Users\Example\AppData\Local") / "CSUCompanion" / "exports",
         )
 
+    def test_default_academic_db_path_uses_localappdata(self) -> None:
+        path = launcher.default_academic_db_path(
+            {"LOCALAPPDATA": r"C:\Users\Example\AppData\Local"}
+        )
+        self.assertEqual(
+            path,
+            Path(r"C:\Users\Example\AppData\Local")
+            / "CSUCompanion"
+            / "academic.sqlite3",
+        )
+
 
 class RequestBoundaryTests(unittest.TestCase):
     def test_host_must_be_exact_loopback_with_port(self) -> None:

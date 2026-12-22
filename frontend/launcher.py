@@ -1,9 +1,9 @@
 """CSU Companion QQ 消息中心本地启动器（仅标准库）。
 
 在 127.0.0.1 的随机端口上提供 frontend/dist 静态资源、受随机临时令牌保护的
-只读快照接口，以及同一令牌前缀下的本机 QQ 选群同步 API；不记录请求、不输出
-令牌、不启用 CORS、不接受任意文件路径。默认打开浏览器并自动载入本机默认快照；
-关闭窗口或按 Ctrl+C 停止。
+只读快照接口、同一令牌前缀下的本机 QQ 选群同步 API 与学业提取接口；不记录请求、
+不输出令牌、不启用 CORS、不接受任意文件路径。默认打开浏览器并自动载入本机默认
+快照；关闭窗口或按 Ctrl+C 停止，并清理自己启动的本地模型进程。
 """
 
 from __future__ import annotations
@@ -26,6 +26,8 @@ from urllib.parse import unquote, urlsplit
 _FRONTEND_DIR = Path(__file__).resolve().parent
 if str(_FRONTEND_DIR) not in sys.path:
     sys.path.insert(0, str(_FRONTEND_DIR))
+import academic  # noqa: E402
+import llama_wrapper  # noqa: E402
 import qq_sync  # noqa: E402
 
 PRIMARY_SNAPSHOT_NAME = "CSU-class-7d.json"
@@ -35,6 +37,8 @@ SNAPSHOT_ROUTE_PREFIX = "/__snapshot/"
 MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
 API_ROUTE_PREFIX = "/api/"
 MAX_API_BODY_BYTES = 8192
+MAX_ACADEMIC_BODY_BYTES = 64 * 1024
+ACADEMIC_ACTIONS = ("extract", "save", "list", "history")
 
 STATIC_CSP = (
     "default-src 'self'; "
@@ -71,6 +75,14 @@ def default_exports_dir(env: Mapping[str, str] | None = None) -> Path:
     base = values.get("LOCALAPPDATA")
     root = Path(base) if base else Path.home() / "AppData" / "Local"
     return root / "CSUCompanion" / "exports"
+
+
+def default_academic_db_path(env: Mapping[str, str] | None = None) -> Path:
+    """返回 %LOCALAPPDATA%/CSUCompanion/academic.sqlite3。"""
+    values = os.environ if env is None else env
+    base = values.get("LOCALAPPDATA")
+    root = Path(base) if base else Path.home() / "AppData" / "Local"
+    return root / "CSUCompanion" / "academic.sqlite3"
 
 
 def _snapshot_envelope(
@@ -491,8 +503,20 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
             self._api_error(400, "invalid_request", "接口不接受查询参数。")
             return
         action = path[len(prefix) :]
-        if action not in ("bootstrap", "qq/overview", "qq/sync"):
+        if action not in (
+            "bootstrap",
+            "qq/overview",
+            "qq/sync",
+            "academic/extract",
+            "academic/save",
+            "academic/list",
+            "academic/history",
+        ):
             self._api_error(404, "not_found", "未找到本机同步接口。")
+            return
+
+        if action.startswith("academic/"):
+            self._dispatch_academic(action[len("academic/") :])
             return
 
         if action == "qq/sync":
@@ -578,6 +602,73 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
             return
         self._send_json(200, result, include_body=include_body)
 
+    def _dispatch_academic(self, action: str) -> None:
+        server = self.server
+        if action not in ACADEMIC_ACTIONS:
+            self._send_json(404, {"error": "not_found"})
+            return
+        if self.command != "POST":
+            self._send_json(
+                405,
+                {"error": "method_not_allowed"},
+                extra_headers={"Allow": "POST"},
+            )
+            return
+        content_type = self.headers.get("Content-Type") or ""
+        media_type = content_type.split(";", 1)[0].strip().lower()
+        if media_type != "application/json":
+            self.close_connection = True
+            self._send_json(415, {"error": "invalid_content_type"})
+            return
+        length_header = self.headers.get("Content-Length")
+        if length_header is None:
+            self._send_json(411, {"error": "length_required"})
+            return
+        try:
+            length = int(length_header)
+        except (TypeError, ValueError):
+            self._send_json(400, {"error": "invalid_request"})
+            return
+        if length < 0:
+            self._send_json(400, {"error": "invalid_request"})
+            return
+        if length > MAX_ACADEMIC_BODY_BYTES:
+            self.close_connection = True
+            self._send_json(413, {"error": "payload_too_large"})
+            return
+        try:
+            raw = self.rfile.read(length)
+        except OSError:
+            self._send_json(400, {"error": "invalid_request"})
+            return
+        if len(raw) != length:
+            self._send_json(400, {"error": "invalid_request"})
+            return
+        try:
+            body = parse_api_json_body(raw)
+        except (ValueError, json.JSONDecodeError):
+            self._send_json(400, {"error": "invalid_json"})
+            return
+
+        if (
+            action == "extract"
+            and isinstance(body.get("message"), Mapping)
+            and llama_wrapper.is_default_local_config(body.get("config"))
+        ):
+            try:
+                ready, code = server.llama_supervisor.ensure_started()
+            except Exception:
+                ready, code = False, "local_model_unavailable"
+            if not ready:
+                self._send_json(
+                    200,
+                    {"error": code or "local_model_unavailable"},
+                )
+                return
+
+        result = academic.handle(action, body, server.academic_db_path)
+        self._send_json(200, result)
+
     def _send_bytes(
         self,
         status: int,
@@ -617,12 +708,24 @@ class MessageCenterServer(ThreadingHTTPServer):
         *,
         api_prefix: str = "",
         qq_service: Any | None = None,
+        academic_db_path: str | Path | None = None,
+        llama_supervisor: Any | None = None,
     ) -> None:
         self.dist_root = dist_root
         self.snapshot_route = snapshot_route
         self.snapshot_body = snapshot_body
         self.api_prefix = api_prefix
         self.qq_service = qq_service if qq_service is not None else qq_sync.QqSyncService()
+        self.academic_db_path = (
+            academic_db_path
+            if academic_db_path is not None
+            else default_academic_db_path()
+        )
+        self.llama_supervisor = (
+            llama_supervisor
+            if llama_supervisor is not None
+            else llama_wrapper.LocalLlamaSupervisor()
+        )
         super().__init__(server_address, MessageCenterHandler)
         self.port = int(self.server_address[1])
 
@@ -637,6 +740,14 @@ class MessageCenterServer(ThreadingHTTPServer):
         # 线程内异常不输出堆栈或请求信息，避免泄露临时路径令牌。
         return
 
+    def server_close(self) -> None:
+        try:
+            supervisor = getattr(self, "llama_supervisor", None)
+            if supervisor is not None:
+                supervisor.shutdown()
+        finally:
+            super().server_close()
+
 
 def create_server(
     dist_dir: str | Path,
@@ -644,6 +755,8 @@ def create_server(
     *,
     snapshot_payload: Mapping[str, Any] | None = None,
     qq_service: Any | None = None,
+    academic_db_path: str | Path | None = None,
+    llama_supervisor: Any | None = None,
 ) -> tuple[MessageCenterServer, str]:
     """绑定 127.0.0.1 随机端口；返回 (server, 快照/API 共用的随机令牌)。"""
     root = Path(dist_dir).resolve(strict=True)
@@ -666,6 +779,8 @@ def create_server(
         encode_snapshot_payload(payload),
         api_prefix=api_prefix,
         qq_service=qq_service,
+        academic_db_path=academic_db_path,
+        llama_supervisor=llama_supervisor,
     )
     return server, token
 
