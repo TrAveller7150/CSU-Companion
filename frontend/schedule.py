@@ -57,10 +57,10 @@ def place(db, task_id, kind, slot):
     if replaces:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='timetable'").fetchone():
             raise academic._ApiError("invalid_replacement")
-        row = db.execute("SELECT content FROM timetable WHERE id=1").fetchone()
+        row = db.execute("SELECT content, imported_at FROM timetable WHERE id=1").fetchone()
         if not row:
             raise academic._ApiError("invalid_replacement")
-        table = json.loads(row[0])
+        table = timetable.apply_lessons(db, dict(json.loads(row[0]), importedAt=row[1]))
         week = (day - date.fromisoformat(table["firstMonday"])).days // 7 + 1
         if not any(c["course"] == replaces and c["dayOfWeek"] == day.isoweekday() % 7
                    and start <= c["periodStart"] <= c["periodEnd"] <= end and week in c["weeks"]

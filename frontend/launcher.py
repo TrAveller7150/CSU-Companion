@@ -42,7 +42,10 @@ API_ROUTE_PREFIX = "/api/"
 MAX_API_BODY_BYTES = 8192
 MAX_ACADEMIC_BODY_BYTES = 64 * 1024
 BATCH_ACTIONS = ("status", "run", "configure", "ignore")
+import planner
+
 ACADEMIC_ACTIONS = (
+    *planner.ACTIONS,
     "extract",
     "save",
     "list",
@@ -679,6 +682,8 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         if action in ("ocr", "screenshot"):
             import screenshots
             result = screenshots.handle(action, body, server)
+        elif action in planner.ACTIONS:
+            result = planner.handle(action, body, server)
         elif action in BATCH_ACTIONS:
             result = server.batch.handle(action, body)
         elif action in ("timetable", "import-timetable"):

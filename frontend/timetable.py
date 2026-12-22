@@ -420,7 +420,65 @@ def _timetable(db_path: Any, incoming: dict | None = None) -> dict:
         row = db.execute("SELECT content, imported_at FROM timetable WHERE id=1").fetchone()
         if not row:
             return dict(semester="", firstMonday="", importedAt="", courses=[], remarks=[])
-        return dict(json.loads(row[0]), importedAt=row[1])
+        return apply_lessons(db, dict(json.loads(row[0]), importedAt=row[1]))
+
+
+def lesson_fields(value):
+    day = date.fromisoformat(value["date"])
+    start, end = value["start"], value["end"]
+    location, cancel = value["location"], value["cancel"]
+    if (type(start) is not int or type(end) is not int or not 1 <= start <= end <= 12
+            or type(cancel) is not bool or not isinstance(location, str) or len(location) > 200):
+        raise ValueError()
+    return dict(date=day.isoformat(), start=start, end=end, location=location.strip(), cancel=cancel)
+
+
+def lesson_week(table, day):
+    week = (day - date.fromisoformat(table["firstMonday"])).days // 7 + 1
+    if not 1 <= week <= 53:
+        raise ValueError()
+    return week
+
+
+def apply_lessons(db, table):
+    db.execute("CREATE TABLE IF NOT EXISTS lesson_changes(stamp TEXT, idx INTEGER, week INTEGER, "
+               "content TEXT, PRIMARY KEY(stamp,idx,week))")
+    changes = []
+    for idx, week, raw in db.execute("SELECT idx, week, content FROM lesson_changes WHERE stamp=?",
+                                     (table["importedAt"],)):
+        item = json.loads(raw)
+        course = table["courses"][idx]
+        course["weeks"].remove(week)
+        changes.append(dict(item, idx=idx, week=week, course=course["course"]))
+        if not item["cancel"]:
+            day = date.fromisoformat(item["date"])
+            table["courses"].append(dict(course, weeks=[lesson_week(table, day)],
+                dayOfWeek=day.isoweekday() % 7, periodStart=item["start"], periodEnd=item["end"],
+                location=item["location"], periodText=f"{item['start']}-{item['end']}节",
+                weekText=f"第{lesson_week(table, day)}周", weekdayLabel="星期"+"一二三四五六日"[day.weekday()]))
+    if changes:
+        table["changes"] = changes
+        table["courses"] = [c for c in table["courses"] if c["weeks"]]
+    return table
+
+
+def save_lesson(path, body):
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        raw, stamp = db.execute("SELECT content, imported_at FROM timetable WHERE id=1").fetchone()
+        table = json.loads(raw)
+        idx, week = body["idx"], body["week"]
+        if (stamp != body["stamp"] or type(idx) is not int or type(week) is not int
+                or not 0 <= idx < len(table["courses"]) or week not in table["courses"][idx]["weeks"]):
+            raise ValueError()
+        if body.get("undo") is True:
+            db.execute("DELETE FROM lesson_changes WHERE stamp=? AND idx=? AND week=?", (stamp, idx, week))
+        else:
+            value = lesson_fields(body)
+            lesson_week(table, date.fromisoformat(value["date"]))
+            db.execute("INSERT OR REPLACE INTO lesson_changes VALUES(?,?,?,?)",
+                       (stamp, idx, week, json.dumps(value)))
+        return {"ok": True}
 
 
 def handle(action: Any, body: Any, db_path: Any) -> dict[str, Any]:
