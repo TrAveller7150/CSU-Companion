@@ -1,0 +1,161 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, CalendarDays, Check, ChevronRight, ListChecks, Menu, SlidersHorizontal, X } from 'lucide-react';
+import { postAcademic } from './AcademicPanel';
+import { AssessmentEditor } from './AssessmentEditor';
+import { TaskEditor, type Task } from './TaskEditor';
+import { LessonEditor, type PlanTable } from './LessonEditor';
+import { beijingTodayIso, mondayOfWeekIso, normalizeAcademicTasks, weekDatesFromMonday } from './CalendarView';
+import { BLOCK_TIMES, buildWeekGridEntries } from './WeekGrid';
+import { cx } from '../lib/cx';
+
+const goals = {balanced:'均衡', research:'保研', graduate:'毕业'};
+interface Plan {
+  strategy: keyof typeof goals;
+  weights: Record<string, {name:string; weight:number}[]>;
+  courses: string[];
+  tasks: Task[];
+  scheduled: Task[];
+  table: PlanTable;
+}
+interface Props {
+  token: string;
+  revision: number;
+  pending: number;
+  onCalendar: () => void;
+  onReview: () => void;
+  onMenu: () => void;
+}
+
+const card = 'rounded-2xl border border-line bg-white p-5 shadow-[0_2px_5px_#25205004]';
+const link = 'focus-ring inline-flex items-center gap-1 text-xs font-medium text-accent-strong hover:underline';
+const heading = 'flex items-center justify-between gap-2 font-semibold text-[15px]';
+const dateOf = (t:Task) => t.slot?.date || t.deadline;
+
+export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: Props) {
+  const [plan,setPlan] = useState<Plan>();
+  const [error,setError] = useState('');
+  const [refresh,setRefresh] = useState(0);
+  const [editor,setEditor] = useState<Task|'weights'|'lesson'|null>(null);
+  const [all,setAll] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const reload = () => setRefresh(n=>n+1);
+  const close = () => setEditor(null);
+  useEffect(()=>{
+    if (editor) dialog.current?.showModal();
+    else dialog.current?.close();
+  },[editor]);
+  useEffect(()=>{
+    const timer = window.setInterval(reload, 60000);
+    return () => window.clearInterval(timer);
+  },[]);
+  useEffect(()=>{
+    const controller = new AbortController();
+    void postAcademic<Plan>(token,'plan',{},controller.signal).then(result=>{
+      if (controller.signal.aborted) return;
+      if (result.ok) { setPlan(result.data); setError(''); }
+      else setError(result.error);
+    });
+    return ()=>controller.abort();
+  },[token,revision,refresh]);
+  async function update(action:string,body:unknown) {
+    const result = await postAcademic(token,action,body);
+    if (result.ok) reload(); else setError(result.error);
+  }
+
+  if (!plan) return <div className="p-8 text-sm">{error || '正在读取学业安排…'} {error && <button onClick={reload}>重试</button>}</div>;
+  const {table,tasks,scheduled,weights,strategy} = plan;
+  const today = beijingTodayIso();
+  const dates = weekDatesFromMonday(mondayOfWeekIso(today));
+  const lessons = buildWeekGridEntries(dates,table.courses,normalizeAcademicTasks(scheduled),table.firstMonday)
+    .filter(e=>e.date===today).sort((a,b)=>a.start-b.start);
+  const events = [...tasks.filter(t=>!t.slot), ...scheduled].filter(t=>dateOf(t))
+    .sort((a,b)=>dateOf(a).localeCompare(dateOf(b)));
+  const exams = events.filter(t=>t.kind==='exam' && dateOf(t)>=today);
+  const week = table.firstMonday ? 1 + Math.floor((Date.parse(today)-Date.parse(table.firstMonday))/604800000) : 0;
+  const controls = {token, onSaved:reload, onClose:close};
+
+  return <div className="h-full overflow-y-auto bg-[#f8f9fc] text-sm text-ink">
+    <div className="mx-auto max-w-[1180px] space-y-5 p-4 sm:p-7 xl:p-9">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <button aria-label="打开菜单" className="lg:hidden" onClick={onMenu}><Menu size={20}/></button>
+          <div><h1 className="text-[23px] font-semibold tracking-tight">学业首页</h1>
+            <p className="mt-1 text-xs text-ink-soft">{Number(today.slice(5,7))} 月 {Number(today.slice(8))} 日 · 星期{'一二三四五六日'[dates.indexOf(today)]}{week>0 && week<=53 ? ' · 第 '+week+' 周' : ''}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <button className="inline-flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-xs" onClick={()=>setEditor('weights')}><SlidersHorizontal size={15}/>课程考核</button>
+          <button className="primary-button inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-white" onClick={onCalendar}><CalendarDays size={15}/>查看课表</button>
+        </div>
+      </header>
+      {error && <p role="alert" className="text-danger">{error}</p>}
+      {pending>0 && <button onClick={onReview} className="flex w-full items-center gap-3 rounded-xl border border-accent-line bg-accent-soft px-4 py-3 text-left text-[13px] text-accent-strong">
+        <ListChecks size={18}/>{pending} 条事务待确认，确认后加入课表或推荐<ChevronRight className="ml-auto" size={16}/></button>}
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(290px,1fr)]">
+        <div className="min-w-0 space-y-5">
+          <section className={card}>
+            <div className={heading}>现在先做
+              <div className="flex rounded-lg bg-canvas p-1 text-xs font-medium">
+                {Object.entries(goals).map(([key,label])=><button key={key} aria-pressed={strategy===key}
+                  onClick={()=>update('save-strategy',{strategy:key})}
+                  className={cx('rounded-md px-3 py-1.5',strategy===key?'bg-white text-accent-strong shadow-sm':'text-ink-soft')}>{label}</button>)}
+              </div>
+            </div>
+            <p className="mb-3 mt-2 text-xs leading-5 text-ink-soft">{strategy==='research'?'侧重占比较高的考核类别':strategy==='graduate'?'侧重必须通过的考核项目':'兼顾考核占比和必过要求'}，同时考虑截止时间和剩余工作量。</p>
+            {!tasks.length && <div className="rounded-xl bg-canvas p-6 text-center text-ink-soft">
+              <p className="mb-2">还没有待办任务</p><button className={link} onClick={onReview}>查看待确认事务 <ArrowUpRight size={14}/></button>
+            </div>}
+            {tasks.slice(0,all?undefined:3).map((t,i)=>{
+              const item = weights[t.course]?.find(w=>w.name===t.category);
+              return <article key={t.id} className="flex items-start gap-3 border-t border-line-soft py-4">
+                <button aria-label={'完成'+t.title} title="标记完成" onClick={()=>update('complete',{taskId:t.id,done:true})}
+                  className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border border-accent-line text-transparent hover:bg-accent hover:text-white"><Check size={13}/></button>
+                <div className="min-w-0 flex-1 break-words">
+                  <button className="block w-full text-left font-semibold hover:text-accent-strong" onClick={()=>setEditor(t)}>{t.title}</button>
+                  <p className="mt-1 text-xs leading-5 text-ink-soft">{t.course} · <span className={dateOf(t) && dateOf(t).slice(0,10)<=today?'text-danger':''}>{dateOf(t) || '时间待定'}</span></p>
+                  <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                    {t.mandatory && <span className="rounded bg-warn-soft px-2 py-1 text-warn">必过</span>}
+                    {item && <span className="rounded bg-accent-soft px-2 py-1 text-accent-strong">{item.name}占 {item.weight}%</span>}
+                    <span className="rounded bg-canvas px-2 py-1 text-ink-soft">{t.minutes?'剩余 '+t.minutes+' 分钟':'待估时'}</span>
+                  </div>
+                  {t.note && <p className="mt-2 whitespace-pre-wrap text-xs text-ink-soft">{t.note}</p>}
+                  <details className="mt-2 text-xs leading-5 text-ink-soft"><summary className="cursor-pointer text-muted">为什么排第 {i+1} 位</summary>{t.reasons.map(r=><p key={r}>{r}</p>)}</details>
+                </div>
+                <button className={cx(link,'shrink-0')} onClick={()=>setEditor(t)}>补充 / 修正</button>
+              </article>;
+            })}
+            {tasks.length>3 && <button className={link} onClick={()=>setAll(!all)}>{all?'收起':'全部 '+tasks.length+' 项'}</button>}
+          </section>
+          <section className={card}><h2 className={heading}>近期考试</h2>
+            {!exams.length && <p className="mt-4 text-xs text-muted">暂无已确认的考试安排</p>}
+            {exams.map(t=><button key={t.id} className="mt-3 block text-left hover:text-accent-strong" onClick={()=>setEditor(t)}>{t.course} · {t.title}<span className="mt-1 block text-xs text-ink-soft">{dateOf(t)} {t.location}</span></button>)}
+          </section>
+        </div>
+        <div className="min-w-0 space-y-5">
+          <section className={card}><h2 className={heading}>今日课程
+            {table.original?.length?<button className={link} onClick={()=>setEditor('lesson')}>调整单次课程</button>:<button className={link} onClick={onCalendar}>导入课表</button>}</h2>
+            {!lessons.length && <p className="mt-4 text-xs text-muted">{table.importedAt?'今天没有排课':'导入教务课表后在这里查看课程'}</p>}
+            {lessons.map(l=><div className={cx('mt-4 border-l-[3px] pl-3',l.kind==='course'?'border-accent-line':'border-emerald-400')} key={l.key}>
+              <p className="text-xs text-ink-soft">{l.start%2 && l.end===l.start+1 && l.end<=10?BLOCK_TIMES[(l.start-1)/2]:'第 '+l.start+'–'+l.end+' 节'}</p>
+              <p className="my-1 font-medium">{l.title}</p><p className="text-xs text-muted">{l.location}</p>
+            </div>)}
+          </section>
+          <section className={card}><h2 className={heading}>截止与安排</h2>
+            {!events.length && <p className="mt-4 text-xs text-muted">暂无已确定日期的事项</p>}
+            {events.map(t=><button key={t.id} className="mt-4 flex w-full items-baseline gap-3 text-left text-[13px] hover:text-accent-strong" onClick={()=>setEditor(t)}>
+              <span className={cx('shrink-0 tabular-nums',dateOf(t).slice(0,10)<today?'text-danger':'text-ink-soft')}>{dateOf(t).slice(5,10)}</span>
+              <span className="min-w-0 flex-1 break-words">{t.title}</span><ChevronRight size={12}/>
+            </button>)}
+          </section>
+        </div>
+      </div>
+    </div>
+    <dialog ref={dialog} onCancel={close} className="m-auto max-h-[90dvh] w-[min(540px,94vw)] rounded-2xl border border-line bg-white p-5 text-ink shadow-xl backdrop:bg-slate-900/25">
+      <div className="mb-4 flex items-center justify-between"><h2 className="font-semibold">{editor==='weights'?'课程考核占比':editor==='lesson'?'调整单次课程':editor?.course+' · 补充与修正'}</h2>
+        <button onClick={close} aria-label="关闭"><X size={18}/></button></div>
+      {editor==='weights'?<AssessmentEditor {...controls} courses={plan.courses} weights={weights}/>:
+        editor==='lesson'?<LessonEditor token={token} table={table} onSaved={()=>{close();reload();}}/>:
+        editor && <TaskEditor {...controls} task={editor} items={weights[editor.course]??[]}/>}
+    </dialog>
+  </div>;
+}

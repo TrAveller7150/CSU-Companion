@@ -1,3 +1,4 @@
+import { Dashboard } from './components/Dashboard';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { CalendarView } from './components/CalendarView';
@@ -34,7 +35,7 @@ import {
 import type { ImportFile, ImportIssue } from './domain/workspace';
 import { cx } from './lib/cx';
 
-type MobilePane = 'sources' | 'messages' | 'detail' | 'calendar';
+type MobilePane = 'home' | 'sources' | 'messages' | 'detail' | 'calendar';
 
 type SyncPhase = 'offline' | 'loading' | 'ready' | 'error';
 
@@ -75,9 +76,11 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [mobilePane, setMobilePane] = useState<MobilePane>('sources');
+  const [mobilePane, setMobilePane] = useState<MobilePane>(launcherToken ? 'home' : 'sources');
   const [panel, setPanel] = useState<'settings' | 'review' | 'screenshot' | null>(null);
   const [revision, setRevision] = useState(0);
+  const home = mobilePane === 'home' && launcherToken !== null;
+  const [pendingCount, setPendingCount] = useState(0);
   const calendar = mobilePane === 'calendar' && launcherToken !== null;
   const [notice, setNotice] = useState<Notice | null>(null);
   const [isImporting, setIsImporting] = useState(false);
@@ -496,6 +499,7 @@ export default function App() {
         <Sidebar
           panel={panel}
           setPanel={setPanel}
+          home={home} onHome={() => setMobilePane('home')} onPending={setPendingCount}
           calendar={calendar}
           onCalendar={() => setMobilePane('calendar')}
           onTaskSaved={() => setRevision(n => n + 1)}
@@ -517,7 +521,13 @@ export default function App() {
         />
       </div>
 
-      {calendar ? (
+      {home ? (
+        <main className="col-span-2 h-full min-h-0 min-w-0 flex-1">
+          <Dashboard token={launcherToken} revision={revision} pending={pendingCount}
+            onMenu={() => setMobilePane('sources')} onCalendar={() => setMobilePane('calendar')}
+            onReview={() => setPanel('review')} />
+        </main>
+      ) : calendar ? (
         <main className="col-span-2 h-full min-h-0 min-w-0 flex-1">
           <CalendarView
             token={launcherToken}

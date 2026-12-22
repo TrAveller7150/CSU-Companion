@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ScreenshotImport } from './ScreenshotImport';
-import { ImagePlus, CalendarDays, Inbox, Layers, MessageSquareText, Plus, Settings2, Sparkles, X } from 'lucide-react';
+import { House, ImagePlus, CalendarDays, Inbox, Layers, MessageSquareText, Plus, Settings2, Sparkles, X } from 'lucide-react';
 import type { WorkspaceStats } from '../domain/workspace';
 import type { MessageRecord, SourceGroup } from '../domain/types';
 import { cx } from '../lib/cx';
@@ -13,6 +13,9 @@ import { ModelSettings } from './ModelSettings';
 interface SidebarProps {
   panel: 'settings' | 'review' | 'screenshot' | null;
   setPanel: (panel: 'settings' | 'review' | 'screenshot' | null) => void;
+  home: boolean;
+  onHome: () => void;
+  onPending: (count: number) => void;
   calendar: boolean;
   onCalendar: () => void;
   onTaskSaved: () => void;
@@ -44,7 +47,7 @@ interface Status {
 
 export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImport, busy,
   sync, token, messages, groupsOpen, setGroupsOpen, groupName,
-  panel, setPanel, calendar, onCalendar, onTaskSaved }: SidebarProps) {
+  panel, setPanel, home, onHome, onPending, calendar, onCalendar, onTaskSaved }: SidebarProps) {
   const [status, setStatus] = useState<Status>();
   const [item, setItem] = useState<Review | null>(null);
   const [error, setError] = useState('');
@@ -57,9 +60,9 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
     const request = ++sequence.current;
     const result = await postAcademic<Status>(token, 'status', {});
     if (request !== sequence.current) return;
-    if (result.ok) setStatus(result.data);
+    if (result.ok) { setStatus(result.data); onPending(result.data.pending.length); }
     else setError(result.error);
-  }, [token]);
+  }, [token, onPending]);
   useEffect(() => {
     if (!token) return;
     void refresh();
@@ -112,6 +115,8 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           <Plus size={16} />{sync ? '选择 QQ 群同步' : '导入消息'}
         </button>
         {token && <div className="mt-4 border-b border-line pb-4">
+          <button className={cx(row, home && 'bg-accent-soft font-medium text-accent-strong')}
+            aria-pressed={home} onClick={onHome}><House size={16} />学业首页</button>
           <button className={cx(row, calendar && 'bg-accent-soft font-medium text-accent-strong')}
             aria-pressed={calendar} onClick={onCalendar}>
             <CalendarDays size={16} />课表与待办
@@ -133,8 +138,8 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
         </div>}
         <h2 className="mb-1 mt-5 px-3 text-xs text-muted">我的群聊</h2>
         {[{ key: 'all', label: '全部来源', count: stats.messageCount }, ...sources.map(s => ({key: s.key, label: groupName(s), count: s.messageCount}))].map(s => (
-          <button key={s.key} className={cx(row, !calendar && activeSourceKey === s.key && 'bg-accent-soft font-medium text-accent-strong')}
-            aria-pressed={!calendar && activeSourceKey === s.key} onClick={() => onSelectSource(s.key)} title={s.label}>
+          <button key={s.key} className={cx(row, !home && !calendar && activeSourceKey === s.key && 'bg-accent-soft font-medium text-accent-strong')}
+            aria-pressed={!home && !calendar && activeSourceKey === s.key} onClick={() => onSelectSource(s.key)} title={s.label}>
             {s.key === 'all' ? <Layers size={16} /> : <span className="w-4 text-center text-accent">#</span>}
             <span className="min-w-0 flex-1 truncate">{s.label}</span><span className="text-xs tabular-nums">{s.count}</span>
           </button>
