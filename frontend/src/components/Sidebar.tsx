@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarDays, Inbox, Layers, MessageSquareText, Plus, Settings2, Sparkles, X } from 'lucide-react';
+import { ScreenshotImport } from './ScreenshotImport';
+import { ImagePlus, CalendarDays, Inbox, Layers, MessageSquareText, Plus, Settings2, Sparkles, X } from 'lucide-react';
 import type { WorkspaceStats } from '../domain/workspace';
 import type { MessageRecord, SourceGroup } from '../domain/types';
 import { cx } from '../lib/cx';
@@ -10,8 +11,8 @@ import { AcademicPanel, academicErrorMessage, postAcademic, type Review } from '
 import { ModelSettings } from './ModelSettings';
 
 interface SidebarProps {
-  panel: 'settings' | 'review' | null;
-  setPanel: (panel: 'settings' | 'review' | null) => void;
+  panel: 'settings' | 'review' | 'screenshot' | null;
+  setPanel: (panel: 'settings' | 'review' | 'screenshot' | null) => void;
   calendar: boolean;
   onCalendar: () => void;
   onTaskSaved: () => void;
@@ -115,6 +116,9 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             aria-pressed={calendar} onClick={onCalendar}>
             <CalendarDays size={16} />课表与待办
           </button>
+          <button className={row} disabled={!status} onClick={() => setPanel('screenshot')}>
+            <ImagePlus size={16} />识别聊天截图
+          </button>
           <button className={row} onClick={() => setPanel('review')}>
             <Inbox size={16} />待确认事务<span className="ml-auto rounded-md bg-accent-soft px-2 text-accent-strong">{pending.length}</span>
           </button>
@@ -142,13 +146,16 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           <Settings2 size={17} />模型与 API Key
         </button>
       </div>
-      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '选择 QQ 群' : panel === 'settings' ? '模型与 API Key' : '待确认事务'}
+      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '识别聊天截图' : panel === 'settings' ? '模型与 API Key' : '待确认事务'}
         className="m-auto max-h-[90dvh] w-[560px] max-w-[94vw] overflow-y-auto rounded-2xl border border-line bg-white text-ink shadow-xl backdrop:bg-slate-900/25">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white px-5 py-3">
-          <h2 className="text-base font-semibold">{groupsOpen ? '选择 QQ 群' : panel === 'settings' ? '模型与 API Key' : '待确认事务'}</h2>
+          <h2 className="text-base font-semibold">{groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '识别聊天截图' : panel === 'settings' ? '模型与 API Key' : '待确认事务'}</h2>
           <button aria-label="关闭" onClick={close} className="rounded-lg p-2 hover:bg-canvas"><X size={17}/></button>
         </header>
         <div className="p-5">
+          {panel === 'screenshot' && token && status && <ScreenshotImport token={token}
+            destination={status.hasKey ? status.baseUrl : ''}
+            onReview={review => { setItem(review); setPanel('review'); }} />}
           {groupsOpen && sync && <QqSyncPanel {...sync} />}
           {panel === 'settings' && <>
             {token && status ? <ModelSettings token={token} status={status} onSaved={() => {
@@ -157,8 +164,8 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             <button className="mt-5 text-xs text-muted hover:text-accent" disabled={busy} onClick={() => {close(); onImport();}}>从备份文件导入消息</button>
           </>}
           {panel === 'review' && token && (item ? <>
-            <button className="text-accent" onClick={() => setItem(null)}>← 返回列表</button>
-            <p className="mt-3 text-xs text-muted">{groupName(item.message)} · {formatLocalDateTime(item.message.sentAt)}</p>
+            <button className="text-accent" onClick={() => setItem(null)}>{item.key === 0 ? '← 返回待确认列表' : '← 返回列表'}</button>
+            <p className="mt-3 text-xs text-muted">{groupName(item.message)}{item.key !== 0 && ` · ${formatLocalDateTime(item.message.sentAt)}`}</p>
             <p className="my-3 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-canvas p-3">{item.message.text}</p>
             <AcademicPanel key={item.key} item={item} token={token} onSaved={() => { void refresh(); onTaskSaved(); }} />
           </> : <div className="divide-y divide-line">

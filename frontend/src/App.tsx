@@ -76,7 +76,7 @@ export default function App() {
   const [sourceFilter, setSourceFilter] = useState('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>('sources');
-  const [panel, setPanel] = useState<'settings' | 'review' | null>(null);
+  const [panel, setPanel] = useState<'settings' | 'review' | 'screenshot' | null>(null);
   const [revision, setRevision] = useState(0);
   const calendar = mobilePane === 'calendar' && launcherToken !== null;
   const [notice, setNotice] = useState<Notice | null>(null);

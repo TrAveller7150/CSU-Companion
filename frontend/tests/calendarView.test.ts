@@ -128,7 +128,7 @@ describe('确认待办与截止时间', () => {
       label: '2026-09-10 08:05',
     });
     expect(parseBeijingDeadline('')).toBeNull();
-    expect(parseBeijingDeadline('2026-09-10')).toBeNull();
+    expect(parseBeijingDeadline('2026-09-10')).toEqual({date:'2026-09-10', time:'', label:'2026-09-10'});
     expect(parseBeijingDeadline('2026-02-30 10:00')).toBeNull();
     expect(parseBeijingDeadline('2026-09-10 24:00')).toBeNull();
     expect(parseBeijingDeadline('明天')).toBeNull();
@@ -209,14 +209,14 @@ describe('确认待办与截止时间', () => {
       makeTask({ id: '6', title: '非法日期', deadline: '2026-02-30 10:00' }),
     ];
     const grouped = groupTasksByDate(tasks);
-    expect(grouped.byDate['2026-09-10'].map((entry) => entry.task.id)).toEqual(['2', '1']);
+    expect(grouped.byDate['2026-09-10'].map((entry) => entry.task.id)).toEqual(['5', '2', '1']);
     expect(grouped.byDate['2026-09-11'].map((entry) => entry.task.id)).toEqual(['3']);
-    expect(grouped.byDate['2026-09-10'][0].deadline).toEqual({
+    expect(grouped.byDate['2026-09-10'][1].deadline).toEqual({
       date: '2026-09-10',
       time: '08:00',
       label: '2026-09-10 08:00',
     });
-    expect(grouped.undated.map((task) => task.id)).toEqual(['4', '6', '5']);
+    expect(grouped.undated.map((task) => task.id)).toEqual(['4', '6']);
   });
 });
 

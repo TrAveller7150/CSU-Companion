@@ -9,7 +9,7 @@ import {
 import { formatLocalDateTime } from '../lib/format';
 import { cx } from '../lib/cx';
 
-type DraftKind = 'homework' | 'exam' | 'change' | 'other';
+type DraftKind = 'homework' | 'exam' | 'lab' | 'change' | 'other';
 type DraftField = keyof AcademicDraft;
 type TargetMode = 'new' | 'existing';
 
@@ -20,6 +20,13 @@ interface AcademicDraft {
   deadline: string;
   location: string;
   requirements: string;
+}
+
+interface AcademicSlot {
+  date: string;
+  start: number;
+  end: number;
+  replaces: string;
 }
 
 interface AcademicTask extends AcademicDraft {
@@ -43,6 +50,7 @@ interface SaveBody {
   taskId?: string;
   version?: number;
   fields: DraftField[];
+  slot?: AcademicSlot;
 }
 
 export interface Review {
@@ -50,6 +58,7 @@ export interface Review {
   message: AcademicMessagePayload;
   draft: AcademicDraft;
   matches: unknown[];
+  slot?: AcademicSlot;
 }
 
 interface HistorySourceView {
@@ -91,16 +100,31 @@ const FIELD_LABELS: Record<DraftField, string> = {
 const KIND_LABELS: Record<DraftKind, string> = {
   homework: '作业',
   exam: '考试',
+  lab: '实验课',
   change: '变动',
   other: '其他',
 };
-const KIND_OPTIONS: readonly DraftKind[] = ['homework', 'exam', 'change', 'other'];
+const KIND_OPTIONS: readonly DraftKind[] = ['homework', 'exam', 'lab', 'change', 'other'];
+const PERIOD_OPTIONS = Array.from({ length: 12 }, (_, index) => index + 1);
+const MAJOR_PERIOD_TIMES = [
+  { label: '第1大节', time: '08:00–09:40' },
+  { label: '第2大节', time: '10:00–11:40' },
+  { label: '第3大节', time: '14:00–15:40' },
+  { label: '第4大节', time: '16:00–17:40' },
+  { label: '第5大节', time: '19:00–20:40' },
+] as const;
 const INPUT_CLASS =
   'focus-ring w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-[11.5px] text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent-line';
 const ACADEMIC_ERROR_MESSAGES: Record<string, string> = {
   invalid_message: '消息格式无效，无法提取或保存。',
   invalid_draft: '事务草稿格式无效。',
-  invalid_deadline: '截止时间需为 YYYY-MM-DD HH:MM。',
+  invalid_deadline: '截止时间需为 YYYY-MM-DD 或 YYYY-MM-DD HH:MM。',
+  invalid_slot: '排课信息无效，请检查日期、起止小节（1–12）及先后顺序。',
+  invalid_replacement: '被替换的原课选择无效，请重新选择或保留原课。',
+  ocr_failed: '截图识别失败，请更换截图或重试。',
+  ocr_unavailable: '截图识别服务不可用，请稍后重试。',
+  empty_text: '识别文本不能为空，请先填写或编辑内容。',
+  model_auth: '模型鉴权失败，请检查模型设置。',
   invalid_fields: '更新字段无效。',
   fields_required: '请至少勾选一个要更新的字段。',
   missing_course_or_title: '课程和标题不能为空。',
@@ -170,7 +194,13 @@ function asText(value: unknown): string {
 }
 
 function isDraftKind(value: unknown): value is DraftKind {
-  return value === 'homework' || value === 'exam' || value === 'change' || value === 'other';
+  return (
+    value === 'homework' ||
+    value === 'exam' ||
+    value === 'lab' ||
+    value === 'change' ||
+    value === 'other'
+  );
 }
 
 function normalizeDraft(value: unknown): AcademicDraft | null {
@@ -183,6 +213,152 @@ function normalizeDraft(value: unknown): AcademicDraft | null {
     location: asText(value.location),
     requirements: asText(value.requirements),
   };
+}
+
+function parseYmd(value: string): { year: number; month: number; day: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return { year, month, day };
+}
+
+function ymdToDayNumber(value: string): number | null {
+  const parsed = parseYmd(value);
+  if (!parsed) return null;
+  return Date.UTC(parsed.year, parsed.month - 1, parsed.day) / 86400000;
+}
+
+function isValidYmd(value: string): boolean {
+  return parseYmd(value) !== null;
+}
+
+function isValidDeadline(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  const match = /^(\d{4}-\d{2}-\d{2})(?: (\d{2}):(\d{2}))?$/.exec(trimmed);
+  if (!match || parseYmd(match[1]) === null) return false;
+  if (match[2] !== undefined) {
+    const hour = Number(match[2]);
+    const minute = Number(match[3]);
+    if (hour > 23 || minute > 59) return false;
+  }
+  return true;
+}
+
+function parsePeriodValue(value: string): number | null {
+  if (!/^\d{1,2}$/.test(value)) return null;
+  const parsed = Number(value);
+  return parsed >= 1 && parsed <= 12 ? parsed : null;
+}
+
+function initialPeriodValue(value: unknown): string {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 12) {
+    return String(value);
+  }
+  if (typeof value === 'string') {
+    const parsed = parsePeriodValue(value);
+    return parsed === null ? '' : String(parsed);
+  }
+  return '';
+}
+
+interface TimetableCourse {
+  course: string;
+  dayOfWeek: number;
+  periodStart: number;
+  periodEnd: number;
+  weeks: number[];
+}
+
+interface TimetableData {
+  firstMonday: string;
+  courses: TimetableCourse[];
+}
+
+function normalizeTimetable(value: unknown): TimetableData | null {
+  if (!isRecord(value)) return null;
+  const firstMonday = typeof value.firstMonday === 'string' ? value.firstMonday : '';
+  if (!isValidYmd(firstMonday)) return null;
+  if (!Array.isArray(value.courses)) return null;
+  const courses: TimetableCourse[] = [];
+  for (const raw of value.courses) {
+    if (!isRecord(raw)) continue;
+    const course = asText(raw.course).trim();
+    const dayOfWeek = raw.dayOfWeek;
+    const periodStart = raw.periodStart;
+    const periodEnd = raw.periodEnd;
+    if (
+      !course ||
+      typeof dayOfWeek !== 'number' ||
+      !Number.isInteger(dayOfWeek) ||
+      dayOfWeek < 0 ||
+      dayOfWeek > 6 ||
+      typeof periodStart !== 'number' ||
+      !Number.isInteger(periodStart) ||
+      periodStart < 1 ||
+      periodStart > 12 ||
+      typeof periodEnd !== 'number' ||
+      !Number.isInteger(periodEnd) ||
+      periodEnd < 1 ||
+      periodEnd > 12 ||
+      periodEnd < periodStart
+    ) {
+      continue;
+    }
+    const weeks = Array.isArray(raw.weeks)
+      ? raw.weeks.filter(
+          (week): week is number =>
+            typeof week === 'number' && Number.isInteger(week) && week > 0,
+        )
+      : [];
+    courses.push({ course, dayOfWeek, periodStart, periodEnd, weeks });
+  }
+  return { firstMonday, courses };
+}
+
+function findReplacementCourses(
+  timetable: TimetableData | null,
+  date: string,
+  start: number | null,
+  end: number | null,
+): TimetableCourse[] {
+  if (!timetable || start === null || end === null || start > end) return [];
+  const parsedDate = parseYmd(date);
+  const selectedDay = ymdToDayNumber(date);
+  const firstDay = ymdToDayNumber(timetable.firstMonday);
+  if (!parsedDate || selectedDay === null || firstDay === null) return [];
+  const offset = selectedDay - firstDay;
+  if (offset < 0) return [];
+  const week = Math.floor(offset / 7) + 1;
+  const weekday = new Date(
+    Date.UTC(parsedDate.year, parsedDate.month - 1, parsedDate.day),
+  ).getUTCDay();
+  const result: TimetableCourse[] = [];
+  const seen = new Set<string>();
+  for (const course of timetable.courses) {
+    if (
+      course.dayOfWeek !== weekday ||
+      !course.weeks.includes(week) ||
+      course.periodStart < start ||
+      course.periodEnd > end ||
+      seen.has(course.course)
+    ) {
+      continue;
+    }
+    seen.add(course.course);
+    result.push(course);
+  }
+  return result;
 }
 
 function normalizeTask(value: unknown): AcademicTask | null {
@@ -519,6 +695,7 @@ export function AcademicPanel({ item, token, onSaved }: {
   onSaved: () => void;
 }) {
   const { message, matches } = item;
+  const initialSlot = item.slot;
   const [draft, setDraft] = useState<AcademicDraft | null>(item.draft);
   const [saving, setSaving] = useState(false);
   const [loadingTasks, setLoadingTasks] = useState(false);
@@ -532,12 +709,39 @@ export function AcademicPanel({ item, token, onSaved }: {
     null,
   );
   const [error, setError] = useState<string | null>(null);
+  const [scheduleEnabled, setScheduleEnabled] = useState(Boolean(initialSlot));
+  const [slotDate, setSlotDate] = useState(
+    typeof initialSlot?.date === 'string' ? initialSlot.date : '',
+  );
+  const [slotStart, setSlotStart] = useState(initialPeriodValue(initialSlot?.start));
+  const [slotEnd, setSlotEnd] = useState(initialPeriodValue(initialSlot?.end));
+  const [slotReplaces, setSlotReplaces] = useState(
+    typeof initialSlot?.replaces === 'string' ? initialSlot.replaces : '',
+  );
+  const [timetable, setTimetable] = useState<TimetableData | null>(null);
+  const [loadingTimetable, setLoadingTimetable] = useState(false);
+  const [timetableError, setTimetableError] = useState<string | null>(null);
 
   const aliveRef = useRef(true);
   const controllersRef = useRef<Set<AbortController>>(new Set());
   const tasksSeqRef = useRef(0);
   const saveSeqRef = useRef(0);
   const historySeqRef = useRef(0);
+  const timetableSeqRef = useRef(0);
+
+  const canScheduleNew =
+    targetMode === 'new' && (draft?.kind === 'lab' || draft?.kind === 'exam');
+  const scheduleActive = canScheduleNew && scheduleEnabled;
+  const slotStartNumber = parsePeriodValue(slotStart);
+  const slotEndNumber = parsePeriodValue(slotEnd);
+  const slotFormValid =
+    isValidYmd(slotDate) &&
+    slotStartNumber !== null &&
+    slotEndNumber !== null &&
+    slotStartNumber <= slotEndNumber;
+  const replacementCandidates = scheduleActive
+    ? findReplacementCourses(timetable, slotDate, slotStartNumber, slotEndNumber)
+    : [];
 
   useEffect(() => {
     aliveRef.current = true;
@@ -547,10 +751,16 @@ export function AcademicPanel({ item, token, onSaved }: {
       tasksSeqRef.current += 1;
       saveSeqRef.current += 1;
       historySeqRef.current += 1;
+      timetableSeqRef.current += 1;
       controllers.forEach((controller) => controller.abort());
       controllers.clear();
     };
   }, []);
+
+  useEffect(() => {
+    if (!scheduleActive || timetable !== null) return;
+    void loadTimetable();
+  }, [scheduleActive, timetable, token]);
 
   function beginRequest(): { controller: AbortController; signal: AbortSignal } {
     const controller = new AbortController();
@@ -607,6 +817,32 @@ export function AcademicPanel({ item, token, onSaved }: {
     }
   }
 
+  async function loadTimetable(): Promise<void> {
+    const seq = ++timetableSeqRef.current;
+    const { controller, signal } = beginRequest();
+    setLoadingTimetable(true);
+    setTimetableError(null);
+    try {
+      const result = await postAcademic<unknown>(token, 'timetable', {}, signal);
+      if (!aliveRef.current || timetableSeqRef.current !== seq) return;
+      if (!result.ok) {
+        setTimetableError(result.error);
+        return;
+      }
+      const normalized = normalizeTimetable(result.data);
+      if (!normalized) {
+        setTimetableError('课表响应格式无效');
+        return;
+      }
+      setTimetable(normalized);
+    } finally {
+      finishRequest(controller);
+      if (aliveRef.current && timetableSeqRef.current === seq) {
+        setLoadingTimetable(false);
+      }
+    }
+  }
+
   function chooseTargetMode(next: TargetMode): void {
     if (saving) return;
     setTargetMode(next);
@@ -645,6 +881,29 @@ export function AcademicPanel({ item, token, onSaved }: {
     setDraft((current) => (current ? { ...current, [field]: value } : current));
   }
 
+  function toggleSchedule(enabled: boolean): void {
+    setScheduleEnabled(enabled);
+    setError(null);
+  }
+
+  function updateSlotDate(value: string): void {
+    setSlotDate(value);
+    setSlotReplaces('');
+    setError(null);
+  }
+
+  function updateSlotPeriod(field: 'start' | 'end', value: string): void {
+    if (field === 'start') setSlotStart(value);
+    else setSlotEnd(value);
+    setSlotReplaces('');
+    setError(null);
+  }
+
+  function updateSlotReplaces(value: string): void {
+    setSlotReplaces(value);
+    setError(null);
+  }
+
   async function handleSave(): Promise<void> {
     if (saving || !draft) return;
     setError(null);
@@ -664,11 +923,40 @@ export function AcademicPanel({ item, token, onSaved }: {
       setError('请至少勾选一个要更新的字段。');
       return;
     }
+    if ((!task || fields.includes('deadline')) && !isValidDeadline(draft.deadline)) {
+      setError(academicErrorMessage('invalid_deadline'));
+      return;
+    }
+    let slot: AcademicSlot | undefined;
+    if (targetMode === 'new' && scheduleActive) {
+      if (loadingTimetable) {
+        setError('正在读取课表，请稍候再保存。');
+        return;
+      }
+      const start = parsePeriodValue(slotStart);
+      const end = parsePeriodValue(slotEnd);
+      if (!isValidYmd(slotDate) || start === null || end === null || start > end) {
+        setError(academicErrorMessage('invalid_slot'));
+        return;
+      }
+      if (
+        slotReplaces &&
+        !replacementCandidates.some((course) => course.course === slotReplaces)
+      ) {
+        setError(academicErrorMessage('invalid_replacement'));
+        return;
+      }
+      slot = { date: slotDate.trim(), start, end, replaces: slotReplaces };
+    }
     const body: SaveBody = {
       message,
       draft,
       fields,
     };
+    if (slot) {
+      body.slot = slot;
+      if (draft.deadline.slice(0, 10) !== slot.date) body.draft = { ...draft, deadline: slot.date };
+    }
     if (task) {
       body.taskId = task.id;
       body.version = task.version;
@@ -766,6 +1054,7 @@ export function AcademicPanel({ item, token, onSaved }: {
   const canSave =
     draft !== null &&
     !saving &&
+    !(scheduleActive && loadingTimetable) &&
     (targetMode === 'new' ||
       (selectedTask !== null && effectiveCheckedFields.length > 0));
 
@@ -843,7 +1132,7 @@ export function AcademicPanel({ item, token, onSaved }: {
                 <input
                   value={draft.deadline}
                   onChange={(event) => updateDraftText('deadline', event.target.value)}
-                  placeholder="YYYY-MM-DD HH:MM"
+                  placeholder="YYYY-MM-DD 或 YYYY-MM-DD HH:MM"
                   className={INPUT_CLASS}
                 />
               </label>
@@ -1039,6 +1328,156 @@ export function AcademicPanel({ item, token, onSaved }: {
               </div>
             ) : null}
           </section>
+
+          {canScheduleNew ? (
+            <section
+              aria-label="课表排课"
+              className="space-y-2 rounded-xl border border-line-soft bg-[#fbfbff] p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink">
+                  <input
+                    type="checkbox"
+                    checked={scheduleEnabled}
+                    onChange={(event) => toggleSchedule(event.target.checked)}
+                    disabled={saving}
+                    className="h-3.5 w-3.5 accent-[#6258e8]"
+                  />
+                  排入课表
+                </label>
+                <span className="text-[10px] text-muted">
+                  {scheduleEnabled ? '仅新建任务时写入课表' : '不排课则仅保存到备忘录'}
+                </span>
+              </div>
+              {scheduleEnabled ? (
+                <>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <label className="block text-[10.5px] text-muted">
+                      <span className="mb-1 block">排课日期</span>
+                      <input
+                        type="date"
+                        value={slotDate}
+                        onChange={(event) => updateSlotDate(event.target.value)}
+                        disabled={saving}
+                        className={INPUT_CLASS}
+                      />
+                    </label>
+                    <label className="block text-[10.5px] text-muted">
+                      <span className="mb-1 block">开始小节（1–12）</span>
+                      <select
+                        aria-label="开始小节"
+                        value={slotStart}
+                        onChange={(event) => updateSlotPeriod('start', event.target.value)}
+                        disabled={saving}
+                        className={INPUT_CLASS}
+                      >
+                        <option value="">请选择</option>
+                        {PERIOD_OPTIONS.map((period) => (
+                          <option key={period} value={period}>
+                            {period}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-[10.5px] text-muted">
+                      <span className="mb-1 block">结束小节（1–12）</span>
+                      <select
+                        aria-label="结束小节"
+                        value={slotEnd}
+                        onChange={(event) => updateSlotPeriod('end', event.target.value)}
+                        disabled={saving}
+                        className={INPUT_CLASS}
+                      >
+                        <option value="">请选择</option>
+                        {PERIOD_OPTIONS.map((period) => (
+                          <option key={period} value={period}>
+                            {period}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  {slotStartNumber !== null &&
+                  slotEndNumber !== null &&
+                  slotStartNumber > slotEndNumber ? (
+                    <p className="text-[10px] text-danger">结束小节不能早于开始小节。</p>
+                  ) : null}
+                  <div className="rounded-lg border border-line-soft bg-white/70 px-2.5 py-2">
+                    <p className="text-[10px] text-muted">大节时段参考</p>
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] tabular-nums text-ink-soft">
+                      {MAJOR_PERIOD_TIMES.map((slotTime) => (
+                        <span key={slotTime.label}>
+                          {slotTime.label} {slotTime.time}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10.5px] text-muted">
+                      <span className="mb-1 block">被替换的原课</span>
+                      <select
+                        aria-label="被替换的原课"
+                        value={slotReplaces}
+                        onChange={(event) => updateSlotReplaces(event.target.value)}
+                        disabled={saving || loadingTimetable || !slotFormValid}
+                        className={INPUT_CLASS}
+                      >
+                        <option value="">不替换（保留原课）</option>
+                        {slotReplaces &&
+                        !loadingTimetable &&
+                        !replacementCandidates.some(
+                          (course) => course.course === slotReplaces,
+                        ) ? (
+                          <option value={slotReplaces}>{slotReplaces}（需重新选择）</option>
+                        ) : null}
+                        {replacementCandidates.map((course) => (
+                          <option
+                            key={`${course.course}-${course.periodStart}-${course.periodEnd}`}
+                            value={course.course}
+                          >
+                            {course.course}（第{course.periodStart}–{course.periodEnd}节）
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {!slotFormValid ? (
+                      <p className="text-[10px] text-muted">
+                        请先填写有效的排课日期和起止小节。
+                      </p>
+                    ) : loadingTimetable ? (
+                      <p className="text-[10px] text-muted">正在读取课表并匹配原课…</p>
+                    ) : timetableError ? (
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] text-danger">
+                        <span className="break-words">{timetableError}</span>
+                        <button
+                          type="button"
+                          onClick={() => void loadTimetable()}
+                          disabled={saving}
+                          className="focus-ring rounded-md border border-line bg-white px-2 py-1 text-[10px] font-medium text-ink-soft hover:bg-[#f5f5fa] disabled:opacity-50"
+                        >
+                          重试
+                        </button>
+                      </div>
+                    ) : replacementCandidates.length === 0 ? (
+                      <p className="text-[10px] text-muted">
+                        当日同节次没有整段被覆盖的原课，默认保留原课。
+                      </p>
+                    ) : slotReplaces ? null : (
+                      <p className="text-[10px] text-muted">
+                        默认保留原课；如需替换，请明确选择被替换的原课。
+                      </p>
+                    )}
+                  </div>
+                </>
+              ) : null}
+            </section>
+          ) : null}
+
+          {targetMode === 'existing' ? (
+            <p className="rounded-lg border border-line-soft bg-[#f8f8fc] px-2.5 py-2 text-[10.5px] leading-5 text-muted">
+              更新已有任务只更新勾选字段，不会修改课表排课。
+            </p>
+          ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
             <button

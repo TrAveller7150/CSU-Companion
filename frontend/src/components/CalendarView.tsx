@@ -18,6 +18,11 @@ import {
 } from 'lucide-react';
 import { postAcademic } from './AcademicPanel';
 import { cx } from '../lib/cx';
+import {
+  MAX_PERIOD_COUNT,
+  WeekGrid,
+  isScheduledPlacement,
+} from './WeekGrid';
 
 export const MAX_TIMETABLE_FILE_BYTES = 44 * 1024;
 
@@ -36,11 +41,12 @@ export const WEEKDAY_LABELS = [
   '星期六',
 ] as const;
 
-export type AcademicTaskKind = 'homework' | 'exam' | 'change' | 'other';
+export type AcademicTaskKind = 'homework' | 'exam' | 'lab' | 'change' | 'other';
 
 export const TASK_KIND_LABELS: Record<AcademicTaskKind, string> = {
   homework: '作业',
   exam: '考试',
+  lab: '实验',
   change: '变动',
   other: '其他',
 };
@@ -79,6 +85,15 @@ export interface CalendarTask {
   deadline: string;
   location: string;
   requirements: string;
+  done?: boolean;
+  slot?: TaskSlot;
+}
+
+export interface TaskSlot {
+  date: string;
+  start: number;
+  end: number;
+  replaces: string;
 }
 
 export interface ParsedIsoDate {
@@ -290,6 +305,7 @@ export function parseBeijingDeadline(deadline: string): ParsedDeadline | null {
   if (typeof deadline !== 'string') return null;
   const raw = deadline.trim();
   if (!raw) return null;
+  if (isValidIsoDate(raw)) return { date: raw, time: '', label: raw };
   const match = DEADLINE_PATTERN.exec(raw);
   if (!match) return null;
   const date = `${match[1]}-${match[2]}-${match[3]}`;
@@ -383,6 +399,7 @@ export function normalizeAcademicTasks(value: unknown): CalendarTask[] {
     const kind: AcademicTaskKind =
       kindValue === 'homework' ||
       kindValue === 'exam' ||
+      kindValue === 'lab' ||
       kindValue === 'change' ||
       kindValue === 'other'
         ? kindValue
@@ -390,7 +407,7 @@ export function normalizeAcademicTasks(value: unknown): CalendarTask[] {
     const title = asText(item.title).trim();
     const course = asText(item.course).trim();
     if (!title && !course) continue;
-    tasks.push({
+    const task: CalendarTask = {
       id,
       version,
       kind,
@@ -399,7 +416,29 @@ export function normalizeAcademicTasks(value: unknown): CalendarTask[] {
       deadline: asText(item.deadline).trim(),
       location: asText(item.location).trim(),
       requirements: asText(item.requirements).trim(),
-    });
+    };
+    if (typeof item.done === 'boolean') task.done = item.done;
+    if (isRecord(item.slot)) {
+      const slotDate = asText(item.slot.date).trim();
+      const slotStart = parseInteger(item.slot.start);
+      const slotEnd = parseInteger(item.slot.end);
+      if (
+        isValidIsoDate(slotDate) &&
+        slotStart !== null &&
+        slotEnd !== null &&
+        slotStart >= 1 &&
+        slotEnd <= MAX_PERIOD_COUNT &&
+        slotStart <= slotEnd
+      ) {
+        task.slot = {
+          date: slotDate,
+          start: slotStart,
+          end: slotEnd,
+          replaces: asText(item.slot.replaces).trim(),
+        };
+      }
+    }
+    tasks.push(task);
   }
   return tasks;
 }
@@ -437,6 +476,53 @@ export function groupTasksByDate(tasks: CalendarTask[]): GroupedTasks {
     );
   });
   return { byDate, undated };
+}
+
+export function isScheduledTask(task: CalendarTask): boolean {
+  return isScheduledPlacement(task);
+}
+
+export function memoTasksFor(tasks: CalendarTask[]): CalendarTask[] {
+  return tasks.filter((task) => !isScheduledPlacement(task));
+}
+
+export type MemoDeadlineStatus = 'overdue' | 'today' | 'upcoming' | 'undated';
+
+export function memoDeadlineStatus(
+  deadline: string,
+  todayIso: string,
+): MemoDeadlineStatus {
+  const parsed = parseBeijingDeadline(deadline);
+  if (!parsed) return 'undated';
+  if (parsed.date < todayIso) return 'overdue';
+  if (parsed.date === todayIso) return 'today';
+  return 'upcoming';
+}
+
+export function sortMemoTasks(tasks: CalendarTask[]): CalendarTask[] {
+  return tasks.slice().sort((left, right) => {
+    const leftDeadline = parseBeijingDeadline(left.deadline);
+    const rightDeadline = parseBeijingDeadline(right.deadline);
+    if (leftDeadline && rightDeadline) {
+      const leftKey = `${leftDeadline.date} ${leftDeadline.time}`;
+      const rightKey = `${rightDeadline.date} ${rightDeadline.time}`;
+      if (leftKey !== rightKey) return leftKey.localeCompare(rightKey);
+    } else if (leftDeadline) {
+      return -1;
+    } else if (rightDeadline) {
+      return 1;
+    } else {
+      const leftRaw = left.deadline || '';
+      const rightRaw = right.deadline || '';
+      if (leftRaw !== rightRaw) return leftRaw.localeCompare(rightRaw);
+    }
+    const leftTitle = left.title || left.course;
+    const rightTitle = right.title || right.course;
+    return (
+      leftTitle.localeCompare(rightTitle, 'zh-Hans-CN') ||
+      left.id.localeCompare(right.id)
+    );
+  });
 }
 
 export function coursesForDate(
@@ -505,6 +591,9 @@ export function CalendarView({
   const [importing, setImporting] = useState(false);
   const [detail, setDetail] = useState<DetailItem | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [completingId, setCompletingId] = useState<string | null>(null);
+  const [unschedulingId, setUnschedulingId] = useState<string | null>(null);
+  const [showCompleted, setShowCompleted] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const today = beijingTodayIso();
@@ -559,19 +648,18 @@ export function CalendarView({
     };
   }, [token, revision, reloadNonce]);
 
-  const groupedTasks = useMemo(() => groupTasksByDate(tasks), [tasks]);
   const dates = useMemo(() => weekDatesFromMonday(monday), [monday]);
-  const dayCoursesByDate = useMemo(() => {
-    const map = new Map<string, TimetableCourse[]>();
-    for (const date of dates) {
-      map.set(date, coursesForDate(timetable.courses, date, timetable.firstMonday));
-    }
-    return map;
-  }, [dates, timetable.courses, timetable.firstMonday]);
+  const memoTasks = useMemo(() => sortMemoTasks(memoTasksFor(tasks)), [tasks]);
+  const visibleMemoTasks = useMemo(
+    () => memoTasks.filter((task) => showCompleted || !task.done),
+    [memoTasks, showCompleted],
+  );
+  const completedMemoCount = memoTasks.filter((task) => task.done).length;
+  const overdueMemoCount = memoTasks.filter(
+    (task) => !task.done && memoDeadlineStatus(task.deadline, today) === 'overdue',
+  ).length;
 
   const weekNumber = weekNumberForDate(monday, timetable.firstMonday);
-  const weekTasks = dates.reduce((count, date) => count + (groupedTasks.byDate[date]?.length ?? 0), 0);
-  const nextDue = Object.keys(groupedTasks.byDate).sort().find(date => date > dates[6]);
   const firstMondayInvalid =
     firstMondayInput.trim() !== '' && !isMondayIso(firstMondayInput.trim());
   const hasTimetable =
@@ -669,6 +757,83 @@ export function CalendarView({
       setActionError('读取课表文件失败，请重新选择文件。');
     } finally {
       setImporting(false);
+    }
+  }
+
+  async function handleToggleDone(task: CalendarTask, done: boolean): Promise<void> {
+    if (!token) {
+      setActionError('缺少本机访问令牌，无法更新待办。');
+      return;
+    }
+    const taskId = Number(task.id);
+    if (!Number.isFinite(taskId)) {
+      setActionError('待办编号无效，无法更新完成状态。');
+      return;
+    }
+    setActionError(null);
+    setNotice(null);
+    setCompletingId(task.id);
+    try {
+      const result = await postAcademic<{ done?: unknown }>(token, 'complete', {
+        taskId,
+        done,
+      });
+      if (!result.ok) {
+        setActionError(timetableErrorMessage(result.error));
+        return;
+      }
+      const nextDone =
+        isRecord(result.data) && typeof result.data.done === 'boolean'
+          ? result.data.done
+          : done;
+      setTasks((current) =>
+        current.map((item) =>
+          item.id === task.id ? { ...item, done: nextDone } : item,
+        ),
+      );
+      setDetail((current) =>
+        current?.kind === 'task' && current.task.id === task.id
+          ? { kind: 'task', task: { ...current.task, done: nextDone } }
+          : current,
+      );
+    } finally {
+      setCompletingId((current) => (current === task.id ? null : current));
+    }
+  }
+
+  async function handleUnschedule(task: CalendarTask): Promise<void> {
+    if (!task.slot) return;
+    if (!token) {
+      setActionError('缺少本机访问令牌，无法取消安排。');
+      return;
+    }
+    const taskId = Number(task.id);
+    if (!Number.isFinite(taskId)) {
+      setActionError('待办编号无效，无法取消安排。');
+      return;
+    }
+    const confirmed = window.confirm(
+      `确认取消「${task.title || task.course || '该安排'}」的本次课表安排？原课程将恢复。`,
+    );
+    if (!confirmed) return;
+    setActionError(null);
+    setNotice(null);
+    setUnschedulingId(task.id);
+    try {
+      const result = await postAcademic<Record<string, unknown>>(
+        token,
+        'unschedule',
+        { taskId },
+      );
+      if (!result.ok) {
+        setActionError(timetableErrorMessage(result.error));
+        return;
+      }
+      setNotice('已取消本次安排，事务已移回备忘录。');
+      setDetail(null);
+      setReloadNonce((value) => value + 1);
+    } finally {
+      setUnschedulingId((current) => (current === task.id ? null : current));
     }
   }
 
@@ -857,131 +1022,164 @@ export function CalendarView({
       </header>
 
       <div className="px-3 py-4">
-        {!loading && !loadError && <div className="mb-3 flex flex-wrap items-center gap-2 px-1 text-xs text-ink-soft">
-          <span className="rounded-md bg-[#fff1df] px-2 py-1 font-medium text-[#914417]">本周截止 {weekTasks} 项</span>
-          {tasks.length === 0 && <button className="focus-ring text-accent-strong" onClick={onReview}>
-            在「待确认事务」中确认后，待办会显示在这里 →
-          </button>}
-          {nextDue && <button className="focus-ring text-accent-strong" onClick={() => handleJumpDate(nextDue)}>
-            查看后续待办 · {nextDue} →
-          </button>}
-        </div>}
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
-          {dates.map((date) => {
-            const dayCourses = dayCoursesByDate.get(date) ?? [];
-            const dayTasks = groupedTasks.byDate[date] ?? [];
-            const isToday = date === today;
-            const weekend = isWeekendIso(date);
-            const parsedDay = parseIsoDate(date);
-            return (
-              <section
-                key={date}
-                aria-label={`${date} ${weekdayLabelForIso(date)}`}
-                className={cx(
-                  'flex min-h-24 min-w-0 flex-col rounded-xl border p-2.5 sm:min-h-[180px] xl:min-h-[380px]',
-                  isToday
-                    ? 'border-accent-line bg-panel ring-1 ring-accent/30'
-                    : 'border-line bg-panel',
-                  weekend && !isToday ? 'bg-[#fafafc]' : '',
-                )}
-              >
-                <header className="mb-2 flex items-center justify-between gap-2">
-                  <div>
-                    <p
-                      className={cx(
-                        'text-xs font-medium',
-                        isToday
-                          ? 'text-accent-strong'
-                          : weekend
-                            ? 'text-muted'
-                            : 'text-ink-soft',
-                      )}
-                    >
-                      {weekdayLabelForIso(date)}
-                    </p>
-                    <p
-                      className={cx(
-                        'text-[16px] font-semibold tabular-nums',
-                        isToday
-                          ? 'text-accent-strong'
-                          : weekend
-                            ? 'text-muted'
-                            : 'text-ink',
-                      )}
-                    >
-                      {parsedDay ? `${parsedDay.month}/${parsedDay.day}` : date}
-                    </p>
-                  </div>
-                  {isToday ? (
-                    <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent-strong">
-                      今天
-                    </span>
-                  ) : weekend ? (
-                    <span className="text-[10px] text-muted">周末</span>
-                  ) : null}
-                </header>
-                <div className="flex-1 space-y-2">
-                  {dayCourses.length === 0 && dayTasks.length === 0 ? (
-                    <p className="text-[11.5px] text-muted">无课程与待办</p>
-                  ) : null}
-                  {dayTasks.map(({ task, deadline }) => (
-                    <button key={task.id} type="button" onClick={() => setDetail({ kind: 'task', task })}
-                      className="focus-ring block w-full rounded-lg border-l-[3px] border-[#e48037] bg-[#fff1df] p-2 text-left text-[#914417] hover:bg-[#ffe8c9]">
-                      <span className="block text-xs font-semibold tabular-nums">{deadline.time} 截止</span>
-                      <span className="mt-1 block break-words font-semibold text-ink">{task.title || task.course}</span>
-                      <span className="mt-1 block break-words text-xs">{task.course || TASK_KIND_LABELS[task.kind]}</span>
-                    </button>
-                  ))}
-                  {dayCourses.map((course, index) => (
-                    <button key={index} type="button" onClick={() => setDetail({ kind: 'course', course })}
-                      className="focus-ring block w-full rounded-lg bg-[#f1f2fe] p-2 text-left transition-colors hover:bg-[#e6e7fe]">
-                      <span className="block text-xs font-medium text-accent-strong">第 {course.periodText} 节</span>
-                      <span className="mt-1 block break-words font-medium text-ink">{course.course}</span>
-                      {course.location && <span className="mt-1 block break-words text-xs text-ink-soft">{course.location}</span>}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            );
-          })}
-        </div>
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
+          <section aria-label="周课表" className="min-w-0">
+            <div className="mb-3 flex flex-wrap gap-4 px-1 text-xs font-medium">
+              <span className="text-blue-700">● 课程</span>
+              <span className="text-teal-700">● 实验课</span>
+              <span className="text-violet-700">● 考试</span>
+            </div>
+            <WeekGrid
+              dates={dates}
+              courses={timetable.courses}
+              tasks={tasks}
+              firstMonday={timetable.firstMonday}
+              today={today}
+              onCourseSelect={(course) => setDetail({ kind: 'course', course })}
+              onTaskSelect={(task) => setDetail({ kind: 'task', task })}
+            />
+          </section>
 
-        {groupedTasks.undated.length > 0 && <section
-          aria-label="未定日期待办"
-          className="mt-5 rounded-xl border border-[#f1dfc7] bg-[#fffaf1] p-3"
-        >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="flex items-center gap-1.5 text-[12px] font-semibold text-warn">
-              <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
-              未定日期待办
-            </h2>
-            <span className="text-[11.5px] text-muted">
-              {groupedTasks.undated.length} 项
-            </span>
-          </div>
-            <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-              {groupedTasks.undated.map((task) => (
-                <li key={task.id}>
-                  <button
-                    type="button"
-                    onClick={() => setDetail({ kind: 'task', task })}
-                    className="focus-ring w-full rounded-lg border border-[#f1dfc7] bg-white/80 px-2.5 py-2 text-left transition-colors hover:border-[#e4c28f] hover:bg-white"
-                  >
-                    <p className="truncate text-[11.5px] font-semibold text-ink">
-                      {task.title || task.course || '未命名待办'}
-                    </p>
-                    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[10px] text-muted">
-                      <span className="font-medium text-warn">
-                        {TASK_KIND_LABELS[task.kind]}
-                      </span>
-                      {task.course ? <span>· {task.course}</span> : null}
-                      <span>· 截止：{task.deadline || '未设置'}</span>
-                    </p>
-                  </button>
-                </li>
-              ))}
-            </ul>
-        </section>}
+          <aside aria-label="待办备忘录" className="min-w-0">
+            <div className="rounded-xl border-2 border-[#e8c88f] bg-[#fffaf1] p-3 shadow-sm">
+              <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#7d4a0d]">
+                    <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
+                    待办备忘录
+                  </h2>
+                  <p className="mt-0.5 text-[11px] text-muted">
+                    按截止时间升序排列，共 {memoTasks.length} 项
+                    {overdueMemoCount > 0 ? ` · 逾期 ${overdueMemoCount} 项` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCompleted((value) => !value)}
+                  className="focus-ring rounded-md border border-[#e8c88f] bg-white/80 px-2 py-1 text-[10.5px] font-medium text-[#7d4a0d] hover:bg-white"
+                >
+                  {showCompleted
+                    ? '隐藏已完成'
+                    : `查看已完成（${completedMemoCount}）`}
+                </button>
+              </div>
+
+              {tasks.length === 0 && !loading ? (
+                <button
+                  type="button"
+                  onClick={onReview}
+                  className="focus-ring w-full rounded-lg border border-dashed border-[#e8c88f] bg-white/60 px-3 py-4 text-left text-xs text-[#7d4a0d] hover:bg-white"
+                >
+                  暂无待办，前往「待确认事务」确认后显示在这里 →
+                </button>
+              ) : visibleMemoTasks.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-[#e8c88f] bg-white/60 px-3 py-4 text-center text-[11.5px] text-muted">
+                  {memoTasks.length === 0
+                    ? '暂无未排课作业或待办'
+                    : '全部待办已完成，可点击上方查看已完成'}
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {visibleMemoTasks.map((task) => {
+                    const status = memoDeadlineStatus(task.deadline, today);
+                    const parsedDeadline = parseBeijingDeadline(task.deadline);
+                    const statusLabel =
+                      status === 'overdue'
+                        ? '逾期'
+                        : status === 'today'
+                          ? '今天'
+                          : status === 'undated'
+                            ? '无日期'
+                            : '';
+                    const kindStyle =
+                      task.kind === 'lab'
+                        ? 'bg-[#e4f8f2] text-[#0d6354]'
+                        : task.kind === 'exam'
+                          ? 'bg-[#f1eaff] text-[#512a9c]'
+                          : 'bg-[#fff1df] text-[#914417]';
+                    return (
+                      <li
+                        key={task.id}
+                        className={cx(
+                          'rounded-lg border bg-white/90 p-2 transition-colors',
+                          status === 'overdue'
+                            ? 'border-[#f0b8c1]'
+                            : status === 'today'
+                              ? 'border-[#e8a25b]'
+                              : 'border-[#f1dfc7]',
+                          task.done && 'opacity-70',
+                        )}
+                      >
+                        <div className="flex items-start gap-2">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(task.done)}
+                            disabled={completingId === task.id}
+                            onChange={(event) => {
+                              void handleToggleDone(task, event.target.checked);
+                            }}
+                            aria-label={`标记${task.title || task.course || '待办'}${
+                              task.done ? '未完成' : '已完成'
+                            }`}
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 cursor-pointer accent-[#177d5b] disabled:cursor-not-allowed"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setDetail({ kind: 'task', task })}
+                            className="focus-ring min-w-0 flex-1 text-left"
+                          >
+                            <p
+                              className={cx(
+                                'break-words text-xs font-semibold text-ink',
+                                task.done && 'line-through',
+                              )}
+                            >
+                              {task.title || task.course || '未命名待办'}
+                            </p>
+                            <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                              <span
+                                className={cx(
+                                  'rounded px-1.5 py-0.5 font-medium',
+                                  kindStyle,
+                                )}
+                              >
+                                {TASK_KIND_LABELS[task.kind]}
+                              </span>
+                              {statusLabel ? (
+                                <span
+                                  className={cx(
+                                    'rounded px-1.5 py-0.5 font-medium',
+                                    status === 'overdue'
+                                      ? 'bg-danger-soft text-danger'
+                                      : status === 'today'
+                                        ? 'bg-[#fff1df] text-[#914417]'
+                                        : 'bg-[#f1f2f7] text-ink-soft',
+                                  )}
+                                >
+                                  {statusLabel}
+                                </span>
+                              ) : null}
+                              <span className="tabular-nums text-muted">
+                                {parsedDeadline
+                                  ? parsedDeadline.label
+                                  : task.deadline || '截止：未设置'}
+                              </span>
+                            </p>
+                            {task.course ? (
+                              <p className="mt-1 break-words text-[10.5px] text-ink-soft">
+                                {task.course}
+                              </p>
+                            ) : null}
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </aside>
+        </div>
 
         {timetable.remarks.length > 0 ? (
           <section
@@ -1143,7 +1341,49 @@ export function CalendarView({
                         {detailTask.requirements || '未填写'}
                       </dd>
                     </div>
+                    {detailTask.slot ? (
+                      <div>
+                        <dt className="text-[11.5px] text-muted">课表安排</dt>
+                        <dd className="mt-0.5 text-ink-soft">
+                          {detailTask.slot.date} 第 {detailTask.slot.start}-
+                          {detailTask.slot.end} 节
+                          {detailTask.slot.replaces
+                            ? `（替换 ${detailTask.slot.replaces}）`
+                            : ''}
+                        </dd>
+                      </div>
+                    ) : null}
                   </dl>
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-line-soft bg-[#fafafc] px-3 py-2 text-xs font-medium text-ink">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(detailTask.done)}
+                      disabled={completingId === detailTask.id}
+                      onChange={(event) => {
+                        void handleToggleDone(detailTask, event.target.checked);
+                      }}
+                      className="h-3.5 w-3.5 accent-[#177d5b] disabled:cursor-not-allowed"
+                    />
+                    {detailTask.done ? '已完成' : '标记为已完成'}
+                  </label>
+                  {(detailTask.kind === 'lab' || detailTask.kind === 'exam') &&
+                  detailTask.slot ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleUnschedule(detailTask);
+                      }}
+                      disabled={unschedulingId === detailTask.id}
+                      className="focus-ring inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#f3d6dc] bg-danger-soft px-3 py-2 text-xs font-medium text-danger hover:bg-[#fbe4e8] disabled:opacity-50"
+                    >
+                      {unschedulingId === detailTask.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      取消本次安排
+                    </button>
+                  ) : null}
                 </>
               ) : null}
               {detail.kind === 'remark' ? (

@@ -1,0 +1,301 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BLOCK_TIMES,
+  isScheduledPlacement,
+  layoutDayEntries,
+  periodRows,
+  buildWeekGridEntries,
+} from '../src/components/WeekGrid';
+import {
+  memoDeadlineStatus,
+  memoTasksFor,
+  normalizeAcademicTasks,
+  sortMemoTasks,
+} from '../src/components/CalendarView';
+import type { CalendarTask, TimetableCourse } from '../src/components/CalendarView';
+
+function makeCourse(overrides: Partial<TimetableCourse> = {}): TimetableCourse {
+  return {
+    course: '数据库',
+    teacher: '李老师',
+    teacherTitle: '讲师',
+    dayOfWeek: 1,
+    weekdayLabel: '星期一',
+    periodStart: 1,
+    periodEnd: 2,
+    periodText: '1-2',
+    weeks: [7],
+    weekText: '7[周]',
+    location: '教学楼502',
+    rawText: '',
+    ...overrides,
+  };
+}
+
+function makeTask(overrides: Partial<CalendarTask> = {}): CalendarTask {
+  return {
+    id: '1',
+    version: 1,
+    kind: 'homework',
+    course: '数据库',
+    title: '实验一',
+    deadline: '2026-10-12 23:59',
+    location: '教学楼502',
+    requirements: '提交报告',
+    ...overrides,
+  };
+}
+
+const WEEK_DATES = [
+  '2026-10-12',
+  '2026-10-13',
+  '2026-10-14',
+  '2026-10-15',
+  '2026-10-16',
+  '2026-10-17',
+  '2026-10-18',
+];
+const FIRST_MONDAY = '2026-08-31';
+
+it('五大节显示完整时段', () => {
+  expect(BLOCK_TIMES).toEqual(['08:00–09:40', '10:00–11:40', '14:00–15:40', '16:00–17:40', '19:00–20:40']);
+});
+
+describe('课表行模型与排课规则', () => {
+  it('默认显示 1-10 节，11-12 有课或已排安排时才增加', () => {
+    expect(periodRows([], [])).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(
+      periodRows([makeCourse({ periodStart: 11, periodEnd: 12 })], []),
+    ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    const lateLab = makeTask({
+      id: '10',
+      kind: 'lab',
+      slot: { date: '2026-10-12', start: 11, end: 12, replaces: '' },
+    });
+    expect(periodRows([], [lateLab])).toHaveLength(12);
+    const homeworkWithSlot = makeTask({
+      id: '11',
+      kind: 'homework',
+      slot: { date: '2026-10-12', start: 11, end: 12, replaces: '' },
+    });
+    expect(isScheduledPlacement(homeworkWithSlot)).toBe(false);
+    expect(periodRows([], [homeworkWithSlot])).toHaveLength(10);
+  });
+
+  it('只把带 slot 的实验与考试放入网格，跨大节保留起止范围', () => {
+    const lab = makeTask({
+      id: '10',
+      kind: 'lab',
+      title: '跨大节实验',
+      slot: { date: '2026-10-12', start: 3, end: 6, replaces: '' },
+    });
+    const exam = makeTask({
+      id: '11',
+      kind: 'exam',
+      title: '期中考试',
+      slot: { date: '2026-10-13', start: 7, end: 8, replaces: '' },
+    });
+    const unscheduledLab = makeTask({ id: '12', kind: 'lab', title: '未排实验' });
+    const entries = buildWeekGridEntries(
+      WEEK_DATES,
+      [],
+      [lab, exam, unscheduledLab],
+      FIRST_MONDAY,
+    );
+    expect(entries.map((entry) => entry.kind)).toEqual(['lab', 'exam']);
+    expect(entries[0]).toMatchObject({
+      dayIndex: 0,
+      start: 3,
+      end: 6,
+      title: '跨大节实验',
+    });
+    expect(entries[1]).toMatchObject({ dayIndex: 1, start: 7, end: 8 });
+    expect(entries.some((entry) => entry.title === '未排实验')).toBe(false);
+  });
+
+  it('只精确隐藏同一日期同节次同名的被替换课程', () => {
+    const courses = [
+      makeCourse({ course: '数据库', periodStart: 1, periodEnd: 2 }),
+      makeCourse({ course: '操作系统', periodStart: 1, periodEnd: 2 }),
+      makeCourse({ course: '数据库', periodStart: 3, periodEnd: 4 }),
+    ];
+    const replacement = makeTask({
+      id: '20',
+      kind: 'lab',
+      title: '数据库实验',
+      slot: {
+        date: '2026-10-12',
+        start: 1,
+        end: 2,
+        replaces: '数据库',
+      },
+    });
+    const entries = buildWeekGridEntries(
+      WEEK_DATES,
+      courses,
+      [replacement],
+      FIRST_MONDAY,
+    );
+    const courseEntries = entries.filter((entry) => entry.kind === 'course');
+    expect(
+      courseEntries.map((entry) => `${entry.title}:${entry.start}-${entry.end}`),
+    ).toEqual(['操作系统:1-2', '数据库:3-4']);
+    expect(entries.some((entry) => entry.kind === 'lab')).toBe(true);
+  });
+
+  it('同日同节次但不同名或不同日期不隐藏原课程', () => {
+    const courses = [
+      makeCourse({ course: '数据库', periodStart: 1, periodEnd: 2 }),
+    ];
+    const otherName = makeTask({
+      id: '21',
+      kind: 'lab',
+      slot: {
+        date: '2026-10-12',
+        start: 1,
+        end: 2,
+        replaces: '操作系统',
+      },
+    });
+    const otherDate = makeTask({
+      id: '22',
+      kind: 'exam',
+      slot: {
+        date: '2026-10-13',
+        start: 1,
+        end: 2,
+        replaces: '数据库',
+      },
+    });
+    const entries = buildWeekGridEntries(
+      WEEK_DATES,
+      courses,
+      [otherName, otherDate],
+      FIRST_MONDAY,
+    );
+    expect(entries.filter((entry) => entry.kind === 'course')).toHaveLength(1);
+  });
+
+  it('同格多课使用并列车道布局', () => {
+    const entries = buildWeekGridEntries(
+      WEEK_DATES,
+      [
+        makeCourse({ course: '数据库', periodStart: 1, periodEnd: 2 }),
+        makeCourse({ course: '操作系统', periodStart: 2, periodEnd: 3 }),
+        makeCourse({ course: '网络', periodStart: 5, periodEnd: 6 }),
+      ],
+      [],
+      FIRST_MONDAY,
+    );
+    const positioned = layoutDayEntries(entries);
+    expect(positioned).toHaveLength(3);
+    expect(
+      positioned
+        .filter((item) => item.entry.start <= 2)
+        .map((item) => item.laneCount),
+    ).toEqual([2, 2]);
+    expect(
+      positioned.find((item) => item.entry.title === '网络'),
+    ).toMatchObject({ lane: 0, laneCount: 1 });
+  });
+});
+
+describe('待办新字段与备忘录', () => {
+  it('保留 done、slot 与 lab 类型，兼容旧字段且丢弃非法 slot', () => {
+    const tasks = normalizeAcademicTasks({
+      tasks: [
+        {
+          id: 1,
+          version: 2,
+          kind: 'lab',
+          course: '数据库',
+          title: '实验一',
+          deadline: '2026-10-12 23:59',
+          location: '实验室',
+          requirements: '报告',
+          done: true,
+          slot: {
+            date: '2026-10-12',
+            start: 3,
+            end: 6,
+            replaces: '数据库',
+          },
+        },
+        {
+          id: '2',
+          version: 1,
+          kind: 'exam',
+          course: '操作系统',
+          title: '期中',
+          deadline: '',
+          location: '',
+          requirements: '',
+          slot: { date: 'bad', start: 1, end: 2, replaces: '' },
+        },
+      ],
+    });
+    expect(tasks[0]).toMatchObject({
+      id: '1',
+      kind: 'lab',
+      done: true,
+      slot: { date: '2026-10-12', start: 3, end: 6, replaces: '数据库' },
+    });
+    expect(tasks[1].slot).toBeUndefined();
+    expect('done' in tasks[1]).toBe(false);
+  });
+
+  it('已排实验考试不进备忘录，其余任务按截止日升序并可区分逾期今天无日期', () => {
+    const scheduled = makeTask({
+      id: '30',
+      kind: 'lab',
+      title: '已排实验',
+      slot: { date: '2026-10-12', start: 1, end: 2, replaces: '' },
+    });
+    const unscheduled = makeTask({
+      id: '31',
+      kind: 'exam',
+      title: '未排考试',
+      deadline: '2026-10-11 23:59',
+    });
+    const todayTask = makeTask({
+      id: '32',
+      title: '今天截止',
+      deadline: '2026-10-12 09:00',
+    });
+    const futureTask = makeTask({
+      id: '33',
+      title: '以后截止',
+      deadline: '2026-10-13 08:00',
+    });
+    const undatedTask = makeTask({
+      id: '34',
+      title: '无日期',
+      deadline: '',
+    });
+    const memo = memoTasksFor([
+      futureTask,
+      scheduled,
+      undatedTask,
+      todayTask,
+      unscheduled,
+    ]);
+    expect(memo.map((task) => task.id)).not.toContain('30');
+    expect(memo).toHaveLength(4);
+    expect(sortMemoTasks(memo).map((task) => task.id)).toEqual([
+      '31',
+      '32',
+      '33',
+      '34',
+    ]);
+    expect(memoDeadlineStatus(unscheduled.deadline, '2026-10-12')).toBe(
+      'overdue',
+    );
+    expect(memoDeadlineStatus(todayTask.deadline, '2026-10-12')).toBe('today');
+    expect(memoDeadlineStatus(futureTask.deadline, '2026-10-12')).toBe(
+      'upcoming',
+    );
+    expect(memoDeadlineStatus(undatedTask.deadline, '2026-10-12')).toBe(
+      'undated',
+    );
+  });
+});
