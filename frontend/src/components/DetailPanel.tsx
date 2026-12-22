@@ -6,7 +6,6 @@ import {
   GraduationCap,
   MessageSquareText,
   Plus,
-  ShieldAlert,
   Sparkles,
   TimerReset,
   X,
@@ -15,11 +14,10 @@ import type { CandidateDisplayKind, CandidateItem, MessageRecord } from '../doma
 import { CANDIDATE_FULL_LABELS } from '../domain/rules';
 import { cx } from '../lib/cx';
 import { formatLocalDateTime } from '../lib/format';
-import { AcademicPanel } from './AcademicPanel';
 
 interface DetailPanelProps {
   message: MessageRecord | null;
-  launcherToken: string | null;
+  groupName: string;
   candidates: CandidateItem[];
   manualMarked: boolean;
   onToggleManual: () => void;
@@ -42,7 +40,7 @@ function CandidateIcon({ kind }: { kind: CandidateDisplayKind }) {
 
 export function DetailPanel({
   message,
-  launcherToken,
+  groupName,
   candidates,
   manualMarked,
   onToggleManual,
@@ -65,15 +63,10 @@ export function DetailPanel({
           <p className="text-[10.5px] font-semibold tracking-[0.14em] text-muted">消息详情</p>
           {message ? (
             <p className="mt-0.5 truncate text-[12px] text-ink-soft">
-              {message.groupAlias} · 账号 {message.accountAlias}
+              {groupName} · {formatLocalDateTime(message.sentAt, true)}
             </p>
           ) : null}
         </div>
-        {message ? (
-          <span className="hidden shrink-0 rounded-md border border-line bg-white px-2 py-1 font-mono text-[10px] text-muted sm:inline-flex">
-            #{message.id.slice(0, 8)}
-          </span>
-        ) : null}
       </header>
 
       {message === null ? (
@@ -110,47 +103,6 @@ export function DetailPanel({
               </div>
             </section>
 
-            <AcademicPanel message={message} token={launcherToken} />
-
-            <section aria-label="消息信息">
-              <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 rounded-xl border border-line bg-white/75 px-4 py-3.5 sm:grid-cols-2">
-                <div>
-                  <dt className="text-[10.5px] text-muted">发送时间</dt>
-                  <dd className="mt-0.5 text-[12px] tabular-nums text-ink-soft">
-                    {formatLocalDateTime(message.sentAt, true)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[10.5px] text-muted">来源群</dt>
-                  <dd className="mt-0.5 break-words text-[12px] text-ink-soft">
-                    {message.groupAlias}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[10.5px] text-muted">账号</dt>
-                  <dd className="mt-0.5 break-words text-[12px] text-ink-soft">
-                    {message.accountAlias}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[10.5px] text-muted">平台</dt>
-                  <dd className="mt-0.5 text-[12px] text-ink-soft">QQ（platform=qq）</dd>
-                </div>
-                <div className="sm:col-span-2">
-                  <dt className="text-[10.5px] text-muted">导出文件</dt>
-                  <dd className="mt-0.5 break-words text-[12px] text-ink-soft">
-                    {message.sourceFiles.join('、')}
-                  </dd>
-                </div>
-                <div className="sm:col-span-2">
-                  <dt className="text-[10.5px] text-muted">消息标识</dt>
-                  <dd className="mt-1 break-all rounded-lg border border-line-soft bg-[#f8f8fc] px-2.5 py-1.5 font-mono text-[10.5px] leading-4 text-ink-soft">
-                    {message.id}
-                  </dd>
-                </div>
-              </dl>
-            </section>
-
             <section aria-label="候选标记">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -161,7 +113,7 @@ export function DetailPanel({
                     </span>
                   </h2>
                   <p className="mt-0.5 text-[11px] leading-4 text-muted">
-                    规则仅做确定性关键词标记，不会自动创建任务。
+                    关键词和手动标记仅供参考。
                   </p>
                 </div>
                 <button
@@ -188,15 +140,7 @@ export function DetailPanel({
                 </button>
               </div>
 
-              {candidates.length === 0 ? (
-                <div className="mt-3 rounded-xl border border-dashed border-[#d7d9e6] bg-white/55 px-4 py-5 text-center">
-                  <Sparkles className="mx-auto h-4 w-4 text-muted" aria-hidden="true" />
-                  <p className="mt-2 text-[12px] font-medium text-ink-soft">未命中规则候选</p>
-                  <p className="mt-0.5 text-[11px] leading-5 text-muted">
-                    如这条消息值得跟进，可点击右上角“标为候选”。
-                  </p>
-                </div>
-              ) : (
+              {candidates.length > 0 && (
                 <ol className="mt-3 space-y-2">
                   {candidates.map((candidate) => (
                     <li
@@ -257,12 +201,6 @@ export function DetailPanel({
                 </ol>
               )}
 
-              <p className="mt-3 flex items-start gap-1.5 text-[10.5px] leading-4 text-muted">
-                <ShieldAlert className="mt-px h-3 w-3 shrink-0" aria-hidden="true" />
-                <span>
-                  候选为会话内标记，仅作整理参考；覆盖状态保持未核实，规则结果不替代人工确认。
-                </span>
-              </p>
             </section>
           </div>
         </div>

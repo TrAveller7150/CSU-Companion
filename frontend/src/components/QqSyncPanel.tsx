@@ -78,7 +78,7 @@ export function QqSyncPanel({
   return (
     <section className="rounded-xl border border-line bg-white/75 p-2.5 shadow-[0_1px_2px_rgba(20,20,50,.04)]">
       <div className="flex items-center justify-between gap-2">
-        <span className="flex min-w-0 items-center gap-1.5 text-[10.5px] font-semibold tracking-[0.08em] text-muted">
+        <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold tracking-[0.08em] text-muted">
           <span
             className={cx(
               'h-1.5 w-1.5 shrink-0 rounded-full',
@@ -105,7 +105,7 @@ export function QqSyncPanel({
 
       <p
         className={cx(
-          'mt-1 truncate text-[11px] font-medium',
+          'mt-1 truncate text-[13px] font-medium',
           online ? 'text-ink' : 'text-ink-soft',
         )}
         title={statusLine(phase, online, account, error)}
@@ -133,7 +133,7 @@ export function QqSyncPanel({
           autoComplete="off"
           spellCheck={false}
           disabled={phase === 'offline'}
-          className="focus-ring h-8 w-full rounded-lg border border-line bg-[#f8f8fc] pl-7 pr-7 text-[11.5px] text-ink outline-none transition-colors placeholder:text-muted/80 hover:border-[#d7d9e6] focus:border-accent-line focus:bg-white disabled:opacity-60"
+          className="focus-ring h-8 w-full rounded-lg border border-line bg-[#f8f8fc] pl-7 pr-7 text-[13px] text-ink outline-none transition-colors placeholder:text-muted/80 hover:border-[#d7d9e6] focus:border-accent-line focus:bg-white disabled:opacity-60"
         />
         {query ? (
           <button
@@ -148,11 +148,11 @@ export function QqSyncPanel({
         ) : null}
       </label>
 
-      <div className="scroll-area mt-1.5 max-h-[132px] min-h-[44px] overflow-y-auto rounded-lg border border-line-soft bg-white/60">
+      <div className="scroll-area mt-1.5 max-h-[40dvh] min-h-[44px] overflow-y-auto rounded-lg border border-line-soft bg-white/60">
         {phase === 'loading' ? (
-          <p className="px-2.5 py-3 text-[10.5px] text-muted">正在加载群列表…</p>
+          <p className="px-2.5 py-3 text-xs text-muted">正在加载群列表…</p>
         ) : filteredGroups.length === 0 ? (
-          <p className="px-2.5 py-3 text-[10.5px] leading-4 text-muted">
+          <p className="px-2.5 py-3 text-xs leading-4 text-muted">
             {keyword
               ? '没有匹配的群'
               : online
@@ -189,7 +189,7 @@ export function QqSyncPanel({
                     <Users className="h-3 w-3" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[11.5px] font-medium">
+                    <span className="block truncate text-[13px] font-medium">
                       {group.groupName}
                     </span>
                     <span className="block truncate text-[10px] text-muted">
@@ -221,7 +221,7 @@ export function QqSyncPanel({
         type="button"
         onClick={onSync}
         disabled={!canSync}
-        className="primary-button focus-ring mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[11.5px] font-medium text-white transition-[filter,transform] duration-150 disabled:opacity-50 disabled:shadow-none"
+        className="primary-button focus-ring mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium text-white transition-[filter,transform] duration-150 disabled:opacity-50 disabled:shadow-none"
       >
         {syncing ? (
           <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />

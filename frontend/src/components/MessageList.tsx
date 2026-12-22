@@ -4,7 +4,6 @@ import {
   Database,
   Inbox,
   Search,
-  ShieldAlert,
   Upload,
   X,
 } from 'lucide-react';
@@ -26,12 +25,11 @@ interface MessageListProps {
   query: string;
   onQueryChange: (value: string) => void;
   activeSourceLabel: string;
-  showSourceLabels: boolean;
+  groupName: (message: MessageRecord) => string;
   selectedKey: string | null;
   onSelectMessage: (key: string) => void;
   manualCandidateKeys: readonly string[];
   notice: Notice | null;
-  systemNotice: Notice | null;
   onDismissNotice: () => void;
   onClearFilters: () => void;
   onImport: () => void;
@@ -61,12 +59,11 @@ export function MessageList({
   query,
   onQueryChange,
   activeSourceLabel,
-  showSourceLabels,
+  groupName,
   selectedKey,
   onSelectMessage,
   manualCandidateKeys,
   notice,
-  systemNotice,
   onDismissNotice,
   onClearFilters,
   onImport,
@@ -113,9 +110,8 @@ export function MessageList({
       : '当前筛选条件下没有消息，清除筛选后即可查看全部消息。';
 
   const banners =
-    systemNotice || notice ? (
+    notice ? (
       <div className="space-y-2 px-3 pb-2 pt-3">
-        {systemNotice ? <NoticeBanner notice={systemNotice} /> : null}
         {notice ? <NoticeBanner notice={notice} onDismiss={onDismissNotice} /> : null}
       </div>
     ) : null;
@@ -127,8 +123,8 @@ export function MessageList({
           <button
             type="button"
             onClick={onBackToSources}
-            aria-label="返回来源与统计"
-            title="返回来源与统计"
+            aria-label="群聊与设置"
+            title="群聊与设置"
             className="focus-ring mt-0.5 rounded-lg border border-line bg-white p-1.5 text-ink-soft transition-colors hover:bg-[#f5f5fa] hover:text-ink lg:hidden"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -154,8 +150,8 @@ export function MessageList({
             type="button"
             onClick={onImport}
             disabled={busy}
-            aria-label="导入或补导本机 JSON"
-            title="导入 / 补导本机 JSON"
+            aria-label="添加消息来源"
+            title="添加消息来源"
             className="focus-ring mt-0.5 shrink-0 rounded-lg border border-line bg-white p-2 text-ink-soft transition-colors hover:bg-[#f7f7fc] hover:text-ink disabled:opacity-50 lg:hidden"
           >
             <Upload className="h-4 w-4" aria-hidden="true" />
@@ -190,13 +186,6 @@ export function MessageList({
               </button>
             ) : null}
           </label>
-          <span
-            className="flex shrink-0 items-center gap-1 rounded-lg border border-[#f0dfc4] bg-warn-soft px-2 py-1.5 text-[10px] font-medium text-warn"
-            title="导出包 coverage 始终视为 unverified，不做已核实覆盖"
-          >
-            <ShieldAlert className="h-3 w-3" aria-hidden="true" />
-            覆盖未核实
-          </span>
         </div>
       </header>
 
@@ -209,12 +198,10 @@ export function MessageList({
                 <Inbox className="h-5 w-5" aria-hidden="true" />
               </div>
               <h2 className="mt-3.5 text-[14px] font-semibold tracking-[-0.01em] text-ink">
-                {packageCount > 0 ? '导出包里没有消息' : '还没有消息'}
+                {packageCount > 0 ? '暂时没有消息' : '还没有消息'}
               </h2>
               <p className="mt-1.5 max-w-[310px] text-[11.5px] leading-5 text-muted">
-                {packageCount > 0
-                  ? `已载入 ${packageCount} 个文件，但其中没有可显示的消息。可继续补导其他本机 QQ v1 JSON。`
-                  : emptySourceNote}
+                {emptySourceNote}
               </p>
               <button
                 type="button"
@@ -223,19 +210,8 @@ export function MessageList({
                 className="primary-button focus-ring mt-4 inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-[12px] font-medium text-white transition-[filter,transform] duration-150 disabled:opacity-60 disabled:shadow-none"
               >
                 <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                {busy
-                  ? '正在处理…'
-                  : packageCount > 0
-                    ? '补导本机 JSON'
-                    : syncAvailable
-                      ? '备用：选择本机 JSON 文件'
-                      : '选择本机 JSON 文件'}
+                {busy ? '正在处理…' : syncAvailable ? '选择 QQ 群' : '导入消息'}
               </button>
-              <p className="mt-2.5 text-[10.5px] leading-4 text-muted">
-                {syncAvailable
-                  ? 'QQ 同步写入本机 SQLite · 文件导入仅当前会话'
-                  : '仅在本机读取 · 不写入磁盘 · 不发起外部请求'}
-              </p>
             </div>
           </div>
         ) : showNoResults ? (
@@ -284,22 +260,16 @@ export function MessageList({
                         type="button"
                         onClick={() => onSelectMessage(message.key)}
                         aria-current={selected ? 'true' : undefined}
-                        title={`${message.groupAlias} · 账号 ${message.accountAlias}`}
+                        title={groupName(message)}
                         className={cx(
                           'focus-ring-inset block w-full border-b border-line-soft px-4 py-2.5 text-left transition-colors',
                           selected ? 'row-selected' : 'hover:bg-[#f8f8fc]',
                         )}
                       >
                         <div className="flex items-center gap-2">
-                          {showSourceLabels ? (
-                            <span className="min-w-0 truncate text-[10.5px] font-medium text-accent-strong/85">
-                              {message.groupAlias}
-                            </span>
-                          ) : (
-                            <span className="min-w-0 truncate text-[10.5px] text-muted">
-                              账号 {message.accountAlias}
-                            </span>
-                          )}
+                          <span className="min-w-0 truncate text-[11px] font-medium text-accent-strong">
+                            {groupName(message)}
+                          </span>
                           <span className="ml-auto shrink-0 font-mono text-[10.5px] tabular-nums text-muted">
                             {formatLocalTime(message.sentAt)}
                           </span>

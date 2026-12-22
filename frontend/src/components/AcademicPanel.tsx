@@ -1,21 +1,16 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
-  ChevronDown,
   History,
   Loader2,
   RefreshCw,
-  Settings2,
   ShieldAlert,
-  Sparkles,
 } from 'lucide-react';
-import type { MessageRecord } from '../domain/types';
 import { formatLocalDateTime } from '../lib/format';
 import { cx } from '../lib/cx';
 
 type DraftKind = 'homework' | 'exam' | 'change' | 'other';
 type DraftField = keyof AcademicDraft;
-type Provider = 'local' | 'deepseek' | 'custom';
 type TargetMode = 'new' | 'existing';
 
 interface AcademicDraft {
@@ -42,17 +37,6 @@ interface AcademicMessagePayload {
   accountAlias: string;
 }
 
-interface AcademicConfig {
-  baseUrl: string;
-  model: string;
-  apiKey: string;
-}
-
-interface ExtractBody {
-  message: AcademicMessagePayload;
-  config: AcademicConfig;
-}
-
 interface SaveBody {
   message: AcademicMessagePayload;
   draft: AcademicDraft;
@@ -61,18 +45,11 @@ interface SaveBody {
   fields: DraftField[];
 }
 
-interface PendingConfirmation {
-  host: string;
-  body: ExtractBody;
-}
-
-interface WorkflowProps {
-  message: MessageRecord;
-  token: string;
-  baseUrl: string;
-  model: string;
-  apiKey: string;
-  configKey: string;
+export interface Review {
+  key: number;
+  message: AcademicMessagePayload;
+  draft: AcademicDraft;
+  matches: unknown[];
 }
 
 interface HistorySourceView {
@@ -95,10 +72,6 @@ interface HistoryItemView {
 
 type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
-const LOCAL_BASE_URL = 'http://127.0.0.1:18081/v1';
-const LOCAL_MODEL = 'qwen';
-const DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
-const DEEPSEEK_MODEL = 'deepseek-flash';
 const DRAFT_FIELDS: readonly DraftField[] = [
   'kind',
   'course',
@@ -139,6 +112,9 @@ const ACADEMIC_ERROR_MESSAGES: Record<string, string> = {
   source_mismatch: '当前消息来源与目标任务不一致，不能更新。',
   duplicate_evidence: '该消息已作为此任务的证据使用过。',
   stale_evidence: '这条消息早于任务最新证据，不能用于回滚。',
+  batch_busy: '提取进行中，请完成后再试。',
+  config_unavailable: '无法读取模型配置，请重新保存。',
+  consent_required: '请先授权发送消息给所选模型。',
   invalid_config: '模型配置格式无效。',
   invalid_base_url: 'API 地址无效，请输入 http:// 或 https:// 地址。',
   https_required: '远程模型地址必须使用 https://；本地 http 仅限回环地址。',
@@ -159,7 +135,7 @@ const ACADEMIC_ERROR_MESSAGES: Record<string, string> = {
   internal_error: '服务内部错误，请稍后重试。',
 };
 
-function academicErrorMessage(code: string): string {
+export function academicErrorMessage(code: string): string {
   return ACADEMIC_ERROR_MESSAGES[code] ?? code;
 }
 
@@ -232,11 +208,11 @@ function isAbortError(error: unknown): boolean {
   );
 }
 
-async function postAcademic<T>(
+export async function postAcademic<T>(
   token: string,
   action: string,
   body: unknown,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<ApiResult<T>> {
   try {
     const response = await fetch(`/api/${encodeURIComponent(token)}/academic/${action}`, {
@@ -276,37 +252,6 @@ async function postAcademic<T>(
     if (isAbortError(error)) return { ok: false, error: '请求已取消' };
     return { ok: false, error: '请求失败，请检查服务连接' };
   }
-}
-
-function parseBaseUrl(value: string): URL | null {
-  try {
-    const url = new URL(value.trim());
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-    if (!url.hostname) return null;
-    if (url.username || url.password || url.search || url.hash) return null;
-    if (value.includes('\\') || /[\u0000-\u001f\u007f]/.test(value)) return null;
-    return url;
-  } catch {
-    return null;
-  }
-}
-
-function isLocalHostname(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (host === 'localhost' || host === '::1') return true;
-  const match = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (!match) return false;
-  return match.slice(1).every((part) => Number(part) <= 255);
-}
-
-function toMessagePayload(message: MessageRecord): AcademicMessagePayload {
-  return {
-    id: message.id,
-    text: message.text,
-    sentAt: message.sentAt,
-    groupAlias: message.groupAlias,
-    accountAlias: message.accountAlias,
-  };
 }
 
 function draftFieldValue(draft: AcademicDraft, field: DraftField): string {
@@ -568,173 +513,13 @@ function parseHistoryItem(entry: unknown, index: number): HistoryItemView {
   };
 }
 
-export function AcademicPanel({
-  message,
-  token,
-}: {
-  message: MessageRecord | null;
-  token: string | null;
-}) {
-  if (!token || !token.trim() || !message) return null;
-  return <AcademicPanelContent message={message} token={token} />;
-}
-
-function AcademicPanelContent({
-  message,
-  token,
-}: {
-  message: MessageRecord;
+export function AcademicPanel({ item, token, onSaved }: {
+  item: Review;
   token: string;
+  onSaved: () => void;
 }) {
-  const settingsId = useId();
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [provider, setProvider] = useState<Provider>('local');
-  const [baseUrl, setBaseUrl] = useState(LOCAL_BASE_URL);
-  const [model, setModel] = useState(LOCAL_MODEL);
-  const [apiKey, setApiKey] = useState('');
-
-  function handleProviderChange(next: Provider): void {
-    setProvider(next);
-    if (next === 'local') {
-      setBaseUrl(LOCAL_BASE_URL);
-      setModel(LOCAL_MODEL);
-    } else if (next === 'deepseek') {
-      setBaseUrl(DEEPSEEK_BASE_URL);
-      setModel(DEEPSEEK_MODEL);
-    } else {
-      setBaseUrl('');
-      setModel('');
-    }
-    setApiKey('');
-  }
-
-  function handleBaseUrlChange(value: string): void {
-    setBaseUrl(value);
-    setProvider('custom');
-    setApiKey('');
-  }
-
-  return (
-    <section
-      aria-label="事务提取"
-      className="rounded-xl border border-line bg-white/80 shadow-[0_1px_2px_rgba(20,20,50,.03)]"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-2 px-4 py-3">
-        <div className="min-w-0">
-          <h2 className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
-            <Sparkles className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-            事务提取
-          </h2>
-          <p className="mt-0.5 text-[10.5px] leading-4 text-muted">
-            从当前消息提取事务草稿，人工核对后确认保存。
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setSettingsOpen((open) => !open)}
-          aria-expanded={settingsOpen}
-          aria-controls={settingsId}
-          className="focus-ring inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-white px-2 py-1.5 text-[11px] font-medium text-ink-soft transition-colors hover:bg-[#f5f5fa] hover:text-ink"
-        >
-          <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
-          模型设置
-          <ChevronDown
-            className={cx(
-              'h-3.5 w-3.5 transition-transform',
-              settingsOpen && 'rotate-180',
-            )}
-            aria-hidden="true"
-          />
-        </button>
-      </div>
-
-      {settingsOpen ? (
-        <div
-          id={settingsId}
-          className="space-y-2.5 border-t border-line-soft bg-[#fafaff] px-4 py-3"
-        >
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <label className="block text-[10.5px] text-muted">
-              <span className="mb-1 block">模型来源</span>
-              <select
-                value={provider}
-                onChange={(event) =>
-                  handleProviderChange(event.target.value as Provider)
-                }
-                className={INPUT_CLASS}
-              >
-                <option value="local">本地（127.0.0.1:18081）</option>
-                <option value="deepseek">DeepSeek 预设</option>
-                <option value="custom">自定义兼容 API</option>
-              </select>
-            </label>
-            <label className="block text-[10.5px] text-muted">
-              <span className="mb-1 block">模型</span>
-              <input
-                value={model}
-                onChange={(event) => setModel(event.target.value)}
-                placeholder="qwen"
-                className={INPUT_CLASS}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-            <label className="block text-[10.5px] text-muted sm:col-span-2">
-              <span className="mb-1 block">API 地址</span>
-              <input
-                type="url"
-                value={baseUrl}
-                onChange={(event) => handleBaseUrlChange(event.target.value)}
-                placeholder="https://example.com/v1"
-                className={INPUT_CLASS}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-            <label className="block text-[10.5px] text-muted sm:col-span-2">
-              <span className="mb-1 block">API Key（仅内存）</span>
-              <input
-                type="password"
-                value={apiKey}
-                onChange={(event) => setApiKey(event.target.value)}
-                placeholder="可选；不会写入存储"
-                className={INPUT_CLASS}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </label>
-          </div>
-          <p className="text-[10px] leading-4 text-muted">
-            本地默认 {LOCAL_BASE_URL} · {LOCAL_MODEL}；Key 仅保留在当前页面内存，切换服务地址会立即清空；远程提取前会确认目标域名。
-          </p>
-        </div>
-      ) : null}
-
-      <AcademicWorkflow
-        key={`${message.platform}\u0000${message.accountAlias}\u0000${message.groupAlias}\u0000${message.key}\u0000${token}`}
-        message={message}
-        token={token}
-        baseUrl={baseUrl}
-        model={model}
-        apiKey={apiKey}
-        configKey={`${provider}\u0000${baseUrl}\u0000${model}\u0000${apiKey}`}
-      />
-    </section>
-  );
-}
-
-function AcademicWorkflow({
-  message,
-  token,
-  baseUrl,
-  model,
-  apiKey,
-  configKey,
-}: WorkflowProps) {
-  const [draft, setDraft] = useState<AcademicDraft | null>(null);
-  const [matches, setMatches] = useState<unknown[]>([]);
-  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmation | null>(null);
-  const [extracting, setExtracting] = useState(false);
+  const { message, matches } = item;
+  const [draft, setDraft] = useState<AcademicDraft | null>(item.draft);
   const [saving, setSaving] = useState(false);
   const [loadingTasks, setLoadingTasks] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -750,7 +535,6 @@ function AcademicWorkflow({
 
   const aliveRef = useRef(true);
   const controllersRef = useRef<Set<AbortController>>(new Set());
-  const extractSeqRef = useRef(0);
   const tasksSeqRef = useRef(0);
   const saveSeqRef = useRef(0);
   const historySeqRef = useRef(0);
@@ -760,7 +544,6 @@ function AcademicWorkflow({
     const controllers = controllersRef.current;
     return () => {
       aliveRef.current = false;
-      extractSeqRef.current += 1;
       tasksSeqRef.current += 1;
       saveSeqRef.current += 1;
       historySeqRef.current += 1;
@@ -768,37 +551,6 @@ function AcademicWorkflow({
       controllers.clear();
     };
   }, []);
-
-  useEffect(() => {
-    setPendingConfirm(null);
-  }, [configKey]);
-
-  const messageIdentity = `${message.platform}\u0000${message.accountAlias}\u0000${message.groupAlias}\u0000${message.id}`;
-  const messageIdentityRef = useRef(messageIdentity);
-  useEffect(() => {
-    if (messageIdentityRef.current === messageIdentity) return;
-    messageIdentityRef.current = messageIdentity;
-    extractSeqRef.current += 1;
-    tasksSeqRef.current += 1;
-    saveSeqRef.current += 1;
-    historySeqRef.current += 1;
-    controllersRef.current.forEach((controller) => controller.abort());
-    controllersRef.current.clear();
-    setDraft(null);
-    setMatches([]);
-    setPendingConfirm(null);
-    setExtracting(false);
-    setSaving(false);
-    setLoadingTasks(false);
-    setLoadingHistory(false);
-    setTasks(null);
-    setTargetMode('new');
-    setSelectedTaskId('');
-    setCheckedFields([]);
-    setConfirmedTask(null);
-    setHistory(null);
-    setError(null);
-  }, [messageIdentity]);
 
   function beginRequest(): { controller: AbortController; signal: AbortSignal } {
     const controller = new AbortController();
@@ -814,77 +566,6 @@ function AcademicWorkflow({
     historySeqRef.current += 1;
     setHistory(null);
     setLoadingHistory(false);
-  }
-
-  async function runExtract(body: ExtractBody): Promise<void> {
-    const seq = ++extractSeqRef.current;
-    const { controller, signal } = beginRequest();
-    setExtracting(true);
-    setError(null);
-    setDraft(null);
-    setMatches([]);
-    setConfirmedTask(null);
-    setTargetMode('new');
-    setSelectedTaskId('');
-    setCheckedFields([]);
-    clearHistoryState();
-    try {
-      const result = await postAcademic<{ draft: unknown; matches?: unknown }>(
-        token,
-        'extract',
-        body,
-        signal,
-      );
-      if (!aliveRef.current || extractSeqRef.current !== seq) return;
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      const nextDraft = normalizeDraft(result.data.draft);
-      if (!nextDraft) {
-        setError('提取响应缺少有效的事务草稿');
-        return;
-      }
-      setDraft(nextDraft);
-      setMatches(Array.isArray(result.data.matches) ? result.data.matches : []);
-    } finally {
-      finishRequest(controller);
-      if (aliveRef.current && extractSeqRef.current === seq) setExtracting(false);
-    }
-  }
-
-  function handleExtractClick(): void {
-    if (extracting || saving) return;
-    setError(null);
-    const url = parseBaseUrl(baseUrl);
-    if (!url) {
-      setPendingConfirm(null);
-      setError('API 地址无效，请输入 http:// 或 https:// 地址');
-      return;
-    }
-    const modelValue = model.trim();
-    if (!modelValue) {
-      setPendingConfirm(null);
-      setError('请填写模型名称');
-      return;
-    }
-    const body: ExtractBody = {
-      message: toMessagePayload(message),
-      config: { baseUrl: baseUrl.trim(), model: modelValue, apiKey },
-    };
-    if (!isLocalHostname(url.hostname)) {
-      setPendingConfirm({ host: url.host, body });
-      return;
-    }
-    setPendingConfirm(null);
-    void runExtract(body);
-  }
-
-  function confirmRemoteExtract(): void {
-    const pending = pendingConfirm;
-    if (!pending) return;
-    setPendingConfirm(null);
-    void runExtract(pending.body);
   }
 
   async function loadTasks(): Promise<void> {
@@ -927,7 +608,7 @@ function AcademicWorkflow({
   }
 
   function chooseTargetMode(next: TargetMode): void {
-    if (saving || extracting) return;
+    if (saving) return;
     setTargetMode(next);
     setSelectedTaskId('');
     setCheckedFields([]);
@@ -965,7 +646,7 @@ function AcademicWorkflow({
   }
 
   async function handleSave(): Promise<void> {
-    if (saving || extracting || !draft) return;
+    if (saving || !draft) return;
     setError(null);
     const task =
       targetMode === 'existing'
@@ -984,7 +665,7 @@ function AcademicWorkflow({
       return;
     }
     const body: SaveBody = {
-      message: toMessagePayload(message),
+      message,
       draft,
       fields,
     };
@@ -1009,6 +690,8 @@ function AcademicWorkflow({
         return;
       }
       setConfirmedTask(saved);
+      setDraft(null);
+      onSaved();
       setTasks((current) => {
         if (current === null) return [saved];
         const index = current.findIndex((item) => item.id === saved.id);
@@ -1083,73 +766,11 @@ function AcademicWorkflow({
   const canSave =
     draft !== null &&
     !saving &&
-    !extracting &&
     (targetMode === 'new' ||
       (selectedTask !== null && effectiveCheckedFields.length > 0));
 
   return (
     <div className="border-t border-line-soft px-4 py-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={handleExtractClick}
-          disabled={extracting || saving}
-          className="primary-button focus-ring inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium text-white disabled:opacity-50"
-        >
-          {extracting ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-          ) : (
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
-          {extracting ? '正在提取…' : '提取事务'}
-        </button>
-        <span className="text-[10.5px] text-muted">仅发送当前消息</span>
-      </div>
-
-      {pendingConfirm ? (
-        <div
-          role="alertdialog"
-          aria-label="确认远程提取"
-          className="mt-3 rounded-lg border border-[#f1dfc7] bg-[#fffaf1] px-3 py-2.5"
-        >
-          <div className="flex items-start gap-2">
-            <ShieldAlert
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#996126]"
-              aria-hidden="true"
-            />
-            <div className="min-w-0 text-[11px] leading-5 text-ink-soft">
-              <p className="font-medium text-ink">确认发送到远程模型</p>
-              <p className="mt-0.5 break-all">
-                目的域名：
-                <code className="rounded bg-white/70 px-1 font-mono text-[10.5px] text-ink">
-                  {pendingConfirm.host}
-                </code>
-              </p>
-              <p>
-                仅发送当前消息的正文与参考北京时间，不发送消息 ID、群/账号别名或其他消息。
-              </p>
-            </div>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2 pl-5">
-            <button
-              type="button"
-              onClick={confirmRemoteExtract}
-              className="primary-button focus-ring inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-white"
-            >
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-              确认发送
-            </button>
-            <button
-              type="button"
-              onClick={() => setPendingConfirm(null)}
-              className="focus-ring rounded-lg border border-line bg-white px-2.5 py-1.5 text-[11px] font-medium text-ink-soft hover:bg-[#f5f5fa]"
-            >
-              取消
-            </button>
-          </div>
-        </div>
-      ) : null}
-
       {error ? (
         <div
           role="alert"
@@ -1260,7 +881,7 @@ function AcademicWorkflow({
                   type="button"
                   aria-pressed={targetMode === 'new'}
                   onClick={() => chooseTargetMode('new')}
-                  disabled={saving || extracting}
+                  disabled={saving}
                   className={cx(
                     'focus-ring rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50',
                     targetMode === 'new'
@@ -1274,7 +895,7 @@ function AcademicWorkflow({
                   type="button"
                   aria-pressed={targetMode === 'existing'}
                   onClick={() => chooseTargetMode('existing')}
-                  disabled={saving || extracting}
+                  disabled={saving}
                   className={cx(
                     'focus-ring rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50',
                     targetMode === 'existing'
@@ -1289,7 +910,7 @@ function AcademicWorkflow({
                 <button
                   type="button"
                   onClick={() => void loadTasks()}
-                  disabled={loadingTasks || saving || extracting}
+                  disabled={loadingTasks || saving}
                   className="focus-ring inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2 py-1 text-[10.5px] font-medium text-ink-soft hover:bg-[#f5f5fa] disabled:opacity-50"
                 >
                   <RefreshCw
@@ -1330,7 +951,7 @@ function AcademicWorkflow({
                       aria-label="选择已有任务"
                       value={selectedTaskId}
                       onChange={(event) => selectTask(event.target.value)}
-                      disabled={saving || extracting}
+                      disabled={saving}
                       className={cx(INPUT_CLASS, 'sm:max-w-[360px]')}
                     >
                       <option value="">选择已有任务</option>
@@ -1398,7 +1019,7 @@ function AcademicWorkflow({
                                     type="checkbox"
                                     checked={checkedFields.includes(field)}
                                     onChange={() => toggleField(field)}
-                                    disabled={saving || extracting}
+                                    disabled={saving}
                                     className="h-3.5 w-3.5 accent-[#6258e8]"
                                   />
                                   允许更新
@@ -1482,7 +1103,6 @@ function AcademicWorkflow({
               要求：{confirmedTask.requirements}
             </p>
           ) : null}
-          <p className="mt-1 font-mono text-[10px] text-muted">ID {confirmedTask.id}</p>
         </section>
       ) : null}
 
@@ -1548,9 +1168,6 @@ function AcademicWorkflow({
                           ) : null}
                           {view.source.accountAlias ? (
                             <span>账号 {view.source.accountAlias}</span>
-                          ) : null}
-                          {view.source.messageId ? (
-                            <span className="font-mono">#{view.source.messageId}</span>
                           ) : null}
                         </div>
                       </div>

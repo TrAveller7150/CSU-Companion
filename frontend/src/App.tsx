@@ -6,17 +6,13 @@ import type { Notice } from './components/NoticeBanner';
 import { Sidebar } from './components/Sidebar';
 import type { QqSyncPanelProps } from './components/QqSyncPanel';
 import {
-  PRIMARY_SNAPSHOT_NAME,
-  describeActiveSource,
   isTauriRuntime,
   loadLauncherSnapshot,
   readLocalImportFile,
   readSnapshotTokenFromHash,
   type SnapshotLoadResult,
-  type SnapshotState,
 } from './data/snapshotSource';
 import {
-  describeQqSyncSource,
   loadQqBootstrap,
   loadQqOverview,
   syncQqGroup,
@@ -28,7 +24,6 @@ import {
 } from './data/qqSync';
 import {
   createEmptyWorkspace,
-  deriveCoverage,
   deriveSources,
   deriveStats,
   filterAndSortMessages,
@@ -56,13 +51,11 @@ interface SyncUiState {
   refreshing: boolean;
   error: string | null;
   restoredCount: number;
-  sourceLabel: string | null;
 }
 
 export default function App() {
   const isTauri = isTauriRuntime();
   const [workspace, setWorkspace] = useState(createEmptyWorkspace);
-  const [snapshot, setSnapshot] = useState<SnapshotState>({ phase: 'none' });
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [launcherToken, setLauncherToken] = useState<string | null>(() =>
     isTauriRuntime() ? null : readSnapshotTokenFromHash(window.location.hash),
@@ -79,16 +72,15 @@ export default function App() {
     refreshing: false,
     error: null,
     restoredCount: 0,
-    sourceLabel: null,
   }));
-  const [importedFiles, setImportedFiles] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [mobilePane, setMobilePane] = useState<MobilePane>('messages');
+  const [mobilePane, setMobilePane] = useState<MobilePane>('sources');
   const [notice, setNotice] = useState<Notice | null>(null);
   const [isImporting, setIsImporting] = useState(false);
 
+  const backupKeys = useRef(new Set<string>());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const importLockRef = useRef(false);
   const syncLockRef = useRef(false);
@@ -96,16 +88,17 @@ export default function App() {
   const syncAvailable = !isTauri && launcherToken !== null;
 
   const sources = useMemo(() => deriveSources(workspace), [workspace]);
-  const coverage = useMemo(() => deriveCoverage(workspace), [workspace]);
   const stats = useMemo(() => deriveStats(workspace, sources), [workspace, sources]);
   const visibleMessages = useMemo(
     () => filterAndSortMessages(workspace.messages, sourceFilter, query),
     [workspace.messages, sourceFilter, query],
   );
-  const activeSourceLabel =
-    sourceFilter === 'all'
-      ? '全部来源'
-      : (sources.find((source) => source.key === sourceFilter)?.groupAlias ?? '全部来源');
+  const groupName = (item: { accountAlias: string; groupAlias: string }) =>
+    sync.synced.find(r => r.accountAlias === item.accountAlias && r.groupAlias === item.groupAlias)?.groupName || item.groupAlias;
+  const [groupsOpen, setGroupsOpen] = useState(false);
+
+  const activeSource = sources.find(source => source.key === sourceFilter);
+  const activeSourceLabel = activeSource ? groupName(activeSource) : '全部来源';
   const selectedMessage = useMemo(
     () => visibleMessages.find((message) => message.key === selectedKey) ?? null,
     [visibleMessages, selectedKey],
@@ -137,7 +130,6 @@ export default function App() {
     }
     let cancelled = false;
     setLauncherToken(token);
-    setSnapshot({ phase: 'loading' });
     setSnapshotLoading(true);
     setSync((previous) => ({ ...previous, phase: 'loading', error: null }));
 
@@ -192,32 +184,19 @@ export default function App() {
 
         let noticeToSet: Notice | null = null;
         if (!workspaceFromSynced) {
-          if (snapResult.status === 'unavailable') {
-            setSnapshot({ phase: 'missing', checked: snapResult.checked });
-          } else if (snapResult.status === 'error') {
-            setSnapshot({
-              phase: 'error',
-              source: snapResult.source,
-              message: snapResult.message,
-            });
+          if (snapResult.status === 'error') {
             noticeToSet = {
               tone: 'error',
-              title: snapResult.source
-                ? `本机快照 ${snapResult.source} 读取失败`
-                : '本机快照读取失败',
+              title: '本机记录读取失败',
               lines: [snapResult.message, '已保持空态，未载入其他文件。'],
             };
-          } else {
+          } else if (snapResult.status === 'ready') {
             try {
               const outcome = importQQFiles(createEmptyWorkspace(), [
                 { fileName: snapResult.source, text: snapResult.text },
               ]);
+              backupKeys.current = new Set(outcome.summary.newMessageKeys);
               setWorkspace(outcome.state);
-              setSnapshot({
-                phase: 'loaded',
-                source: snapResult.source,
-                fallback: snapResult.fallback,
-              });
             } catch (error) {
               const message =
                 error instanceof ImportBatchError
@@ -225,10 +204,9 @@ export default function App() {
                   : error instanceof Error
                     ? error.message
                     : '本机快照校验失败';
-              setSnapshot({ phase: 'error', source: snapResult.source, message });
               noticeToSet = {
                 tone: 'error',
-                title: `本机快照 ${snapResult.source} 校验失败`,
+                title: '本机记录校验失败',
                 lines: [message, '已保持空态，未回退到其他文件。'],
               };
             }
@@ -255,31 +233,7 @@ export default function App() {
             };
           }
         } else {
-          if (snapResult.status === 'unavailable') {
-            setSnapshot({ phase: 'missing', checked: snapResult.checked });
-          } else if (snapResult.status === 'error') {
-            setSnapshot({
-              phase: 'error',
-              source: snapResult.source,
-              message: snapResult.message,
-            });
-          } else {
-            setSnapshot({
-              phase: 'loaded',
-              source: snapResult.source,
-              fallback: snapResult.fallback,
-            });
-          }
-          const total = syncedRecords.reduce((sum, record) => sum + record.messageCount, 0);
-          noticeToSet = {
-            tone: 'success',
-            title: '已恢复本机已同步 QQ 数据',
-            lines: [
-              syncLoadMessage
-                ? `已恢复 ${restoredCount} 个群；${syncLoadMessage}`
-                : `已恢复 ${restoredCount} 个群，共 ${total} 条消息。`,
-            ],
-          };
+          if (syncLoadMessage) noticeToSet = { tone: 'info', title: '部分消息未能恢复', lines: [syncLoadMessage] };
         }
         if (noticeToSet) setNotice(noticeToSet);
 
@@ -298,9 +252,6 @@ export default function App() {
         } else if (overResult?.status === 'error' && !syncErrorMessage) {
           syncErrorMessage = overResult.message;
         }
-        const sourceLabel = workspaceFromSynced
-          ? describeQqSyncSource(syncedRecords)
-          : null;
         setSync((previous) => {
           const selectedGroupId =
             previous.selectedGroupId &&
@@ -319,13 +270,11 @@ export default function App() {
             refreshing: false,
             error: syncErrorMessage,
             restoredCount,
-            sourceLabel,
           };
         });
       } catch (error) {
         if (cancelled) return;
         const message = error instanceof Error ? error.message : '无法读取本机快照';
-        setSnapshot({ phase: 'error', source: null, message });
         setSync((previous) => ({ ...previous, phase: 'error', error: message }));
         setNotice({ tone: 'error', title: '本机快照读取失败', lines: [message] });
       } finally {
@@ -347,47 +296,9 @@ export default function App() {
     };
   }, [isTauri]);
 
-  const manualSuffix =
-    importedFiles.length > 0 ? `；另补导 ${importedFiles.length} 个文件` : '';
-  const sourceDisplay = sync.sourceLabel
-    ? `${sync.sourceLabel}${manualSuffix}`
-    : describeActiveSource(snapshot, importedFiles, isTauri);
-
-  let emptySourceNote: string;
-  if (syncAvailable && (snapshotLoading || sync.phase === 'loading')) {
-    emptySourceNote = '正在恢复已同步数据并检查本机 QQ 连接，请稍候…';
-  } else if (syncAvailable && sync.phase === 'ready' && !sync.online) {
-    emptySourceNote =
-      '本机 QQ 未连接；此前已同步的数据会自动恢复，也可使用备用文件导入载入本机 QQ v1 JSON。';
-  } else if (syncAvailable) {
-    emptySourceNote =
-      '在上方选择 QQ 群并点击同步，拉取最近 7 天消息；也可使用备用文件导入本机 QQ v1 JSON。';
-  } else if (snapshot.phase === 'missing') {
-    const checked =
-      snapshot.checked.length > 0 ? snapshot.checked.join(' 或 ') : PRIMARY_SNAPSHOT_NAME;
-    emptySourceNote = `未找到本机快照 ${checked}，已显示空态。可直接选择本机 QQ v1 JSON 文件，数据只保留在当前会话。`;
-  } else if (snapshot.phase === 'loading') {
-    emptySourceNote = '正在从本机启动器载入默认快照，请稍候…';
-  } else if (snapshot.phase === 'error') {
-    emptySourceNote =
-      '本机快照读取或校验失败，已保持空态。可直接选择本机 JSON 文件重试；数据只保留在当前会话。';
-  } else if (isTauri) {
-    emptySourceNote =
-      'Tauri 桌面版直接使用本机文件选择读取 QQ v1 JSON，不上传、不写入磁盘。';
-  } else {
-    emptySourceNote =
-      '选择本机 QQ v1 JSON 文件开始整理；数据只保留在当前会话，不上传、不写入磁盘。';
-  }
-
-  const systemNotice: Notice | null =
-    sync.sourceLabel === null && snapshot.phase === 'loaded' && snapshot.fallback
-      ? {
-          tone: 'info',
-          title: `已回退载入 ${snapshot.source}`,
-          lines: [`未找到 ${PRIMARY_SNAPSHOT_NAME}，实际来源为 ${snapshot.source}。`],
-        }
-      : null;
-
+  const sourceDisplay = sync.online ? 'QQ 已连接' : syncAvailable ? '本机记录' : '离线浏览';
+  const emptySourceNote = busy ? '正在加载…' : syncAvailable
+    ? '选择课程群，同步最近 7 天的消息。' : '导入消息，或使用「打开消息中心」连接 QQ。';
   const handleSyncQueryChange = (value: string) => {
     setSync((previous) => ({ ...previous, query: value }));
   };
@@ -417,9 +328,6 @@ export default function App() {
             ? previous.selectedGroupId
             : (overview.groups[0]?.groupId ?? null),
         error: overview.online ? null : (overview.message ?? '本机 QQ 未连接'),
-        sourceLabel: previous.sourceLabel
-          ? describeQqSyncSource(overview.synced)
-          : previous.sourceLabel,
       }));
       if (!overview.online) {
         setNotice({
@@ -482,6 +390,8 @@ export default function App() {
         ]);
         const nextSynced = upsertQqSyncRecord(sync.synced, data.record);
         setWorkspace(outcome.state);
+        setGroupsOpen(false);
+        setMobilePane('messages');
         setSync((previous) => ({
           ...previous,
           syncing: false,
@@ -500,7 +410,6 @@ export default function App() {
                 }
               : group,
           ),
-          sourceLabel: describeQqSyncSource(nextSynced),
         }));
         setNotice({
           tone: 'success',
@@ -565,15 +474,8 @@ export default function App() {
       }
 
       const outcome = importQQFiles(workspace, readFiles);
+      outcome.summary.newMessageKeys.forEach(key => backupKeys.current.add(key));
       setWorkspace(outcome.state);
-      const names = files.map((file) => file.name || '未命名文件');
-      setImportedFiles((previous) => {
-        const next = [...previous];
-        for (const name of names) {
-          if (!next.includes(name)) next.push(name);
-        }
-        return next;
-      });
       setNotice({
         tone: 'success',
         title: '导入完成 · 仅本次会话',
@@ -682,16 +584,16 @@ export default function App() {
         <Sidebar
           stats={stats}
           sources={sources}
-          coverage={coverage}
+          token={launcherToken}
+          messages={workspace.messages.filter(m => backupKeys.current.has(m.key))}
+          groupsOpen={groupsOpen}
+          setGroupsOpen={setGroupsOpen}
+          groupName={groupName}
           activeSourceKey={sourceFilter}
           onSelectSource={handleSelectSource}
           onImport={openFilePicker}
           busy={busy}
-          snapshot={snapshot}
-          importedFiles={importedFiles}
-          isTauri={isTauri}
           sync={syncPanel}
-          syncSourceLabel={sync.sourceLabel}
         />
       </div>
 
@@ -708,15 +610,14 @@ export default function App() {
           query={query}
           onQueryChange={setQuery}
           activeSourceLabel={activeSourceLabel}
-          showSourceLabels={sourceFilter === 'all'}
+          groupName={groupName}
           selectedKey={selectedKey}
           onSelectMessage={handleSelectMessage}
           manualCandidateKeys={workspace.manualCandidateKeys}
           notice={notice}
-          systemNotice={systemNotice}
           onDismissNotice={() => setNotice(null)}
           onClearFilters={handleClearFilters}
-          onImport={openFilePicker}
+          onImport={syncAvailable ? () => { setMobilePane('sources'); setGroupsOpen(true); } : openFilePicker}
           onBackToSources={() => setMobilePane('sources')}
           busy={busy}
           sourceDisplay={sourceDisplay}
@@ -733,7 +634,7 @@ export default function App() {
       >
         <DetailPanel
           message={selectedMessage}
-          launcherToken={launcherToken}
+          groupName={selectedMessage ? groupName(selectedMessage) : ''}
           candidates={candidates}
           manualMarked={manualMarked}
           onToggleManual={handleToggleManual}
