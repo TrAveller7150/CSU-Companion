@@ -489,14 +489,20 @@ export function memoTasksFor(tasks: CalendarTask[]): CalendarTask[] {
 
 export type MemoDeadlineStatus = 'overdue' | 'today' | 'upcoming' | 'undated';
 
+export function beforeDate(task: Pick<CalendarTask, 'deadline' | 'requirements'>): boolean {
+  const day = parseIsoDate(task.deadline);
+  return Boolean(day && new RegExp(`(?:^|[^0-9])0?${day.month}月0?${day.day}日[）)]?前提交`).test(task.requirements));
+}
+
 export function memoDeadlineStatus(
   deadline: string,
   todayIso: string,
+  before = false,
 ): MemoDeadlineStatus {
   const parsed = parseBeijingDeadline(deadline);
   if (!parsed) return 'undated';
   if (parsed.date < todayIso) return 'overdue';
-  if (parsed.date === todayIso) return 'today';
+  if (parsed.date === todayIso) return before ? 'overdue' : 'today';
   return 'upcoming';
 }
 
@@ -657,7 +663,7 @@ export function CalendarView({
   );
   const completedMemoCount = memoTasks.filter((task) => task.done).length;
   const overdueMemoCount = memoTasks.filter(
-    (task) => !task.done && memoDeadlineStatus(task.deadline, today) === 'overdue',
+    (task) => !task.done && memoDeadlineStatus(task.deadline, today, beforeDate(task)) === 'overdue',
   ).length;
 
   const weekNumber = weekNumberForDate(monday, timetable.firstMonday);
@@ -1083,7 +1089,7 @@ export function CalendarView({
               ) : (
                 <ul className="space-y-2">
                   {visibleMemoTasks.map((task) => {
-                    const status = memoDeadlineStatus(task.deadline, today);
+                    const status = memoDeadlineStatus(task.deadline, today, beforeDate(task));
                     const parsedDeadline = parseBeijingDeadline(task.deadline);
                     const statusLabel =
                       status === 'overdue'
@@ -1163,7 +1169,7 @@ export function CalendarView({
                               ) : null}
                               <span className="tabular-nums text-muted">
                                 {parsedDeadline
-                                  ? parsedDeadline.label
+                                  ? parsedDeadline.label + (beforeDate(task) ? ' 前提交' : '')
                                   : task.deadline || '截止：未设置'}
                               </span>
                             </p>
@@ -1326,7 +1332,7 @@ export function CalendarView({
                       <dd className="mt-0.5 flex items-center gap-1 text-ink-soft">
                         <Clock className="h-3 w-3 text-muted" aria-hidden="true" />
                         {detailDeadline
-                          ? detailDeadline.label
+                          ? detailDeadline.label + (beforeDate(detailTask) ? ' 前提交' : '')
                           : detailTask.deadline || '未定日期'}
                       </dd>
                     </div>

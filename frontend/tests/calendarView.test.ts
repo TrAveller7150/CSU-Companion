@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDaysIso,
+  beforeDate,
+  memoDeadlineStatus,
   beijingTodayIso,
   bytesToBase64,
   coursesForDate,
@@ -330,4 +332,12 @@ describe('导入与错误辅助', () => {
     expect(timetableErrorMessage('当前消息过长，无法提交提取。')).toContain('课表文件过大');
     expect(timetableErrorMessage('request_failed')).toBe('request_failed');
   });
+});
+
+it('区分指定日期前提交与当天截止', () => {
+  const task = {deadline:'2026-12-31', requirements:'下周四（12月31日）前提交实验报告'};
+  expect(beforeDate(task)).toBe(true);
+  expect(memoDeadlineStatus(task.deadline,task.deadline,true)).toBe('overdue');
+  expect(beforeDate({...task, deadline:'2027-01-02'})).toBe(false);
+  expect(beforeDate({...task, deadline:'2026-12-31 18:00'})).toBe(false);
 });

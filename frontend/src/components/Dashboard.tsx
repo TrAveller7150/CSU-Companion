@@ -4,7 +4,7 @@ import { postAcademic } from './AcademicPanel';
 import { AssessmentEditor } from './AssessmentEditor';
 import { TaskEditor, type Task } from './TaskEditor';
 import { LessonEditor, type PlanTable } from './LessonEditor';
-import { beijingTodayIso, mondayOfWeekIso, normalizeAcademicTasks, weekDatesFromMonday } from './CalendarView';
+import { beforeDate, beijingTodayIso, mondayOfWeekIso, normalizeAcademicTasks, weekDatesFromMonday } from './CalendarView';
 import { BLOCK_TIMES, buildWeekGridEntries } from './WeekGrid';
 import { cx } from '../lib/cx';
 
@@ -119,7 +119,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
                   className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border border-accent-line text-transparent hover:bg-accent hover:text-white"><Check size={13}/></button>
                 <div className="min-w-0 flex-1 break-words">
                   <button className="block w-full text-left font-semibold hover:text-accent-strong" onClick={()=>setEditor(t)}>{t.title}</button>
-                  <p className="mt-1 text-xs leading-5 text-ink-soft">{t.course} · <span className={dateOf(t) && dateOf(t).slice(0,10)<=today?'text-danger':''}>{dateOf(t) || '时间待定'}</span></p>
+                  <p className="mt-1 text-xs leading-5 text-ink-soft">{t.course} · <span className={dateOf(t) && dateOf(t).slice(0,10)<=today?'text-danger':''}>{dateOf(t) || '时间待定'}{beforeDate(t) && ' 前提交'}</span></p>
                   <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
                     {t.mandatory && <span className="rounded bg-warn-soft px-2 py-1 text-warn">必过</span>}
                     {item && <span className="rounded bg-accent-soft px-2 py-1 text-accent-strong">{item.name}占 {item.weight}%</span>}
@@ -152,7 +152,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
             {!events.length && <p className="mt-4 text-xs text-muted">暂无已确定日期的事项</p>}
             {overdue.length>0 && <p className="mt-3 text-xs text-danger">{overdue.length} 项已过期，请核对或更新</p>}
             {[...upcoming,...overdue.reverse()].map(t=><button key={t.id} className="mt-4 flex w-full items-baseline gap-3 text-left text-[13px] hover:text-accent-strong" onClick={()=>setEditor(t)}>
-              <span className={cx('shrink-0 tabular-nums',t.overdue?'text-danger':'text-ink-soft')}>{dateOf(t).slice(5,16)}</span>
+              <span className={cx('shrink-0 tabular-nums',t.overdue?'text-danger':'text-ink-soft')}>{dateOf(t).slice(5,16)}{beforeDate(t) && ' 前'}</span>
               <span className="min-w-0 flex-1 break-words">{t.title}</span><ChevronRight size={12}/>
             </button>)}
           </section>
