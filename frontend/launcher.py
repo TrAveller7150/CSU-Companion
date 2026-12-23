@@ -28,6 +28,7 @@ _FRONTEND_DIR = Path(__file__).resolve().parent
 if str(_FRONTEND_DIR) not in sys.path:
     sys.path.insert(0, str(_FRONTEND_DIR))
 import batch
+import reminders
 import academic  # noqa: E402
 import timetable  # noqa: E402
 import llama_wrapper  # noqa: E402
@@ -833,9 +834,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     port = server.port
-    print("CSU Companion QQ 消息中心已启动。")
+    print("CSU Companion 学业助手已启动。")
     print(f"本机地址：http://127.0.0.1:{port}/")
-    print("仅恢复主动同步的群。新群请选择后同步。")
+    print("仅恢复已同步群。保持此窗口运行，截止前 24 小时和 2 小时将显示桌面提醒。")
     print("保持此窗口打开；关闭窗口或按 Ctrl+C 可停止服务。")
     sys.stdout.flush()
 
@@ -852,6 +853,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         threading.Thread(target=server.batch.schedule, daemon=True).start()
+        threading.Thread(target=reminders.run, args=(server.academic_db_path, server.batch.stop,
+                         lambda: webbrowser.open(browser_url(port, token), new=2)), daemon=True).start()
         server.serve_forever(poll_interval=0.25)
     except KeyboardInterrupt:
         pass
