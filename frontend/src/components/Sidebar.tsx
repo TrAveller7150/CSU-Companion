@@ -40,6 +40,7 @@ interface Status {
   failed?: number;
   problem?: string;
   pending: Review[];
+  added?: {id:number;course:string;title:string;deadline:string}[];
   baseUrl: string;
   model: string;
   hasKey: boolean;
@@ -55,14 +56,20 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
   const [starting, setStarting] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const sequence = useRef(0);
+  const wasRunning = useRef(false);
   const refresh = useCallback(async () => {
     if (!token) return;
     const request = ++sequence.current;
     const result = await postAcademic<Status>(token, 'status', {});
     if (request !== sequence.current) return;
-    if (result.ok) { setStatus(result.data); onPending(result.data.pending.length); }
+    if (result.ok) {
+      setStatus(result.data);
+      onPending(result.data.pending.length);
+      if (wasRunning.current && !result.data.running) onTaskSaved();
+      wasRunning.current = result.data.running;
+    }
     else setError(result.error);
-  }, [token, onPending]);
+  }, [token, onPending, onTaskSaved]);
   useEffect(() => {
     if (!token) return;
     void refresh();
@@ -89,8 +96,18 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
     const result = await postAcademic(token, 'run', { messages: messages.map(({ id, text, accountAlias, groupAlias, sentAt }) =>
       ({ id, text, accountAlias, groupAlias, sentAt })) });
     if (!result.ok) setError(result.error);
+    wasRunning.current = true;
     await refresh();
     setStarting(false);
+  }
+
+  async function resolve(action: 'save'|'undo-auto', body: unknown) {
+    if (!token) return;
+    const result = await postAcademic(token,action,body);
+    if (!result.ok) { setError(result.error); return; }
+    setError('');
+    await refresh();
+    onTaskSaved();
   }
 
   async function ignore(key: number) {
@@ -125,7 +142,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             <ImagePlus size={16} />截图与口头通知
           </button>
           <button className={row} onClick={() => setPanel('review')}>
-            <Inbox size={16} />待确认事务<span className="ml-auto rounded-md bg-accent-soft px-2 text-accent-strong">{pending.length}</span>
+            <Inbox size={16} />分析结果<span className="ml-auto rounded-md bg-accent-soft px-2 text-accent-strong">{pending.length}</span>
           </button>
           <button className={cx(row, 'disabled:opacity-60')} disabled={running || !status} onClick={run}>
             <Sparkles size={16} />{running ? `提取中 ${status?.done ?? 0} / ${status?.total ?? 0}` : '提取全部新增消息'}
@@ -151,10 +168,10 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           <Settings2 size={17} />模型与 API Key
         </button>
       </div>
-      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '待确认事务'}
+      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}
         className="m-auto max-h-[90dvh] w-[560px] max-w-[94vw] overflow-y-auto rounded-2xl border border-line bg-white text-ink shadow-xl backdrop:bg-slate-900/25">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white px-5 py-3">
-          <h2 className="text-base font-semibold">{groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '待确认事务'}</h2>
+          <h2 className="text-base font-semibold">{groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}</h2>
           <button aria-label="关闭" onClick={close} className="rounded-lg p-2 hover:bg-canvas"><X size={17}/></button>
         </header>
         <div className="p-5">
@@ -174,15 +191,26 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             <p className="my-3 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-canvas p-3">{item.message.text}</p>
             <AcademicPanel key={item.key} item={item} token={token} onSaved={() => { void refresh(); onTaskSaved(); }} />
           </> : <div className="divide-y divide-line">
-            {!pending.length && <p className="py-8 text-center text-muted">暂无待确认事务</p>}
+            {error && <p role="alert" className="py-2 text-danger">{error}</p>}
+            {!pending.length && <p className="py-4 text-center text-muted">暂无需要你回答的问题</p>}
             {pending.map(v => <div className="flex items-center gap-3 py-2" key={v.key}>
               <button className="min-w-0 flex-1 rounded-lg p-2 text-left hover:bg-canvas" onClick={() => setItem(v)}>
+                {v.question && <span className="mb-1 block text-xs text-accent-strong">{v.question}</span>}
                 <span className="block truncate font-medium">{v.draft.title || v.message.text}</span>
                 <span className="mt-1 block truncate text-xs text-muted">{v.draft.course || '课程待补充'} · {v.draft.deadline ? '截止或安排 '+v.draft.deadline : '时间待确认'}</span>
                 <span className="mt-1 block truncate text-xs text-muted">{groupName(v.message)} · 收到于 {formatLocalDateTime(v.message.sentAt)}</span>
               </button>
-              <button className="p-2 text-xs text-muted hover:text-danger" onClick={() => ignore(v.key)}>忽略</button>
+              {v.quick && <button className="rounded-lg bg-accent-soft p-2 text-xs text-accent-strong" onClick={()=>resolve('save', {message:v.message,draft:v.draft})}>加入待办</button>}
+              <button className="p-2 text-xs text-muted hover:text-danger" onClick={() => ignore(v.key)}>{v.question?'无需处理':'忽略'}</button>
             </div>)}
+            {!!status?.added?.length && <section className="pt-4">
+              <h3 className="mb-2 font-semibold">已自动加入 · {status.added.length}</h3>
+              <p className="mb-2 text-xs text-muted">无需逐项确认。仅未编辑且未完成的事务可撤销。</p>
+              {status.added.map(t=><div key={t.id} className="flex items-center gap-3 py-2">
+                <div className="min-w-0 flex-1 break-words">{t.title}<p className="text-xs text-muted">{t.course} · {t.deadline || '未指定时间'}</p></div>
+                <button className="p-2 text-xs text-accent-strong" onClick={()=>resolve('undo-auto',{id:t.id})}>撤销</button>
+              </div>)}
+            </section>}
           </div>)}
         </div>
       </dialog>, document.body)}

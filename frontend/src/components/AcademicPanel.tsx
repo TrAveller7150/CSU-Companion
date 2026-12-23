@@ -54,6 +54,8 @@ interface SaveBody {
 }
 
 export interface Review {
+  question?: string;
+  quick?: boolean;
   key: number;
   message: AcademicMessagePayload;
   draft: AcademicDraft;

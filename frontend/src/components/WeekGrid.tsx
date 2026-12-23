@@ -427,6 +427,9 @@ export function WeekGrid({
                       <span className="line-clamp-3 break-words text-xs font-semibold leading-snug">
                         {entry.kind === 'course' ? entry.title : entry.course || entry.title}
                       </span>
+                      {entry.kind !== 'course' && entry.course && entry.title !== entry.course && (
+                        <span className="mt-1 line-clamp-2 text-[11px] leading-tight">{entry.title}</span>
+                      )}
                       <span className="mt-1 line-clamp-2 break-words text-[11px] leading-tight opacity-90">
                         {entry.location || `第 ${entry.start}–${entry.end} 节`}
                       </span>

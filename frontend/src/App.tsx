@@ -1,5 +1,5 @@
 import { Dashboard } from './components/Dashboard';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { CalendarView } from './components/CalendarView';
 import { DetailPanel } from './components/DetailPanel';
@@ -79,6 +79,7 @@ export default function App() {
   const [mobilePane, setMobilePane] = useState<MobilePane>(launcherToken ? 'home' : 'sources');
   const [panel, setPanel] = useState<'settings' | 'review' | 'screenshot' | null>(null);
   const [revision, setRevision] = useState(0);
+  const refreshPlan = useCallback(() => setRevision(n => n + 1), []);
   const home = mobilePane === 'home' && launcherToken !== null;
   const [pendingCount, setPendingCount] = useState(0);
   const calendar = mobilePane === 'calendar' && launcherToken !== null;
@@ -502,7 +503,7 @@ export default function App() {
           home={home} onHome={() => setMobilePane('home')} onPending={setPendingCount}
           calendar={calendar}
           onCalendar={() => setMobilePane('calendar')}
-          onTaskSaved={() => setRevision(n => n + 1)}
+          onTaskSaved={refreshPlan}
           stats={stats}
           sources={sources}
           token={launcherToken}

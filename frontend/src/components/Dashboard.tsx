@@ -97,7 +97,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
       </header>
       {error && <p role="alert" className="text-danger">{error}</p>}
       {pending>0 && <button onClick={onReview} className="flex w-full items-center gap-3 rounded-xl border border-accent-line bg-accent-soft px-4 py-3 text-left text-[13px] text-accent-strong">
-        <ListChecks size={18}/>{pending} 条事务待确认，确认后加入课表或推荐<ChevronRight className="ml-auto" size={16}/></button>}
+        <ListChecks size={18}/>{pending} 个问题需要你判断，其他事项已整理<ChevronRight className="ml-auto" size={16}/></button>}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(290px,1fr)]">
         <div className="min-w-0 space-y-5">
           <section className={card}>
@@ -110,7 +110,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
             </div>
             <p className="mb-3 mt-2 text-xs leading-5 text-ink-soft">{strategy==='research'?'侧重占比较高的考核类别':strategy==='graduate'?'侧重必须通过的考核项目':'兼顾考核占比和必过要求'}，同时考虑截止时间和剩余工作量。</p>
             {!tasks.length && <div className="rounded-xl bg-canvas p-6 text-center text-ink-soft">
-              <p className="mb-2">暂无需要优先处理的任务</p><button className={link} onClick={onReview}>查看待确认事务 <ArrowUpRight size={14}/></button>
+              <p className="mb-2">暂无需要优先处理的任务</p><button className={link} onClick={onReview}>查看分析结果 <ArrowUpRight size={14}/></button>
             </div>}
             {tasks.slice(0,all?undefined:3).map((t,i)=>{
               const item = weights[t.course]?.find(w=>w.name===t.category);
