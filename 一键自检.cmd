@@ -2,17 +2,17 @@
 setlocal
 cd /d "%~dp0"
 set "PYEXE=%~dp0..\tools\nh-venv\Scripts\python.exe"
-if exist "%PYEXE%" (
-    "%PYEXE%" -m unittest discover -s tests -v
-) else (
-    py -3 -m unittest discover -s tests -v
-)
-set "RC=%errorlevel%"
-echo.
-if "%RC%"=="0" (
-    echo Self-check PASSED.
-) else (
-    echo Self-check FAILED. Error code: %RC%
-)
-pause
-exit /b %RC%
+if not exist "%PYEXE%" set "PYEXE=python"
+"%PYEXE%" -B -m unittest discover -s tests || goto fail
+"%PYEXE%" -B poc\test_notice_export.py || goto fail
+cd frontend
+"%PYEXE%" -B -m unittest discover -s tests || goto fail
+call npm test || goto fail
+call npm run build || goto fail
+echo Self-check PASSED.
+if /i not "%~1"=="--no-pause" pause
+exit /b 0
+:fail
+echo Self-check FAILED.
+if /i not "%~1"=="--no-pause" pause
+exit /b 1
