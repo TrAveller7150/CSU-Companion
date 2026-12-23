@@ -113,6 +113,14 @@ class ReminderTests(unittest.TestCase):
         reminders.check(self.db, datetime(2026, 1, 1, 18, 0), notify)
         self.assertEqual(calls, [1])
 
+    def test_special_clock_and_before_date(self):
+        task = dict(deadline='2026-01-01 18:30', slot=dict(start=9, date='2026-01-01'))
+        self.assertEqual(reminders.effective_deadline(task), datetime(2026, 1, 1, 18, 30))
+        self._save('2026-01-02')
+        task = dict(id=1, deadline='2026-01-02', requirements='1月2日前提交')
+        self.assertEqual(reminders._reminder_key(task, datetime(2026, 1, 1, 12))[2], '24h')
+        self.assertEqual(reminders._reminder_key(task, datetime(2026, 1, 1, 22))[2], '2h')
+
     def test_exam_slot_and_other_period_fallback(self):
         self._save(
             kind="exam",

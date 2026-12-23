@@ -171,6 +171,7 @@ def handle(action, body, server):
                 if table['importedAt']:
                     table['original'] = json.loads(db.execute('SELECT content FROM timetable WHERE id=1').fetchone()[0])['courses']
                 courses = sorted(set(weights) | {t['course'] for t in tasks + table['courses']})
+                tasks = [t for t in tasks if not (t['kind']=='lab' and t['overdue'] and t['deadline'][:10] < now.date().isoformat())]
                 return dict(strategy=strategy, weights=weights, courses=courses, table=table,
                             tasks=ranking.rank(tasks, weights, strategy, now),
                             scheduled=[t for t in tasks if t.get('slot') and not t.get('done')])

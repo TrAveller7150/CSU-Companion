@@ -79,7 +79,8 @@ def apply(batch, messages, events, *, audited=False):
                 if slot and draft['deadline'] and slot['date'] != draft['deadline'][:10]:
                     slot = None
             due = reminders.effective_deadline(dict(draft, slot=slot))
-            if due and due <= now and (draft['kind'] != 'change' or identity not in known):
+            historical_lab = draft['kind'] == 'lab' and due and due <= now
+            if due and due <= now and not historical_lab and (draft['kind'] != 'change' or identity not in known):
                 continue
             question = str(event.get('question') or '')[:100]
             if not question and draft['kind']=='homework' and not draft['deadline'] and not audited:
@@ -92,9 +93,11 @@ def apply(batch, messages, events, *, audited=False):
             if date:
                 month, day = map(int, date.split('-')[1:])
                 explicit = bool(re.search(rf'(?<!\d)0?{month}[月./-]0?{day}(?!\d)', text))
-            safe = (audited or (event.get('high') is True and explicit and due and due > now
+            safe = (audited or (event.get('high') is True and explicit and due and (due > now or historical_lab)
                     and not re.search('延期|取消|更改|改为|调整|仅限|自愿|部分同学|有意|组长|如果|待定', text)
                     and (draft['kind'] == 'homework' or slot)))
+            if historical_lab and not safe:
+                continue
             data = dict(message=message, draft=draft, slot=slot)
             added = False
             if safe and not question and not change and identity not in known and draft['course']:

@@ -1,3 +1,4 @@
+import { LabIndex } from './LabIndex';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import {
@@ -649,7 +650,7 @@ export function CalendarView({
   }, [token, revision, reloadNonce]);
 
   const dates = useMemo(() => weekDatesFromMonday(monday), [monday]);
-  const memoTasks = useMemo(() => sortMemoTasks(memoTasksFor(tasks)), [tasks]);
+  const memoTasks = useMemo(() => sortMemoTasks(memoTasksFor(tasks).filter(t => !(t.kind === 'lab' && t.deadline && t.deadline.slice(0,10) < today))), [tasks,today]);
   const visibleMemoTasks = useMemo(
     () => memoTasks.filter((task) => showCompleted || !task.done),
     [memoTasks, showCompleted],
@@ -930,7 +931,7 @@ export function CalendarView({
               className="focus-ring inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink-soft hover:bg-[#f5f5fa]"
             >
               <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
-              待确认事务
+              分析结果
             </button>
             {hasTimetable && <button type="button" className="focus-ring rounded-lg border border-line px-3 py-1.5 text-xs hover:bg-canvas"
               onClick={() => {setShowImport(!showImport); setActionError(null); setNotice(null);}}>
@@ -1024,6 +1025,7 @@ export function CalendarView({
       <div className="px-3 py-4">
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_260px]">
           <section aria-label="周课表" className="min-w-0">
+            <LabIndex tasks={tasks} firstMonday={timetable.firstMonday} onJump={handleJumpDate} />
             <div className="mb-3 flex flex-wrap gap-4 px-1 text-xs font-medium">
               <span className="text-blue-700">● 课程</span>
               <span className="text-teal-700">● 实验课</span>

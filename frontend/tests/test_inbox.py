@@ -63,3 +63,18 @@ class InboxTest(unittest.TestCase):
                 self.b.run([])
             self.assertEqual(extract.call_count,1)
             self.assertEqual(len(self.b.status()['added']),1)
+
+    def test_historical_labs_only_in_calendar(self):
+        import planner
+        lab = dict(self.event,kind='lab',title='上机',deadline='2020-12-29 14:00',
+                   slot=dict(date='2020-12-29',start=5,end=6,replaces=''))
+        events = [lab,dict(lab,title='待核实',slot=None),dict(self.event,title='旧作业',deadline='2020-12-29')]
+        for _ in range(2):
+            inbox.apply(self.b,self.rows,events,audited=True)
+        tasks = academic._handle_list({},self.path)['tasks']
+        self.assertEqual(len(tasks),2)
+        self.assertEqual(sum('slot' in t for t in tasks),1)
+        self.assertFalse(self.b.status()['pending'])
+        plan = planner.handle('plan',{},self.b.server)
+        self.assertEqual(plan['scheduled'],[])
+        self.assertEqual(plan['tasks'],[])

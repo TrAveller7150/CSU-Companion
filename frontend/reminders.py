@@ -1,6 +1,7 @@
 """学业任务提醒：北京时间分档、事务合并通知、SQLite 持久去重。"""
 
 from datetime import date, datetime, time, timedelta
+import re
 import sqlite3
 
 import academic
@@ -23,6 +24,12 @@ def effective_deadline(task):
         if clock is not None:
             try:
                 day = date.fromisoformat(slot["date"])
+                raw = task.get("deadline") or ""
+                if isinstance(raw, str) and raw.replace("T", " ").startswith(day.isoformat() + " "):
+                    try:
+                        return datetime.strptime(raw.replace("T", " ")[:16], "%Y-%m-%d %H:%M")
+                    except ValueError:
+                        pass
                 return datetime.combine(day, clock)
             except (KeyError, TypeError, ValueError):
                 pass
@@ -32,7 +39,10 @@ def effective_deadline(task):
     value = raw.strip()
     try:
         if len(value) == 10:
-            return datetime.combine(date.fromisoformat(value), time(23, 59))
+            day = date.fromisoformat(value)
+            if re.search(rf"(?<!\d)0?{day.month}月0?{day.day}日[）)]?前提交", task.get("requirements") or ""):
+                return datetime.combine(day, time.min)
+            return datetime.combine(day, time(23, 59))
         return datetime.strptime(value.replace("T", " ")[:16], "%Y-%m-%d %H:%M")
     except ValueError:
         return None

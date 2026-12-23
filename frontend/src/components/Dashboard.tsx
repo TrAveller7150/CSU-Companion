@@ -30,7 +30,7 @@ const card = 'rounded-2xl border border-line bg-white p-5 shadow-[0_2px_5px_#252
 const link = 'focus-ring inline-flex items-center gap-1 text-xs font-medium text-accent-strong hover:underline';
 const heading = 'flex items-center justify-between gap-2 font-semibold text-[15px]';
 function dateOf(t:Task) {
-  if (!t.slot) return t.deadline;
+  if (!t.slot || t.deadline.startsWith(t.slot.date + " ")) return t.deadline;
   const clock = t.slot.start % 2 ? BLOCK_TIMES[(t.slot.start-1)/2]?.slice(0,5) : '';
   return t.slot.date + (clock ? ' '+clock : '');
 }
@@ -143,7 +143,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
             {table.original?.length?<button className={link} onClick={()=>setEditor('lesson')}>调整单次课程</button>:<button className={link} onClick={onCalendar}>导入课表</button>}</h2>
             {!lessons.length && <p className="mt-4 text-xs text-muted">{table.importedAt?'今天没有排课':'导入教务课表后在这里查看课程'}</p>}
             {lessons.map(l=><div className={cx('mt-4 border-l-[3px] pl-3',l.kind==='course'?'border-accent-line':'border-emerald-400')} key={l.key}>
-              <p className="text-xs text-ink-soft">{l.start%2 && l.end===l.start+1 && l.end<=10?BLOCK_TIMES[(l.start-1)/2]:'第 '+l.start+'–'+l.end+' 节'}</p>
+              <p className="text-xs text-ink-soft">{l.task?.deadline.startsWith(l.date+" ") ? l.task.deadline.slice(11,16)+" 开始" : l.start%2 && l.end===l.start+1 && l.end<=10?BLOCK_TIMES[(l.start-1)/2]:'第 '+l.start+'–'+l.end+' 节'}</p>
               <p className="my-1 font-medium">{l.title}</p><p className="text-xs text-muted">{l.location}</p>
             </div>)}
           </section>
