@@ -61,6 +61,18 @@ class ExportTest(unittest.TestCase):
         c.expand_forwards([m])
         self.assertEqual(len(c.batch.rows),1)
 
+    def test_image_scope_and_replay(self):
+        c = HistoryClient('http://127.0.0.1')
+        c.batch = batch()
+        img = lambda name: dict(type='image',data=dict(file=name))
+        m = dict(time=T,group_id='g1',message=[img('a.jpg'),img('../private.png'),
+                 dict(type='forward',data=dict(id='r',content=[dict(message=[img('b.png')])]))])
+        c.expand_forwards([dict(m,time=T-1),dict(m,group_id='g2')])
+        self.assertFalse(c.batch.images)
+        c.expand_forwards([m,m])
+        self.assertEqual(c.batch.images,{'a.jpg':T,'b.png':T})
+        self.assertNotIn('images',c.batch.package('g'))
+
     def test_http(self):
         calls = []
 

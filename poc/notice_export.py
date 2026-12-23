@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import sys
 from contextlib import closing
@@ -29,6 +30,7 @@ class HistoryClient(NapCatClient):
             sent = int(parent.get("time") or 0)
             if str(parent.get("group_id")) != batch.group or not batch.start <= sent < batch.end:
                 continue
+            batch.collect_images(parent.get('message'), sent)
             for segment in parent.get("message") or []:
                 if not isinstance(segment, dict) or segment.get("type") != "forward":
                     continue
@@ -52,6 +54,7 @@ class HistoryClient(NapCatClient):
                     node = child.get("data") if child.get("type") == "node" else child
                     if not isinstance(node, dict):
                         continue
+                    batch.collect_images(node.get('message') or node.get('content'), sent)
                     try:
                         text = flatten_message(node.get("message") or node.get("content") or node.get("raw_message"))
                     except (AttributeError, TypeError):
@@ -97,6 +100,15 @@ class Batch:
         self.platform = platform
         self.account = account
         self.rows = {}
+        self.images = {}
+
+    def collect_images(self, segments, sent):
+        for part in segments if isinstance(segments,list) else []:
+            if not isinstance(part,dict) or part.get('type')!='image' or not isinstance(part.get('data'),dict):
+                continue
+            name = part['data'].get('file')
+            if isinstance(name,str) and re.fullmatch(r'[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,159}',name):
+                self.images.setdefault(name,sent)
 
     def insert_message(self, *, msg_id, group_id, ts, content, **ignored):
         # Notice Hub stores naive Windows local times to second precision.

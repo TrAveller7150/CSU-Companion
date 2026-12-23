@@ -493,6 +493,7 @@ class QqSyncService:
         self.db_path = Path(db_path) if db_path is not None else None
         self.config_path = Path(config_path) if config_path is not None else None
         self.onebot_port = int(onebot_port)
+        self.image_handler = None
         self._batch_factory = batch_factory
         self._onebot = onebot_client or OneBotClient(self.onebot_port)
         self._clock = clock or time.time
@@ -654,7 +655,7 @@ class QqSyncService:
         try:
             with _temporary_env_token(token):
                 batch.fetch(self.onebot_port)
-            return batch.package(group_id)
+            return batch.package(group_id), getattr(batch,"images",{})
         except SyncError:
             raise
         except Exception:
@@ -914,7 +915,7 @@ class QqSyncService:
                 connection.close()
 
             fetch_start, fetch_end = _compute_fetch_range(existing, now)
-            fetched = self._fetch_package(
+            fetched, images = self._fetch_package(
                 account_id,
                 requested,
                 fetch_start,
@@ -937,7 +938,7 @@ class QqSyncService:
                 raise _sync_failed(
                     "QQ 导出数据时间范围不一致，已保留上次同步数据。"
                 )
-            return self._persist_success(
+            result = self._persist_success(
                 account=account,
                 group=selected,
                 account_id=account_id,
@@ -947,3 +948,6 @@ class QqSyncService:
                 now=now,
                 fetched=normalized,
             )
+            if images and self.image_handler:
+                self.image_handler(normalized["accountAlias"],normalized["groupAlias"],images)
+            return result

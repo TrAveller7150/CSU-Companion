@@ -36,6 +36,7 @@ interface SidebarProps {
 
 interface Status {
   study?: StudyContext;
+  images?: {total:number;done:number;failed:number};
   running: boolean;
   total?: number;
   done?: number;
@@ -194,6 +195,8 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             <AcademicPanel key={item.key} item={item} token={token} onSaved={() => { void refresh(); onTaskSaved(); }} />
           </> : <div className="divide-y divide-line">
             {error && <p role="alert" className="py-2 text-danger">{error}</p>}
+            {!!status?.images?.total && <p className="py-2 text-xs text-muted" role="status">最近一批群图片 · 本机检查 {status.images.done}/{status.images.total}
+              {status.images.failed ? `，${status.images.failed} 张未能读取，可手动补充截图` : ''}。仅筛查实验安排和报告，识别内容不自动外发。</p>}
             {status?.study && <StudyQuestions context={status.study} submit={async body=>{
               const result = await postAcademic(token,'study',{...body,term:status.study?.term});
               if (!result.ok) throw new Error(academicErrorMessage(result.error));

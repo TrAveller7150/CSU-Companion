@@ -51,6 +51,7 @@ class Batch:
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.progress = {}
+        self.images = {}
 
     def connect(self):
         db = academic._connect(self.server.academic_db_path)
@@ -93,17 +94,20 @@ class Batch:
 
     def status(self):
         with closing(self.connect()) as db:
-            context = study.context(db)
             added = [dict(r) for r in db.execute(
                 "SELECT t.id,t.title,t.course,t.deadline FROM tasks t JOIN auto_added a ON a.task_id=t.id "
                 "LEFT JOIN placements p ON p.task_id=t.id WHERE version=1 AND COALESCE(p.done,0)=0 ORDER BY t.id DESC")]
             pending = [dict(json.loads(row[1]), key=row[0]) for row in db.execute(
                 f'SELECT rowid,result FROM analysis a WHERE result IS NOT NULL AND {UNSAVED} ORDER BY rowid')]
+            context = study.context(db)
+            if context:
+                reports = {p["draft"].get("course") for p in pending if "实验报告" in p["draft"].get("title","")}
+                context["questions"] = [c for c in context["questions"] if c not in reports]
         try:
             config = self.config()
         except academic._ApiError:
             config = dict(baseUrl='', model='', apiKey='')
-        return dict(self.progress, running=self.lock.locked(), pending=pending, added=added, study=context,
+        return dict(self.progress, running=self.lock.locked(), pending=pending, added=added, study=context, images=self.images,
                     baseUrl=config['baseUrl'], model=config['model'], hasKey=bool(config['apiKey']))
 
     def handle(self, action, body):

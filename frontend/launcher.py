@@ -751,6 +751,9 @@ class MessageCenterServer(ThreadingHTTPServer):
             else llama_wrapper.LocalLlamaSupervisor()
         )
         self.batch = batch.Batch(self)
+        if isinstance(self.qq_service, qq_sync.QqSyncService):
+            import qq_images
+            self.qq_service.image_handler = lambda *args: qq_images.start(self.batch, *args)
         super().__init__(server_address, MessageCenterHandler)
         self.port = int(self.server_address[1])
 
