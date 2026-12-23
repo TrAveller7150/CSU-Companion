@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 import academic
 import llama_wrapper
 import inbox
+import study
 
 
 class Blob(ctypes.Structure):
@@ -53,7 +54,7 @@ class Batch:
 
     def connect(self):
         db = academic._connect(self.server.academic_db_path)
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + study.SCHEMA)
         return db
 
     def config(self):
@@ -92,6 +93,7 @@ class Batch:
 
     def status(self):
         with closing(self.connect()) as db:
+            context = study.context(db)
             added = [dict(r) for r in db.execute(
                 "SELECT t.id,t.title,t.course,t.deadline FROM tasks t JOIN auto_added a ON a.task_id=t.id "
                 "LEFT JOIN placements p ON p.task_id=t.id WHERE version=1 AND COALESCE(p.done,0)=0 ORDER BY t.id DESC")]
@@ -101,7 +103,7 @@ class Batch:
             config = self.config()
         except academic._ApiError:
             config = dict(baseUrl='', model='', apiKey='')
-        return dict(self.progress, running=self.lock.locked(), pending=pending, added=added,
+        return dict(self.progress, running=self.lock.locked(), pending=pending, added=added, study=context,
                     baseUrl=config['baseUrl'], model=config['model'], hasKey=bool(config['apiKey']))
 
     def handle(self, action, body):
@@ -122,6 +124,8 @@ class Batch:
                 return {'error': 'batch_busy'}
             started = False
             try:
+                if action == 'study':
+                    return study.answer(self,body)
                 if action == 'configure':
                     return self.configure(body)
                 extra = body.get('messages', [])

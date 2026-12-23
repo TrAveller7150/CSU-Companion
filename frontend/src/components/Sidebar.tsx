@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ScreenshotImport } from './ScreenshotImport';
+import { StudyQuestions, type StudyContext } from './StudyQuestions';
 import { House, ImagePlus, CalendarDays, Inbox, Layers, MessageSquareText, Plus, Settings2, Sparkles, X } from 'lucide-react';
 import type { WorkspaceStats } from '../domain/workspace';
 import type { MessageRecord, SourceGroup } from '../domain/types';
@@ -34,6 +35,7 @@ interface SidebarProps {
 }
 
 interface Status {
+  study?: StudyContext;
   running: boolean;
   total?: number;
   done?: number;
@@ -64,7 +66,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
     if (request !== sequence.current) return;
     if (result.ok) {
       setStatus(result.data);
-      onPending(result.data.pending.length);
+      onPending(result.data.pending.length + (result.data.study?.questions.length ?? 0));
       if (wasRunning.current && !result.data.running) onTaskSaved();
       wasRunning.current = result.data.running;
     }
@@ -101,7 +103,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
     setStarting(false);
   }
 
-  async function resolve(action: 'save'|'undo-auto', body: unknown) {
+  async function resolve(action: 'save'|'undo-auto'|'study', body: unknown) {
     if (!token) return;
     const result = await postAcademic(token,action,body);
     if (!result.ok) { setError(result.error); return; }
@@ -142,7 +144,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             <ImagePlus size={16} />截图与口头通知
           </button>
           <button className={row} onClick={() => setPanel('review')}>
-            <Inbox size={16} />分析结果<span className="ml-auto rounded-md bg-accent-soft px-2 text-accent-strong">{pending.length}</span>
+            <Inbox size={16} />分析结果<span className="ml-auto rounded-md bg-accent-soft px-2 text-accent-strong">{pending.length + (status?.study?.questions.length ?? 0)}</span>
           </button>
           <button className={cx(row, 'disabled:opacity-60')} disabled={running || !status} onClick={run}>
             <Sparkles size={16} />{running ? `提取中 ${status?.done ?? 0} / ${status?.total ?? 0}` : '提取全部新增消息'}
@@ -192,7 +194,12 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             <AcademicPanel key={item.key} item={item} token={token} onSaved={() => { void refresh(); onTaskSaved(); }} />
           </> : <div className="divide-y divide-line">
             {error && <p role="alert" className="py-2 text-danger">{error}</p>}
-            {!pending.length && <p className="py-4 text-center text-muted">暂无需要你回答的问题</p>}
+            {status?.study && <StudyQuestions context={status.study} submit={async body=>{
+              const result = await postAcademic(token,'study',{...body,term:status.study?.term});
+              if (!result.ok) throw new Error(academicErrorMessage(result.error));
+              await refresh(); onTaskSaved();
+            }}/>}
+            {!pending.length && !status?.study && <p className="py-4 text-center text-muted">暂无需要你回答的问题</p>}
             {pending.map(v => <div className="flex items-center gap-3 py-2" key={v.key}>
               <button className="min-w-0 flex-1 rounded-lg p-2 text-left hover:bg-canvas" onClick={() => setItem(v)}>
                 {v.question && <span className="mb-1 block text-xs text-accent-strong">{v.question}</span>}
@@ -201,6 +208,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
                 <span className="mt-1 block truncate text-xs text-muted">{groupName(v.message)} · 收到于 {formatLocalDateTime(v.message.sentAt)}</span>
               </button>
               {v.quick && <button className="rounded-lg bg-accent-soft p-2 text-xs text-accent-strong" onClick={()=>resolve('save', {message:v.message,draft:v.draft})}>加入待办</button>}
+              {status?.study && v.quick && v.draft.deadline && <button className="p-2 text-xs text-muted" onClick={()=>resolve('study',{answer:'delegate',key:v.key,course:v.draft.course,term:status.study?.term})}>这次由组员负责</button>}
               <button className="p-2 text-xs text-muted hover:text-danger" onClick={() => ignore(v.key)}>{v.question?'无需处理':'忽略'}</button>
             </div>)}
             {!!status?.added?.length && <section className="pt-4">

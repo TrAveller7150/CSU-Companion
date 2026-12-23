@@ -1,0 +1,99 @@
+import { useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+
+export type StudyContext = { term: string; scope: {id:number;course:string;day:string;label:string}[]; questions: string[]; answers: { course: string; answer: string }[]; aliases: { course: string; alias: string }[] };
+
+const LABELS: Record<string, string> = { needed: '需单独交实验报告', no: '无需单独交实验报告', team: '组员负责', later: '稍后（明天再问）' };
+
+export function StudyQuestions({ context, submit }: { context: StudyContext; submit: (body: Record<string, string>) => Promise<void> }) {
+  const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  const [needOpen, setNeedOpen] = useState(false); const [deadline, setDeadline] = useState('');
+  const [open, setOpen] = useState(false); const [courseName, setCourseName] = useState('');
+  const [aliasName, setAliasName] = useState(''); const lock = useRef(false);
+  const course = context.questions[0] ?? '';
+
+  async function send(body: Record<string, string>): Promise<boolean> {
+    if (lock.current) return false;
+    lock.current = true; setBusy(true); setError('');
+    try { await submit(body); return true; } catch (err) { setError(err instanceof Error && err.message ? err.message : '提交失败，请稍后重试'); return false; } finally { lock.current = false; setBusy(false); }
+  }
+
+  async function confirmNeeded() {
+    if (course && (await send({ course, answer: 'needed', deadline }))) { setNeedOpen(false); setDeadline(''); }
+  }
+
+  async function addAlias() {
+    const official = courseName.trim(), alias = aliasName.trim();
+    if (official && alias && (await send({ course: official, answer: 'alias', alias }))) { setCourseName(''); setAliasName(''); }
+  }
+
+  const btn = 'focus-ring rounded-lg border border-line bg-white px-3 py-2.5 text-xs font-medium text-ink-soft hover:bg-canvas disabled:opacity-50';
+  const input = 'focus-ring mt-1 w-full rounded-lg border border-line bg-white px-2.5 py-2 text-xs text-ink outline-none focus:border-accent-line';
+  const chip = 'focus-ring shrink-0 rounded-md px-2 py-1 text-xs text-accent-strong hover:bg-accent-soft disabled:opacity-50';
+
+  return (
+    <section aria-busy={busy} className="space-y-3 text-ink">
+      <div className="rounded-xl border border-line bg-white p-3 sm:p-4">
+        {course ? <>
+          <p className="text-[11px] font-medium text-accent-strong">本学期 · 仅本门课</p>
+          <h3 className="mt-0.5 break-words text-sm font-semibold leading-6">《{course}》需要单独交实验报告吗？</h3>
+          <p className="mt-1 text-xs text-muted">剩余 {Math.max(0, context.questions.length - 1)} 个问题</p>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <button type="button" disabled={busy} aria-expanded={needOpen} onClick={() => setNeedOpen(v => !v)} className={`${btn} ${needOpen ? 'border-accent-line bg-accent-soft text-accent-strong' : ''}`}>需要交</button>
+            <button type="button" disabled={busy} onClick={() => { setNeedOpen(false); setDeadline(''); void send({ course, answer: 'no' }); }} className={btn}>无需单交</button>
+            <button type="button" disabled={busy} onClick={() => { setNeedOpen(false); setDeadline(''); void send({ course, answer: 'team' }); }} className={btn}>组员负责</button>
+            <button type="button" disabled={busy} onClick={() => { setNeedOpen(false); setDeadline(''); void send({ course, answer: 'later' }); }} className={btn}>稍后</button>
+          </div>
+          <p className="mt-2 text-[11px] leading-5 text-muted">回答仅适用于本学期这门课。选“稍后”会在明天再问。</p>
+          {needOpen && <div className="mt-2 flex flex-col gap-2 rounded-lg border border-line bg-canvas p-3 sm:flex-row sm:items-end">
+            <label className="min-w-0 flex-1 text-xs text-muted">截止日期（可选）
+              <input type="date" value={deadline} disabled={busy} onChange={e => setDeadline(e.target.value)} className={input} />
+            </label>
+            <button type="button" disabled={busy} onClick={() => void confirmNeeded()} className="primary-button focus-ring shrink-0 rounded-lg px-4 py-2.5 text-xs font-medium text-white disabled:opacity-60">确认</button>
+          </div>}
+        </> : <p className="text-xs text-muted">暂无待确认的课程问题。</p>}
+      </div>
+      {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+
+      <div className="rounded-xl border border-line bg-white p-3">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(v => !v)} className="focus-ring flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-xs font-semibold text-ink-soft hover:bg-canvas">
+          本学期的个人记忆<ChevronDown size={15} className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+        {open && <div className="mt-2 space-y-3 px-1">
+          <div>
+            <p className="text-[11px] font-medium text-ink">已记住的答案</p>
+            {context.scope.map(s => <div key={s.id} className="flex items-center justify-between py-1 text-xs">
+              <span>{s.course} · {s.day ? `${s.day} ${s.label}由组员负责` : s.label}</span>
+              <button type="button" disabled={busy} className={chip} onClick={()=>void send({course:s.course, answer:'clear', id:String(s.id)})}>移除</button>
+            </div>)}
+            {context.answers.length ? <ul className="mt-1.5 space-y-1.5">
+              {context.answers.map(a => <li key={`${a.course}-${a.answer}`} className="flex items-start gap-2 rounded-lg border border-line-soft bg-white px-2.5 py-2">
+                <div className="min-w-0 flex-1"><p className="break-words text-xs font-medium text-ink">{a.course}</p><p className="mt-0.5 break-words text-[11px] leading-5 text-muted">{LABELS[a.answer] ?? a.answer}</p></div>
+                <button type="button" disabled={busy} onClick={() => void send({ course: a.course, answer: 'forget' })} className={chip}>撤销</button>
+              </li>)}
+            </ul> : null}
+            <p className="mt-1.5 text-[11px] leading-5 text-muted">撤销仅移除记忆，不删除已有待办。</p>
+          </div>
+          <div className="border-t border-line-soft pt-3">
+            <p className="text-[11px] font-medium text-ink">课程别名</p>
+            {context.aliases.length ? <ul className="mt-1.5 space-y-1.5">
+              {context.aliases.map(a => <li key={`${a.course}-${a.alias}`} className="flex items-center gap-2 rounded-lg border border-line-soft bg-white px-2.5 py-2">
+                <p className="min-w-0 flex-1 break-words text-xs text-ink"><span className="font-medium">{a.course}</span><span className="text-muted"> → {a.alias}</span></p>
+                <button type="button" disabled={busy} onClick={() => void send({ course: a.course, answer: 'remove', alias: a.alias })} className={chip}>删除</button>
+              </li>)}
+            </ul> : <p className="mt-1.5 text-xs text-muted">暂无课程别名。</p>}
+            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="text-xs text-muted">课程正式名
+                <input type="text" value={courseName} disabled={busy} onChange={e => setCourseName(e.target.value)} placeholder="例如：高等数学" className={input} />
+              </label>
+              <label className="text-xs text-muted">别名
+                <input type="text" value={aliasName} disabled={busy} onChange={e => setAliasName(e.target.value)} placeholder="例如：高数" className={input} />
+              </label>
+              <button type="button" disabled={busy || !courseName.trim() || !aliasName.trim()} onClick={() => void addAlias()} className="primary-button focus-ring rounded-lg px-3 py-2.5 text-xs font-medium text-white disabled:opacity-60 sm:col-span-2">添加课程别名</button>
+            </div>
+          </div>
+        </div>}
+      </div>
+    </section>
+  );
+}

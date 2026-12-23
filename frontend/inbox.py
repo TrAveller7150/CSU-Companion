@@ -4,6 +4,7 @@ import re
 import hashlib
 from contextlib import closing
 
+import study
 import schedule
 import reminders
 from datetime import datetime
@@ -52,6 +53,8 @@ def apply(batch, messages, events, *, audited=False):
     now = datetime.now(academic.BEIJING).replace(tzinfo=None)
     pending = []
     with closing(batch.connect()) as db:
+        aliases = study.aliases(db)
+        scope = db.execute('SELECT account,grp,course,day,label FROM study_scope WHERE term=?',(study.term(db),)).fetchall()
         known = {(r[0], r[1]): r[2] for r in db.execute('SELECT course,title,deadline FROM tasks')}
         for event in events:
             ids = list(dict.fromkeys(event['ids']))
@@ -64,6 +67,7 @@ def apply(batch, messages, events, *, audited=False):
                 draft = academic._normalize_draft(dict(event, deadline=''))
             if not draft['title'] or draft['kind'] == 'other':
                 continue
+            draft['course'] = aliases.get(draft['course'],draft['course'])
             identity = (draft['course'], draft['title'])
             message = dict(max(rows, key=lambda m: int(m['sentAt'])))
             text = '\n'.join(r['text'] for r in rows)
@@ -89,6 +93,19 @@ def apply(batch, messages, events, *, audited=False):
             if identity in known and not change and known[identity] == draft['deadline'] and draft['deadline']:
                 continue
             date = draft['deadline'][:10]
+            delegated = False
+            for account,group,course,day,label in scope:
+                if (account,group,course) != (*key[:2],draft['course']):
+                    continue
+                if day and date == day and label == draft['title'] and draft['kind']=='homework' and not re.search('更改|延期|调整|取消',text):
+                    delegated = True
+                    break
+                if not day and draft['kind']=='lab':
+                    classes = re.findall(r'(?<!\d)(\d{1,2})[-–—至~](\d{1,2})班',text)
+                    if classes and any(f'{a}–{b}班'!=label for a,b in classes):
+                        question = f'你属于{label}，这次实验也适用于你吗？'
+            if delegated:
+                continue
             explicit = False
             if date:
                 month, day = map(int, date.split('-')[1:])
