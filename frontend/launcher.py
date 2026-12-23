@@ -42,7 +42,7 @@ MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
 API_ROUTE_PREFIX = "/api/"
 MAX_API_BODY_BYTES = 8192
 MAX_ACADEMIC_BODY_BYTES = 64 * 1024
-BATCH_ACTIONS = ("status", "run", "configure", "ignore")
+BATCH_ACTIONS = ("status", "run", "configure", "ignore", "undo-auto")
 import planner
 
 ACADEMIC_ACTIONS = (

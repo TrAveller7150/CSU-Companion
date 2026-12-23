@@ -642,7 +642,7 @@ def _insert_history(
         )
 
 
-def _handle_save(body: Mapping[str, Any], db_path: Any) -> dict[str, Any]:
+def _handle_save(body: Mapping[str, Any], db_path: Any, *, automatic=False) -> dict[str, Any]:
     message = _message_from(body.get("message"))
     draft = _normalize_draft(body.get("draft"))
 
@@ -712,6 +712,8 @@ def _handle_save(body: Mapping[str, Any], db_path: Any) -> dict[str, Any]:
                         ),
                     )
                     new_id = int(cursor.lastrowid)
+                    if automatic:
+                        connection.execute("INSERT INTO auto_added(task_id) VALUES(?)", (new_id,))
                     if body.get("slot") is not None:
                         from schedule import place
                         place(connection, new_id, values["kind"], body["slot"])

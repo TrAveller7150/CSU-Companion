@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 
 import academic
 import llama_wrapper
+import inbox
 
 
 class Blob(ctypes.Structure):
@@ -29,6 +30,7 @@ def protect(data, decrypt=False):
 
 LOCAL = dict(baseUrl=academic.DEFAULT_BASE_URL, model=academic.DEFAULT_MODEL, apiKey='')
 SCHEMA = '''
+CREATE TABLE IF NOT EXISTS auto_added(task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS analysis (
     account TEXT, grp TEXT, mid TEXT, result TEXT,
     PRIMARY KEY(account, grp, mid));
@@ -90,19 +92,28 @@ class Batch:
 
     def status(self):
         with closing(self.connect()) as db:
+            added = [dict(r) for r in db.execute(
+                "SELECT t.id,t.title,t.course,t.deadline FROM tasks t JOIN auto_added a ON a.task_id=t.id "
+                "LEFT JOIN placements p ON p.task_id=t.id WHERE version=1 AND COALESCE(p.done,0)=0 ORDER BY t.id DESC")]
             pending = [dict(json.loads(row[1]), key=row[0]) for row in db.execute(
                 f'SELECT rowid,result FROM analysis a WHERE result IS NOT NULL AND {UNSAVED} ORDER BY rowid')]
         try:
             config = self.config()
         except academic._ApiError:
             config = dict(baseUrl='', model='', apiKey='')
-        return dict(self.progress, running=self.lock.locked(), pending=pending,
+        return dict(self.progress, running=self.lock.locked(), pending=pending, added=added,
                     baseUrl=config['baseUrl'], model=config['model'], hasKey=bool(config['apiKey']))
 
     def handle(self, action, body):
         try:
             if action == 'status':
                 return self.status()
+            if action == 'undo-auto':
+                with closing(self.connect()) as db, db:
+                    removed = db.execute('DELETE FROM tasks WHERE id=? AND version=1 '
+                        'AND id IN (SELECT task_id FROM auto_added) '
+                        'AND NOT EXISTS (SELECT 1 FROM placements WHERE task_id=tasks.id AND done=1)', (body['id'],))
+                    return {'ok': True} if removed.rowcount else {'error': 'version_conflict'}
             if action == 'ignore':
                 with closing(self.connect()) as db, db:
                     db.execute('UPDATE analysis SET result=NULL WHERE rowid=?', (body['key'],))
@@ -135,8 +146,10 @@ class Batch:
     def run(self, messages):
         try:
             config = self.config()
+            labels = {}
             for entry in self.server.qq_service.bootstrap()['packages']:
                 pack = entry['package']
+                labels[pack['accountAlias'],pack['groupAlias']] = entry.get('record',{}).get('groupName','')
                 for m in pack['messages']:
                     messages.append(academic._message_from(dict(m, accountAlias=pack['accountAlias'],
                                                                  groupAlias=pack['groupAlias'])))
@@ -150,6 +163,28 @@ class Batch:
                     if not ready:
                         self.progress.update(problem=code or 'local_model_unavailable', failed=len(unique))
                         return
+                if unique and config['baseUrl'].rstrip('/') == 'https://api.deepseek.com':
+                    import timetable
+                    table = timetable._timetable(self.server.academic_db_path)
+                    grouped = {}
+                    for key, msg in sorted(unique.items(), key=lambda pair:float(pair[1]['sentAt'])):
+                        grouped.setdefault(key[:2], []).append(msg)
+                    for pair, group in grouped.items():
+                        name = labels.get(pair,'')
+                        course = next((c['course'] for c in table['courses'] if c['course'] in name), '')
+                        for start in range(0,len(group),45):
+                            if self.stop.is_set():
+                                return
+                            block = group[start:start+45]
+                            try:
+                                events = inbox.extract(block,config,course,table['firstMonday'])
+                                inbox.apply(self,block,events)
+                                self.progress['done'] += len(block)
+                            except academic._ApiError as exc:
+                                self.progress.update(problem=exc.code, failed=self.progress['failed']+len(block))
+                                if exc.code == 'model_auth':
+                                    return
+                    return
                 for m in sorted(unique.values(), key=lambda x: float(x['sentAt'])):
                     if self.stop.is_set():
                         return
