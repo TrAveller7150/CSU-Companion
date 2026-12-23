@@ -308,7 +308,7 @@ export function ScreenshotImport({
       </div>
 
       <label className="block text-[10.5px] text-muted">
-        <span className="mb-1 block">识别文本（可编辑）</span>
+        <span className="mb-1 block">通知内容（可直接输入老师的口头通知）</span>
         <textarea
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -318,7 +318,7 @@ export function ScreenshotImport({
           placeholder={
             ocrLoading
               ? '正在识别截图文字…'
-              : '识别结果会显示在这里，也可以手动编辑。'
+              : '例如，软件测试实验报告改到本周五下午 5 点前提交。使用相对日期时请填写下方消息日期。'
           }
           className={cx(INPUT_CLASS, 'min-h-[150px] resize-y leading-5')}
         />
@@ -369,7 +369,7 @@ export function ScreenshotImport({
               ? '正在生成待确认事务'
               : text.trim()
                 ? '仅发送上方编辑后的文字'
-                : '请先选择截图并确认文字'}
+                : '输入通知或选择截图'}
         </span>
       </div>
     </div>

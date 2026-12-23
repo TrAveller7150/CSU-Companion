@@ -29,7 +29,11 @@ interface Props {
 const card = 'rounded-2xl border border-line bg-white p-5 shadow-[0_2px_5px_#25205004]';
 const link = 'focus-ring inline-flex items-center gap-1 text-xs font-medium text-accent-strong hover:underline';
 const heading = 'flex items-center justify-between gap-2 font-semibold text-[15px]';
-const dateOf = (t:Task) => t.slot?.date || t.deadline;
+function dateOf(t:Task) {
+  if (!t.slot) return t.deadline;
+  const clock = t.slot.start % 2 ? BLOCK_TIMES[(t.slot.start-1)/2]?.slice(0,5) : '';
+  return t.slot.date + (clock ? ' '+clock : '');
+}
 
 export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: Props) {
   const [plan,setPlan] = useState<Plan>();
@@ -63,14 +67,17 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
   }
 
   if (!plan) return <div className="p-8 text-sm">{error || '正在读取学业安排…'} {error && <button onClick={reload}>重试</button>}</div>;
-  const {table,tasks,scheduled,weights,strategy} = plan;
+  const {table,tasks:ranked,scheduled,weights,strategy} = plan;
   const today = beijingTodayIso();
   const dates = weekDatesFromMonday(mondayOfWeekIso(today));
   const lessons = buildWeekGridEntries(dates,table.courses,normalizeAcademicTasks(scheduled),table.firstMonday)
     .filter(e=>e.date===today).sort((a,b)=>a.start-b.start);
-  const events = [...tasks.filter(t=>!t.slot), ...scheduled].filter(t=>dateOf(t))
+  const tasks = ranked.filter(t=>!t.overdue);
+  const events = [...ranked.filter(t=>!t.slot), ...scheduled].filter(t=>dateOf(t))
     .sort((a,b)=>dateOf(a).localeCompare(dateOf(b)));
-  const exams = events.filter(t=>t.kind==='exam' && dateOf(t)>=today);
+  const overdue = events.filter(t=>t.overdue);
+  const upcoming = events.filter(t=>!t.overdue);
+  const exams = upcoming.filter(t=>t.kind==='exam');
   const week = table.firstMonday ? 1 + Math.floor((Date.parse(today)-Date.parse(table.firstMonday))/604800000) : 0;
   const controls = {token, onSaved:reload, onClose:close};
 
@@ -103,7 +110,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
             </div>
             <p className="mb-3 mt-2 text-xs leading-5 text-ink-soft">{strategy==='research'?'侧重占比较高的考核类别':strategy==='graduate'?'侧重必须通过的考核项目':'兼顾考核占比和必过要求'}，同时考虑截止时间和剩余工作量。</p>
             {!tasks.length && <div className="rounded-xl bg-canvas p-6 text-center text-ink-soft">
-              <p className="mb-2">还没有待办任务</p><button className={link} onClick={onReview}>查看待确认事务 <ArrowUpRight size={14}/></button>
+              <p className="mb-2">暂无需要优先处理的任务</p><button className={link} onClick={onReview}>查看待确认事务 <ArrowUpRight size={14}/></button>
             </div>}
             {tasks.slice(0,all?undefined:3).map((t,i)=>{
               const item = weights[t.course]?.find(w=>w.name===t.category);
@@ -141,9 +148,11 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
             </div>)}
           </section>
           <section className={card}><h2 className={heading}>截止与安排</h2>
+            {upcoming.some(t=>t.dueSoon) && <p className="mt-3 text-xs text-warn">24 小时内有 {upcoming.filter(t=>t.dueSoon).length} 项截止或开始</p>}
             {!events.length && <p className="mt-4 text-xs text-muted">暂无已确定日期的事项</p>}
-            {events.map(t=><button key={t.id} className="mt-4 flex w-full items-baseline gap-3 text-left text-[13px] hover:text-accent-strong" onClick={()=>setEditor(t)}>
-              <span className={cx('shrink-0 tabular-nums',dateOf(t).slice(0,10)<today?'text-danger':'text-ink-soft')}>{dateOf(t).slice(5,10)}</span>
+            {overdue.length>0 && <p className="mt-3 text-xs text-danger">{overdue.length} 项已过期，请核对或更新</p>}
+            {[...upcoming,...overdue.reverse()].map(t=><button key={t.id} className="mt-4 flex w-full items-baseline gap-3 text-left text-[13px] hover:text-accent-strong" onClick={()=>setEditor(t)}>
+              <span className={cx('shrink-0 tabular-nums',t.overdue?'text-danger':'text-ink-soft')}>{dateOf(t).slice(5,16)}</span>
               <span className="min-w-0 flex-1 break-words">{t.title}</span><ChevronRight size={12}/>
             </button>)}
           </section>

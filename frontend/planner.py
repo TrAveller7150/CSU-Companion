@@ -8,6 +8,7 @@ from uuid import uuid4
 import academic
 import llama_wrapper
 import ranking
+import reminders
 import schedule
 import timetable
 
@@ -160,6 +161,9 @@ def handle(action, body, server):
                 prefs = {r['task']: r for r in db.execute('SELECT * FROM preferences')}
                 tasks = academic._handle_list({}, path)['tasks']
                 for t in tasks:
+                    due = reminders.effective_deadline(t)
+                    t['overdue'] = bool(due and due <= now)
+                    t['dueSoon'] = bool(due and now < due <= now + timedelta(hours=24))
                     p = prefs.get(t['id'])
                     t.update(category=p['category'] if p else '', mandatory=bool(p and p['mandatory']),
                              minutes=p['minutes'] if p else None, note=p['note'] if p else '')

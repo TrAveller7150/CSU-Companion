@@ -128,7 +128,7 @@ const ACADEMIC_ERROR_MESSAGES: Record<string, string> = {
   invalid_fields: '更新字段无效。',
   fields_required: '请至少勾选一个要更新的字段。',
   missing_course_or_title: '课程和标题不能为空。',
-  duplicate_task: '同群同课程同标题的任务已存在。',
+  duplicate_task: '同群已有相同任务。若是变更，请选择“更新已有任务”并勾选需要修改的字段。',
   task_not_found: '未找到对应任务，请刷新任务列表。',
   invalid_task_id: '任务 ID 无效。',
   version_required: '更新任务需要版本号，请刷新后重试。',
@@ -758,7 +758,7 @@ export function AcademicPanel({ item, token, onSaved }: {
   }, []);
 
   useEffect(() => {
-    if (!scheduleActive || timetable !== null) return;
+    if (timetable !== null) return;
     void loadTimetable();
   }, [scheduleActive, timetable, token]);
 
@@ -1112,8 +1112,15 @@ export function AcademicPanel({ item, token, onSaved }: {
                 </select>
               </label>
               <label className="block text-[10.5px] text-muted">
-                <span className="mb-1 block">课程</span>
+                <span className="mb-1 block">课程或事项类别</span>
+                {timetable && <select className={INPUT_CLASS + ' mb-1'} aria-label="从课表选择课程" value=""
+                  onChange={e => { if (e.target.value) updateDraftText('course', e.target.value); }}>
+                  <option value="">从课表选择课程</option>
+                  {[...new Set(timetable.courses.map(c => c.course))].sort().map(name =>
+                    <option key={name} value={name}>{name}</option>)}
+                </select>}
                 <input
+                  placeholder="非课程通知可填班级事务等"
                   value={draft.course}
                   onChange={(event) => updateDraftText('course', event.target.value)}
                   className={INPUT_CLASS}

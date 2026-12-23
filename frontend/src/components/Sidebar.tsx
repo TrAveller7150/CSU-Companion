@@ -122,7 +122,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             <CalendarDays size={16} />课表与待办
           </button>
           <button className={row} disabled={!status} onClick={() => setPanel('screenshot')}>
-            <ImagePlus size={16} />识别聊天截图
+            <ImagePlus size={16} />截图与口头通知
           </button>
           <button className={row} onClick={() => setPanel('review')}>
             <Inbox size={16} />待确认事务<span className="ml-auto rounded-md bg-accent-soft px-2 text-accent-strong">{pending.length}</span>
@@ -130,7 +130,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           <button className={cx(row, 'disabled:opacity-60')} disabled={running || !status} onClick={run}>
             <Sparkles size={16} />{running ? `提取中 ${status?.done ?? 0} / ${status?.total ?? 0}` : '提取全部新增消息'}
           </button>
-          <p className="px-3 pt-1 text-xs leading-5 text-muted">每天 20:00 自动提取</p>
+          <p className="px-3 pt-1 text-xs leading-5 text-muted">运行时每天 20:00 提取已同步消息</p>
           {!running && status?.done !== undefined && <p role="status" className="px-3 text-xs leading-5 text-muted">
             {status.total ? `已处理 ${status.done} 条` : '没有新增消息'}{status.failed ? ` · ${status.failed} 条待重试` : ''}
           </p>}
@@ -151,10 +151,10 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           <Settings2 size={17} />模型与 API Key
         </button>
       </div>
-      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '识别聊天截图' : panel === 'settings' ? '模型与 API Key' : '待确认事务'}
+      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '待确认事务'}
         className="m-auto max-h-[90dvh] w-[560px] max-w-[94vw] overflow-y-auto rounded-2xl border border-line bg-white text-ink shadow-xl backdrop:bg-slate-900/25">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white px-5 py-3">
-          <h2 className="text-base font-semibold">{groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '识别聊天截图' : panel === 'settings' ? '模型与 API Key' : '待确认事务'}</h2>
+          <h2 className="text-base font-semibold">{groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '待确认事务'}</h2>
           <button aria-label="关闭" onClick={close} className="rounded-lg p-2 hover:bg-canvas"><X size={17}/></button>
         </header>
         <div className="p-5">
@@ -178,7 +178,8 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             {pending.map(v => <div className="flex items-center gap-3 py-2" key={v.key}>
               <button className="min-w-0 flex-1 rounded-lg p-2 text-left hover:bg-canvas" onClick={() => setItem(v)}>
                 <span className="block truncate font-medium">{v.draft.title || v.message.text}</span>
-                <span className="mt-1 block truncate text-xs text-muted">{v.draft.course || groupName(v.message)} · {v.draft.deadline || formatLocalDateTime(v.message.sentAt)}</span>
+                <span className="mt-1 block truncate text-xs text-muted">{v.draft.course || '课程待补充'} · {v.draft.deadline ? '截止或安排 '+v.draft.deadline : '时间待确认'}</span>
+                <span className="mt-1 block truncate text-xs text-muted">{groupName(v.message)} · 收到于 {formatLocalDateTime(v.message.sentAt)}</span>
               </button>
               <button className="p-2 text-xs text-muted hover:text-danger" onClick={() => ignore(v.key)}>忽略</button>
             </div>)}

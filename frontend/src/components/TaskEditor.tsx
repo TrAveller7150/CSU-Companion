@@ -13,6 +13,8 @@ export interface Task {
   kind: string;
   category: string;
   mandatory: boolean;
+  overdue: boolean;
+  dueSoon: boolean;
   minutes: number | null;
   note: string;
   score: number;
