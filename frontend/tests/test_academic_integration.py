@@ -170,6 +170,32 @@ class AcademicLauncherIntegrationTests(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_setup_model(self):
+        self.assertEqual(self.request('setup-finish',{})[1]['error'],'model_required')
+        cfg = dict(baseUrl='https://api.deepseek.com',model='demo',apiKey='synthetic-key')
+        with mock.patch.object(launcher.academic,'_post_json') as post:
+            self.assertEqual(self.request('setup-model',cfg)[1]['error'],'consent_required')
+            post.assert_not_called()
+            cfg['consent'] = True
+            post.side_effect = launcher.academic._ApiError('model_auth')
+            self.assertEqual(self.request('setup-model',cfg)[1]['error'],'model_auth')
+            self.assertFalse(self.request('status',{})[1]['hasKey'])
+            post.side_effect = None
+            post.return_value = model_reply({'ok':True})
+            with mock.patch.object(launcher.batch,'protect',side_effect=lambda data,*_:data):
+                self.assertTrue(self.request('setup-model',cfg)[1]['saved'])
+                status = self.request('status',{})[1]
+                self.assertTrue(status['hasKey'])
+                self.assertNotIn(cfg['apiKey'],str(status))
+                self.assertNotIn('error',self.request('setup-finish',{})[1])
+            self.assertNotIn(cfg['apiKey'],str(post.call_args.args[1]))
+
+    def test_setup_local_explicit(self):
+        with mock.patch.object(launcher.academic,'_post_json') as post:
+            self.assertTrue(self.request('setup-model',launcher.batch.LOCAL)[1]['saved'])
+            self.assertNotIn('error',self.request('setup-finish',{})[1])
+            post.assert_not_called()
+
     def test_batch_routes_and_date_without_time(self):
         status, data, _ = self.request("status", {})
         self.assertEqual(status, 200)

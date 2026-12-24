@@ -42,7 +42,7 @@ MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
 API_ROUTE_PREFIX = "/api/"
 MAX_API_BODY_BYTES = 8192
 MAX_ACADEMIC_BODY_BYTES = 64 * 1024
-BATCH_ACTIONS = ("answer", "status", "run", "pause", "resume", "configure", "ignore", "undo-auto", "study")
+BATCH_ACTIONS = ("answer", "status", "run", "pause", "resume", "configure", "setup-model", "ignore", "undo-auto", "study")
 import planner
 
 ACADEMIC_ACTIONS = (
@@ -690,6 +690,9 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         elif action in ('setup-status', 'setup-finish'):
             result = server.school.setup()
             if action == 'setup-finish' and not result['ready']:
+                if not server.batch.model_selected():
+                    self._send_json(200, {'error':'model_required'})
+                    return
                 try:
                     overview = server.qq_service.overview()
                     account = (overview.get('account') or {}).get('id')

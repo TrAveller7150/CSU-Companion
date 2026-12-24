@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, GraduationCap, Loader2, MessageCircle, RefreshCw } from 'lucide-react';
 import { postAcademic } from './AcademicPanel';
+import { ModelSettings } from './ModelSettings';
 import { QqSyncPanel, type QqSyncPanelProps } from './QqSyncPanel';
 import { SchoolSync } from './SchoolSync';
 
-type Phase = 'boot' | 'bootError' | 'qq' | 'school' | 'groups';
+type Phase = 'boot' | 'bootError' | 'qq' | 'school' | 'model' | 'groups';
 type QqState = 'checking' | 'offline' | 'launching' | 'waiting' | 'error';
 type QqResult = { online: boolean; installed?: boolean; started?: boolean };
+type Destination = { baseUrl: string; model: string; hasKey: boolean };
 
 const PRIMARY = 'primary-button focus-ring inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-60';
 const SECONDARY = 'focus-ring inline-flex w-full items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 py-2.5 text-sm font-medium text-ink-soft hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-50';
@@ -19,8 +21,9 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
   const [error, setError] = useState('');
   const [finishing, setFinishing] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [destination, setDestination] = useState<string>();
+  const [destination, setDestination] = useState<Destination>();
   const checking = useRef(false);
+  const finishingRef = useRef(false);
 
   const checkQQ = useCallback(async (launch = false, polling = false) => {
     if (checking.current) return;
@@ -54,17 +57,25 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
     return () => window.clearInterval(timer);
   }, [phase, qqState, checkQQ]);
 
+  function chooseModel() {
+    setPhase('model'); setError('');
+  }
+
   async function chooseGroups() {
-    setPhase('groups'); setError('');
+    setPhase('groups'); setError(''); setDestination(undefined);
     sync.onRefresh();
-    const status = await postAcademic<{hasKey:boolean; baseUrl:string}>(token, 'status', {});
-    if (status.ok) setDestination(status.data.hasKey ? status.data.baseUrl : '');
+    const status = await postAcademic<Destination>(token, 'status', {});
+    if (status.ok && status.data.model) setDestination(status.data);
+    else if (status.ok) setError('无法读取模型配置，请返回上一步重新配置。');
     else setError(status.error);
   }
 
   async function checkFinish() {
+    if (finishingRef.current) return;
+    finishingRef.current = true;
     setFinishing(true); setError('');
     const result = await postAcademic<{ready:boolean; online:boolean}>(token, 'setup-finish', {});
+    finishingRef.current = false;
     setFinishing(false);
     if (!result.ok) { setError(result.error); return; }
     if (result.data.ready) { onReady(); return; }
@@ -74,7 +85,7 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
   }
 
   const spinner = <Loader2 size={15} className="shrink-0 animate-spin" aria-hidden="true" />;
-  const step = phase === 'groups' ? 3 : phase === 'school' ? 2 : 1;
+  const step = phase === 'groups' ? 4 : phase === 'model' ? 3 : phase === 'school' ? 2 : 1;
 
   return (
     <div className="app-shell fixed inset-0 z-50 overflow-y-auto">
@@ -84,10 +95,10 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
             <div className="brand-gradient brand-glow flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white"><GraduationCap size={22} aria-hidden="true" /></div>
             <div><p className="text-sm font-semibold tracking-tight text-ink">CSU Companion</p><p className="text-xs text-muted">首次启动引导</p></div>
           </header>
-          <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">完成三步，开始使用</h1>
-          <p className="mt-2 text-sm leading-6 text-ink-soft">连接 QQ、同步课表，再选择要分析的群聊。</p>
-          <ol aria-label="首次启动步骤" className="mt-6 grid grid-cols-3 gap-1 rounded-2xl bg-canvas p-1">
-            {[{ n: 1, label: '登录 QQ' }, { n: 2, label: '同步教务' }, { n: 3, label: '导入群聊' }].map(({ n, label }) => (
+          <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">完成四步，开始使用</h1>
+          <p className="mt-2 text-sm leading-6 text-ink-soft">连接 QQ、同步教务、配置模型，再选择要分析的群聊。</p>
+          <ol aria-label="首次启动步骤" className="mt-6 grid grid-cols-4 gap-1 rounded-2xl bg-canvas p-1">
+            {[{ n: 1, label: '登录 QQ' }, { n: 2, label: '同步教务' }, { n: 3, label: '配置模型' }, { n: 4, label: '导入群聊' }].map(({ n, label }) => (
               <li key={n} aria-current={step === n ? 'step' : undefined} className={`flex items-center justify-center gap-1 rounded-xl px-1 py-2 text-xs font-medium ${step === n ? 'bg-white text-ink shadow-sm' : step > n ? 'bg-white text-good' : 'text-muted'}`}>
                 <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] ${step > n ? 'bg-good-soft text-good' : step === n ? 'bg-accent-soft text-accent-strong' : 'border border-line bg-white'}`}>{step > n ? <Check size={12} aria-hidden="true" /> : n}</span>
                 <span className="truncate">{label}</span>
@@ -125,11 +136,21 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
             ) : phase === 'school' && (
               <>
                 <p className="text-xs leading-5 text-ink-soft">QQ 已连接。接下来导入本学期课表。</p>
-                <div className="rounded-xl border border-line-soft bg-canvas p-3"><SchoolSync token={token} required onSaved={chooseGroups} /></div>
+                <div className="rounded-xl border border-line-soft bg-canvas p-3"><SchoolSync token={token} required onSaved={chooseModel} /></div>
+              </>
+            )}
+            {phase === 'model' && (
+              <>
+                <p className="text-xs leading-5 text-ink-soft">填写 DeepSeek API Key，验证通过后即可导入群聊。也可选择其他模型。</p>
+                <div className="rounded-xl border border-line-soft bg-canvas p-3">
+                  <ModelSettings token={token} status={{ baseUrl: '', model: '', hasKey: false }} setup onSaved={chooseGroups} />
+                </div>
               </>
             )}
             {phase === 'groups' && <>
-              <p className="text-xs leading-5 text-ink-soft">勾选班群和课程群，至少导入一个有消息的群。{destination ? `未处理消息正文、时间及相关专业班级、课程与任务信息将发往 ${destination} 分析，可能产生费用。` : destination === '' ? '消息由本地模型分析。' : ''}</p>
+              <p className="text-xs leading-5 text-ink-soft">勾选班群和课程群，至少导入一个有消息的群。{destination ? destination.hasKey
+                ? `未处理消息正文、时间及相关专业班级、课程与任务信息将发往 ${destination.baseUrl}，由模型 ${destination.model || '未命名'} 分析，可能产生费用。`
+                : `未处理消息由本地模型 ${destination.model || '未命名'}${destination.baseUrl ? `（${destination.baseUrl}）` : ''} 在本机分析。` : ''}</p>
               {finishing ? <div className={STATUS}>{spinner}正在检查导入结果…</div> : destination !== undefined &&
                 <QqSyncPanel {...sync} onSync={async () => {
                   setError('');
@@ -140,6 +161,7 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
               {!finishing && !sync.syncing && sync.online && sync.groups.some(g=>g.messageCount>0) &&
                 <button className={SECONDARY} onClick={()=>void checkFinish()}>使用已导入的群继续</button>}
               {!sync.online && !sync.refreshing && <button className={SECONDARY} onClick={()=>{setPhase('qq'); void checkQQ(true);}}>重新连接 QQ</button>}
+              {!finishing && !sync.syncing && <button className={SECONDARY} onClick={chooseModel}>返回模型配置</button>}
               {error && <p className={ALERT}>{error}<button onClick={()=>void chooseGroups()}>重新加载</button></p>}
             </>}
           </section>

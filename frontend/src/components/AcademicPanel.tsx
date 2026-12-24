@@ -132,7 +132,8 @@ const ACADEMIC_ERROR_MESSAGES: Record<string, string> = {
   ocr_failed: '截图识别失败，请更换截图或重试。',
   ocr_unavailable: '截图识别服务不可用，请稍后重试。',
   empty_text: '识别文本不能为空，请先填写或编辑内容。',
-  model_auth: '模型鉴权失败，请检查模型设置。',
+  model_auth: '模型服务拒绝了密钥，请检查 API Key 和访问权限。',
+  model_required: '请先选择并验证分析模型。',
   invalid_fields: '更新字段无效。',
   fields_required: '请至少勾选一个要更新的字段。',
   missing_course_or_title: '课程和标题不能为空。',
@@ -154,8 +155,8 @@ const ACADEMIC_ERROR_MESSAGES: Record<string, string> = {
   local_model_unavailable:
     '本地模型未启动或未安装。请安装本地模型，或在“模型设置”中配置自带 API 地址与密钥。',
   model_network:
-    '无法连接本地模型服务。请确认本地模型已安装，或在“模型设置”中配置自带 API 地址与密钥。',
-  model_http: '模型服务返回错误状态。',
+    '无法连接模型服务，请检查网络、接口地址或本地模型是否已启动。',
+  model_http: '模型服务请求失败，请检查模型名称、账户余额和调用限制。',
   model_redirect: '模型服务尝试重定向，已拒绝。',
   model_bad_response: '模型响应格式无效。',
   model_invalid: '模型返回的提取结果格式无效。',

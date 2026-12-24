@@ -78,7 +78,17 @@ class Batch:
             except (AttributeError, OSError, ValueError):
                 raise academic._ApiError('config_unavailable') from None
 
-    def configure(self, body):
+    def model_selected(self):
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT value FROM analysis_state WHERE name='setup_model'").fetchone()
+        if not row:
+            return False
+        try:
+            return bool(self.config()['apiKey']) == (row[0]=='remote')
+        except academic._ApiError:
+            return False
+
+    def configure(self, body, setup=False):
         config = {k: body.get(k, '') for k in LOCAL}
         if not all(isinstance(v, str) for v in config.values()):
             return {'error': 'invalid_config'}
@@ -94,7 +104,19 @@ class Batch:
                 if config['baseUrl'] != current['baseUrl'] or not current['apiKey']:
                     return {'error': 'invalid_api_key'}
                 config['apiKey'] = current['apiKey']
+            if setup:
+                url,model,key = academic._model_target(config)
+                payload = dict(model=model,stream=False,response_format={'type':'json_object'},
+                               messages=[dict(role='user',content='仅返回 JSON 对象 {"ok":true}')])
+                if url.startswith('https://api.deepseek.com/'):
+                    payload['thinking'] = {'type':'disabled'}
+                reply = academic._parse_model_content(academic._post_json(url,payload,key))
+                if reply.get('ok') is not True:
+                    return {'error':'model_bad_response'}
         with closing(self.connect()) as db, db:
+            if setup:
+                db.execute("REPLACE INTO analysis_state VALUES('setup_model',?)",
+                           ('local' if config == LOCAL else 'remote',))
             if config == LOCAL:
                 db.execute("DELETE FROM analysis_state WHERE name='config'")
             else:
@@ -153,8 +175,8 @@ class Batch:
             try:
                 if action == 'study':
                     return study.answer(self,body)
-                if action == 'configure':
-                    return self.configure(body)
+                if action in ('configure','setup-model'):
+                    return self.configure(body,setup=action=='setup-model')
                 extra = body.get('messages', [])
                 if not isinstance(extra, list):
                     return {'error': 'invalid_message'}
