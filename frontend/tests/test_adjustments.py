@@ -17,7 +17,7 @@ class AdjustmentsTest(unittest.TestCase):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path=Path(tmp.name)/'test.db'
-        timetable._timetable(self.path,dict(firstMonday='2026-09-07',courses=[
+        timetable._timetable(self.path,dict(firstMonday='2026-09-07',profile=dict(number=5),courses=[
             dict(course='图形学',weeks=[15,16,17],dayOfWeek=2,periodStart=1,periodEnd=2),
             dict(course='物理',weeks=[15,16,17],dayOfWeek=3,periodStart=9,periodEnd=10)]))
         self.packages=[]
@@ -64,3 +64,34 @@ class AdjustmentsTest(unittest.TestCase):
     def test_multiple_ranges(self):
         self.assertEqual(schedule.suggest(self.text,'2026-12-24',self.path),dict(date='2026-12-24',start=5,end=8,replaces=''))
         self.assertIsNone(schedule.suggest('12月24日5-6节或7-8节任选','2026-12-24',self.path))
+
+    def test_notice_replay(self):
+        self.packages=[]
+        self.add('班群',[(14,'【转发 · 2026-12-14 21:10】物理期末考试安排在本周五上午3-4节，5-6班在404'),
+                        (15,'[文件]图形学考试签到表.pdf'),(16,'图形学期末考试时间是18周的周五（1月8日）3-4节，地点后续通知')])
+        self.add('年级群',[(19,'体测的复测时间：12月26日的8：00-11：00，13：30-15：30'),
+                          (9,'体测不及格的补考将在下学期刚开学时进行，仅测试长跑')])
+        tasks=self.replay()
+        self.assertEqual(sorted(t['slot']['date'] for t in tasks if t.get('slot')),['2026-12-18','2027-01-08'])
+        fitness,=[t for t in tasks if t['kind']=='other']
+        self.assertEqual(fitness['deadline'],'2026-12-26 15:30')
+        self.assertIn('下学期',fitness['requirements'])
+        self.assertEqual(len(self.replay()),3)
+        self.b.handle('undo-auto',dict(id=fitness['id']))
+        self.assertEqual(len(self.replay()),2)
+
+    def test_exam_requires_consistent_evidence(self):
+        import confirmed_notices
+        from datetime import date
+        for text in ('物理期末考试本周五（12月19日）3-4节','物理期末考试本周五3-4节取消',
+                     '历史期末考试本周五3-4节','物理期末考试本周五3-4节，1-2班在401'):
+            self.assertIsNone(confirmed_notices.exam(text,date(2026,12,14),date(2026,9,7),{'物理':'物理'},{'number':5}))
+
+    def test_same_slot_needs_evidence(self):
+        self.packages[0]['package']['messages'].append(dict(id='extra',text='12月24日 5-8节（2:00-5:00）信息楼四楼 407； 408',sentAt=1797739200))
+        self.replay()
+        for idx,text in enumerate(['12月24日 5-8节（2:00-5:00）信息楼四楼 407； 408\n项目汇报','另一门课也上机']):
+            m=dict(id='copy'+str(idx),accountAlias='a',groupAlias='图形学课群',text=text,sentAt=1797739200)
+            academic._handle_save(dict(message=m,draft=dict(course='图形学',kind='lab',title=str(idx),deadline='2026-12-24'),
+                slot=dict(date='2026-12-24',start=5,end=8,replaces='')),self.path,automatic=True)
+        self.assertEqual(len(self.replay()),2)

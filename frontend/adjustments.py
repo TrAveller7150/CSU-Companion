@@ -5,6 +5,7 @@ from contextlib import closing
 from datetime import date, timedelta
 
 import academic
+import confirmed_notices
 import qq_sync
 import schedule
 
@@ -25,6 +26,7 @@ def reconcile(batch,db,table,groups,labels,messages):
     rows = sorted((m for m in messages if key(m)[:2] in labels),key=lambda m:float(m['sentAt']))
     courses = table['courses']
     handled = set()
+    confirmed_notices.recover(batch,db,rows,table,first,handled)
 
     def cancel(idx,week,evidence,task=None):
         c = courses[idx]
@@ -82,12 +84,27 @@ def reconcile(batch,db,table,groups,labels,messages):
                     and re.search(fr'{month}月{num}日',t) and schedule.suggest(t,target.isoformat(),None)==slot):
                 evidence.append(later)
         # The original course notice also occurs inside forwarded class announcements.
+        def compact(t):
+            return re.sub(r'\s+', '', t.replace('：',':'))
         copies = [r for r in rows if r['accountAlias']==pair[0] and '转发' in r['text'] and
                   (text.strip() in r['text'] or ('上机时间地点安排' in r['text'] and
-                  f'{month}月{num}日' in r['text'] and r['text'].split('上机时间地点安排')[-1][:35] in text))]
+                  f'{month}月{num}日' in r['text'] and compact(r['text'].split('上机时间地点安排')[-1])[:35] in compact(text)))]
+        if len(evidence)>1:
+            line = compact(evidence[-1]['text'].splitlines()[-1])
+            if len(line)>=20:
+                copies.extend(r for r in rows if key(r)[:2]==pair and r not in evidence and compact(r['text'])==line)
         task = merged_task(batch,db,course,slot,evidence)
         if task:
             with db:
+                for row in db.execute('SELECT t.id,t.message_text,t.group_alias,p.slot FROM tasks t JOIN auto_added a ON a.task_id=t.id '
+                                      'JOIN placements p ON p.task_id=t.id WHERE t.account_alias=? AND t.kind="lab" '
+                                      'AND t.version=1 AND p.done=0 AND t.id<>? AND p.slot IS NOT NULL',(pair[0],task)).fetchall():
+                    if json.loads(row['slot'])!=slot:
+                        continue
+                    if any(r['groupAlias']==row['group_alias'] and compact(r['text']) in compact(row['message_text'])
+                           for r in evidence+copies):
+                        db.execute('UPDATE history SET task_id=? WHERE task_id=?',(task,row['id']))
+                        db.execute('DELETE FROM tasks WHERE id=?',(row['id'],))
                 for idx,week in originals:
                     cancel(idx,week,[m],task)
                 for account,grp,mid,raw in db.execute('SELECT account,grp,mid,result FROM analysis WHERE result IS NOT NULL AND account=?',(pair[0],)):

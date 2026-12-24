@@ -10,6 +10,7 @@ from unittest.mock import patch
 import academic
 import batch
 import inbox
+import memory
 import questions
 import timetable
 from test_timetable import FakeWorkbook, make_rows
@@ -35,6 +36,12 @@ class MemoryTest(unittest.TestCase):
         inbox.apply(self.b,[m],[dict(e,**extra)])
         questions.organize(self.b)
         return self.b.status()
+
+    def test_course_list_for_exams(self):
+        with closing(self.b.connect()) as db:
+            context = memory.relevant(db,('a','g'),self.table,'班群','',[dict(text='本周五期末考试')])
+            self.assertEqual(context['semesterCourses'],['软件测试'])
+            self.assertNotIn('student',context)
 
     def test_xls(self):
         rows=make_rows()

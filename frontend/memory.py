@@ -106,6 +106,8 @@ def relevant(db, pair, semester, kind, course, messages):
     if names:
         info['aliases'] = dict(list(names.items())[:6])
         courses.update(info['aliases'].values())
+    if re.search('考试|期末|测验|实验|上机|作业|提交',text):
+        info['semesterCourses'] = sorted({c['course'] for c in semester.get('courses',[])})
     if courses:
         info['courses'] = sorted(courses)[:8]
     term = semester.get('firstMonday','')

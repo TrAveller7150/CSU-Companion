@@ -20,7 +20,7 @@ context可含专业major、入学年year、行政班号number、群类型、课�
 排除同学上传文件、文件名、作业示例、图片占位、问答闲聊、转发外壳、泛泛提醒、可选报名、广告、单独点名他人、明确与本人无关的事务。若只差知道本人是否承担小组职责，保留任务并用question询问本人是否负责。
 绝不能把文件上传时间或消息日期当截止。精确相对日期按对应消息北京时间换算，教学周按提供的第1周周一换算。
 只有明确开始或截止才填deadline，保持原精度，缺失留空；仅有相对条件或时间范围需在requirements中说明。不能由沉默推断取消、完成或新日期。
-course优先用提供的课程；班群非课程事务填班级事务。title短且稳定。不要输出个人信息。对不确定或冲突填high=false。纯考试题型说明、等待另行通知、无行动要求的旧课提醒不提取。全员通知、时间地点及提交方式不是个人资格限制。
+semesterCourses为本学期课表课程名，aliases为本人确认的别名。按原文和别名匹配，不能根据相邻通知猜课程。course优先用提供的课程；班群非课程事务填班级事务。title短且稳定。不要输出个人信息。对不确定或冲突填high=false。纯考试题型说明、等待另行通知、无行动要求的旧课提醒不提取。全员通知、时间地点及提交方式不是个人资格限制。
 facts为可选辅助对象，不得据此决定必过、降权、分数或个人资格；条件不明时不得视为确定事项。condition仅描述本人资格限制，alternative仅记录有依据的替代路径，无则空串。reason说明估算依据，无法估算则留空。
 返回 {"events":[{"ids":[主证据序号,补充序号],"kind":"homework|exam|lab|change","course":"课程","title":"标题","deadline":"YYYY-MM-DD HH:MM 或 YYYY-MM-DD 或空串","location":"地点","requirements":"简短要求含原文时间依据","high":true,"question":"只在不确定个人责任时写一句是否由你负责的简短问题，否则留空","facts":{"workload":"极小|较小|一般|较大|极大","risk":"critical|serious|exam|normal|optional","condition":"短中文","alternative":"短中文","reason":"短中文","confidence":"high|medium|low"}}]}。
 ids必须来自输入且确实支撑该事件。延期或取消用change。无事务返回空数组。"""

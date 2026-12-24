@@ -600,6 +600,90 @@ export function memoDeadlineStatus(
   return 'upcoming';
 }
 
+export type DeadlineUrgency = 'overdue' | 'today' | 'soon' | 'upcoming' | 'undated';
+
+export interface DeadlineDisplay {
+  status: MemoDeadlineStatus;
+  urgency: DeadlineUrgency;
+  days: number | null;
+  hasTime: boolean;
+  dateTimeLabel: string;
+  relativeLabel: string;
+  before: boolean;
+}
+
+export const DEADLINE_SOON_DAYS = 3;
+
+export function deadlineDisplay(
+  deadline: string,
+  todayIso: string,
+  before = false,
+  nowMs = Date.now(),
+): DeadlineDisplay {
+  const raw = typeof deadline === 'string' ? deadline.trim() : '';
+  const parsed = parseBeijingDeadline(raw);
+  if (!parsed) {
+    return {
+      status: 'undated',
+      urgency: 'undated',
+      days: null,
+      hasTime: false,
+      dateTimeLabel: raw,
+      relativeLabel: '',
+      before: false,
+    };
+  }
+  const passed = parsed.time && parsed.date === todayIso && todayIso === beijingTodayIso(nowMs)
+    && Date.parse(todayIso + 'T' + parsed.time + ':00+08:00') <= nowMs;
+  const status = passed ? 'overdue' : memoDeadlineStatus(raw, todayIso, before);
+  const targetMs = dateUtcMs(parsed.date);
+  const todayMs = dateUtcMs(todayIso);
+  const days =
+    targetMs !== null && todayMs !== null
+      ? Math.round((targetMs - todayMs) / DAY_MS)
+      : null;
+  const urgency: DeadlineUrgency =
+    status === 'overdue'
+      ? 'overdue'
+      : status === 'today'
+        ? 'today'
+        : days !== null && days >= 1 && days <= DEADLINE_SOON_DAYS
+          ? 'soon'
+          : 'upcoming';
+  const relativeLabel =
+    status === 'overdue'
+      ? days !== null && days < 0
+        ? `已逾期 ${-days} 天`
+        : '已逾期'
+      : status === 'today'
+        ? '今天'
+        : days === 1
+          ? '明天'
+          : days !== null && days > 1
+            ? `还剩 ${days} 天`
+            : '';
+  return {
+    status,
+    urgency,
+    days,
+    hasTime: Boolean(parsed.time),
+    dateTimeLabel: parsed.label,
+    relativeLabel,
+    before,
+  };
+}
+
+export function formatDeadlineLabel(
+  display: DeadlineDisplay,
+  kind: string = 'other',
+): string {
+  if (!display.dateTimeLabel) return '';
+  if (display.status === 'undated') return display.dateTimeLabel;
+  if (display.before) return `${display.dateTimeLabel} 前提交`;
+  if (kind === 'exam' || kind === 'lab') return display.dateTimeLabel;
+  return `${display.dateTimeLabel} ${display.hasTime ? '截止' : '当日截止'}`;
+}
+
 export function sortMemoTasks(tasks: CalendarTask[]): CalendarTask[] {
   return tasks.slice().sort((left, right) => {
     const leftDeadline = parseBeijingDeadline(left.deadline);
@@ -790,7 +874,7 @@ export function CalendarView({
   );
   const completedMemoCount = memoTasks.filter((task) => task.done).length;
   const overdueMemoCount = memoTasks.filter(
-    (task) => !task.done && memoDeadlineStatus(task.deadline, today, beforeDate(task)) === 'overdue',
+    (task) => !task.done && deadlineDisplay(task.deadline, today, beforeDate(task)).status === 'overdue',
   ).length;
 
   const weekNumber = weekNumberForDate(monday, timetable.firstMonday);
@@ -802,7 +886,7 @@ export function CalendarView({
     Boolean(timetable.firstMonday);
   const detailTask = detail?.kind === 'task' ? detail.task : null;
   const detailDeadline = detailTask
-    ? parseBeijingDeadline(detailTask.deadline)
+    ? deadlineDisplay(detailTask.deadline, today, beforeDate(detailTask))
     : null;
 
   function goToday(): void {
@@ -1222,7 +1306,7 @@ export function CalendarView({
                     待办备忘录
                   </h2>
                   <p className="mt-0.5 text-[11px] text-muted">
-                    按截止时间升序排列，共 {memoTasks.length} 项
+                    按截止时间升序排列，共 {memoTasks.length} 项 · 北京时间
                     {overdueMemoCount > 0 ? ` · 逾期 ${overdueMemoCount} 项` : ''}
                   </p>
                 </div>
@@ -1254,16 +1338,16 @@ export function CalendarView({
               ) : (
                 <ul className="space-y-2">
                   {visibleMemoTasks.map((task) => {
-                    const status = memoDeadlineStatus(task.deadline, today, beforeDate(task));
-                    const parsedDeadline = parseBeijingDeadline(task.deadline);
-                    const statusLabel =
-                      status === 'overdue'
-                        ? '逾期'
-                        : status === 'today'
-                          ? '今天'
-                          : status === 'undated'
-                            ? '无日期'
-                            : '';
+                    const deadline = deadlineDisplay(
+                      task.deadline,
+                      today,
+                      beforeDate(task),
+                    );
+                    const status = deadline.status;
+                    const urgency = deadline.urgency;
+                    const deadlineLabel = formatDeadlineLabel(deadline, task.kind);
+                    const relativeLabel =
+                      status === 'undated' ? '无日期' : deadline.relativeLabel;
                     const kindStyle =
                       task.kind === 'lab'
                         ? 'bg-[#e4f8f2] text-[#0d6354]'
@@ -1275,10 +1359,12 @@ export function CalendarView({
                         key={task.id}
                         className={cx(
                           'rounded-lg border bg-white/90 p-2 transition-colors',
-                          status === 'overdue'
-                            ? 'border-[#f0b8c1]'
-                            : status === 'today'
-                              ? 'border-[#e8a25b]'
+                          urgency === 'overdue'
+                            ? 'border-[#e79aa6] bg-[#fff8f9]'
+                            : urgency === 'today'
+                              ? 'border-[#e8a25b] bg-[#fffdf8]'
+                              : urgency === 'soon'
+                                ? 'border-[#f0c78f]'
                               : 'border-[#f1dfc7]',
                           task.done && 'opacity-70',
                         )}
@@ -1318,24 +1404,33 @@ export function CalendarView({
                               >
                                 {TASK_KIND_LABELS[task.kind]}
                               </span>
-                              {statusLabel ? (
+                              {relativeLabel ? (
                                 <span
                                   className={cx(
                                     'rounded px-1.5 py-0.5 font-medium',
-                                    status === 'overdue'
+                                    urgency === 'overdue'
                                       ? 'bg-danger-soft text-danger'
-                                      : status === 'today'
+                                      : urgency === 'today' || urgency === 'soon'
                                         ? 'bg-[#fff1df] text-[#914417]'
                                         : 'bg-[#f1f2f7] text-ink-soft',
                                   )}
                                 >
-                                  {statusLabel}
+                                  {relativeLabel}
                                 </span>
                               ) : null}
-                              <span className="tabular-nums text-muted">
-                                {parsedDeadline
-                                  ? parsedDeadline.label + (beforeDate(task) ? ' 前提交' : '')
-                                  : task.deadline || '截止：未设置'}
+                              <span
+                                className={cx(
+                                  'text-xs font-semibold tabular-nums',
+                                  urgency === 'overdue'
+                                    ? 'text-danger'
+                                    : urgency === 'today' || urgency === 'soon'
+                                      ? 'text-[#914417]'
+                                      : 'text-muted',
+                                )}
+                              >
+                                {deadlineLabel ||
+                                  task.deadline ||
+                                  (task.kind === 'exam' ? '考试时间未设置' : '截止：未设置')}
                               </span>
                             </p>
                             {task.course ? (
@@ -1497,7 +1592,9 @@ export function CalendarView({
                       <dd className="mt-0.5 flex items-center gap-1 text-ink-soft">
                         <Clock className="h-3 w-3 text-muted" aria-hidden="true" />
                         {detailDeadline
-                          ? detailDeadline.label + (beforeDate(detailTask) ? ' 前提交' : '')
+                          ? formatDeadlineLabel(detailDeadline, detailTask.kind) ||
+                            detailDeadline.dateTimeLabel ||
+                            '未定日期'
                           : detailTask.deadline || '未定日期'}
                       </dd>
                     </div>

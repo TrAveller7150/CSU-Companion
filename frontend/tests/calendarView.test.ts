@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   addDaysIso,
   beforeDate,
+  deadlineDisplay,
+  formatDeadlineLabel,
   memoDeadlineStatus,
   beijingTodayIso,
   bytesToBase64,
@@ -340,4 +342,92 @@ it('区分指定日期前提交与当天截止', () => {
   expect(memoDeadlineStatus(task.deadline,task.deadline,true)).toBe('overdue');
   expect(beforeDate({...task, deadline:'2027-01-02'})).toBe(false);
   expect(beforeDate({...task, deadline:'2026-12-31 18:00'})).toBe(false);
+});
+
+describe('截止日期展示', () => {
+  const today = '2026-12-30';
+
+  it('当天过了具体时刻才标为逾期', () => {
+    const now = Date.parse('2026-12-30T06:00:00Z');
+    expect(deadlineDisplay('2026-12-30 13:59', today, false, now).status).toBe('overdue');
+    expect(deadlineDisplay('2026-12-30 14:01', today, false, now).status).toBe('today');
+  });
+
+  it('明确今天、明天、剩余天数与逾期', () => {
+    expect(deadlineDisplay('2026-12-30 23:59', today)).toMatchObject({
+      status: 'today',
+      urgency: 'today',
+      days: 0,
+      relativeLabel: '今天',
+      hasTime: true,
+      dateTimeLabel: '2026-12-30 23:59',
+    });
+    expect(deadlineDisplay('2026-12-31 09:00', today)).toMatchObject({
+      status: 'upcoming',
+      urgency: 'soon',
+      days: 1,
+      relativeLabel: '明天',
+      hasTime: true,
+    });
+    expect(deadlineDisplay('2027-01-02 09:00', today)).toMatchObject({
+      urgency: 'soon',
+      days: 3,
+      relativeLabel: '还剩 3 天',
+    });
+    expect(deadlineDisplay('2027-01-03 09:00', today)).toMatchObject({
+      urgency: 'upcoming',
+      days: 4,
+      relativeLabel: '还剩 4 天',
+    });
+    expect(deadlineDisplay('2026-12-29 23:59', today)).toMatchObject({
+      status: 'overdue',
+      urgency: 'overdue',
+      relativeLabel: '已逾期 1 天',
+    });
+  });
+
+  it('不补造缺失时间，并区分前提交与当日截止', () => {
+    const dateOnly = deadlineDisplay('2026-12-31', today);
+    expect(dateOnly.hasTime).toBe(false);
+    expect(dateOnly.dateTimeLabel).toBe('2026-12-31');
+    expect(dateOnly.relativeLabel).toBe('明天');
+    expect(formatDeadlineLabel(dateOnly, 'homework')).toBe('2026-12-31 当日截止');
+
+    const before = deadlineDisplay('2026-12-31', today, true);
+    expect(before.before).toBe(true);
+    expect(before.hasTime).toBe(false);
+    expect(before.status).toBe('upcoming');
+    expect(formatDeadlineLabel(before, 'homework')).toBe('2026-12-31 前提交');
+
+    const beforeToday = deadlineDisplay('2026-12-30', today, true);
+    expect(beforeToday.status).toBe('overdue');
+    expect(beforeToday.urgency).toBe('overdue');
+    expect(beforeToday.relativeLabel).toBe('已逾期');
+    expect(formatDeadlineLabel(beforeToday, 'homework')).toBe('2026-12-30 前提交');
+
+    expect(
+      formatDeadlineLabel(deadlineDisplay('2026-12-31 09:00', today), 'homework'),
+    ).toBe('2026-12-31 09:00 截止');
+    expect(
+      formatDeadlineLabel(deadlineDisplay('2026-12-31 09:00', today), 'exam'),
+    ).toBe('2026-12-31 09:00');
+  });
+
+  it('未设置或无法解析的日期不捏造时间', () => {
+    expect(deadlineDisplay('', today)).toMatchObject({
+      status: 'undated',
+      urgency: 'undated',
+      days: null,
+      hasTime: false,
+      dateTimeLabel: '',
+      relativeLabel: '',
+    });
+    expect(formatDeadlineLabel(deadlineDisplay('', today), 'homework')).toBe('');
+    expect(deadlineDisplay('时间待定', today)).toMatchObject({
+      status: 'undated',
+      urgency: 'undated',
+      dateTimeLabel: '时间待定',
+      hasTime: false,
+    });
+  });
 });
