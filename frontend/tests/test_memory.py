@@ -235,3 +235,40 @@ class MemoryTest(unittest.TestCase):
         d=self.today+timedelta(days=4)
         state=self.apply(f'任务表{d.month}月{d.day}日提交，项目计划书下学期交',mid='2',deadline=d.isoformat())
         self.assertEqual(academic._handle_list({},self.path)['tasks'][0]['deadline'],'')
+
+    def test_deadline_precision_and_roles(self):
+        d=self.today+timedelta(days=4)
+        label=f'{d.month}月{d.day}日'
+        self.apply(label+'前提交项目计划书',deadline=d.isoformat()+' 23:59')
+        task,=academic._handle_list({},self.path)['tasks']
+        self.assertEqual(task['deadline'],d.isoformat())
+        self.assertIn(label+'前提交',task['requirements'])
+        self.apply(label+'下午三点提交附件',title='附件',mid='clock',deadline=d.isoformat()+' 15:00')
+        self.apply(label+' 9：30提交文档',title='文档',mid='clock2',deadline=d.isoformat()+' 09:30')
+        tasks=academic._handle_list({},self.path)['tasks']
+        self.assertEqual([t['deadline'][-5:] for t in tasks[1:]],['15:00','09:30'])
+
+    def test_high_is_not_enough(self):
+        d=self.today+timedelta(days=4)
+        label=f'{d.month}月{d.day}日'
+        for i,(text,facts) in enumerate([('仅由组长提交汇总表',{}),('无需提交汇总表',{}),
+                ('请提交汇总表',dict(confidence='low')),('建议有需要的同学提交汇总表',dict(risk='optional'))]):
+            state=self.apply(label+text,title='汇总表'+str(i),mid=str(i),deadline=d.isoformat(),facts=facts)
+            self.assertFalse(state['added'])
+        self.assertFalse(self.b.status()['pending'] and any('无需提交' in p['message']['text'] for p in self.b.status()['pending']))
+
+    def test_forward_timestamp_is_not_a_deadline(self):
+        d=self.today+timedelta(days=4)
+        self.apply(f'【转发 · 15:30】{d.month}月{d.day}日提交项目计划书',deadline=d.isoformat()+' 15:30')
+        task,=academic._handle_list({},self.path)['tasks']
+        self.assertEqual(task['deadline'],d.isoformat())
+
+    def test_only_retry_missing_dated_role(self):
+        rows=[dict(text=t,sentAt=self.sent) for t in ('收到','只有组长需要在12月29日16:00前提交展示视频。','作业三无需提交。')]
+        retry=dict(ids=[0],kind='homework',course='软件测试',title='展示视频',high=True,deadline='2099-12-29 16:00')
+        with patch('academic._post_json') as post,patch('academic._parse_model_content',side_effect=[dict(events=[]),dict(events=[retry])]):
+            events=inbox.extract(rows,batch.LOCAL,'软件测试',self.start,{'groupType':'课程群'})
+            self.assertEqual(post.call_count,2)
+            self.assertEqual(events[0]['ids'],[1])
+            self.assertTrue(events[0]['question'])
+            self.assertEqual(len(json.loads(post.call_args.args[1]['messages'][1]['content'])['messages']),1)

@@ -270,7 +270,8 @@ class Batch:
                             try:
                                 context = memory.relevant(db,pair,table,kind,course,block)
                                 memory.add_nearby(context,nearby,block)
-                                events = inbox.extract(block,config,course,table.get('firstMonday',''),context)
+                                events = inbox.extract(block,config,course,table.get('firstMonday',''),context,
+                                                       stopped=lambda: self.stop.is_set() or self.paused(db))
                                 inbox.apply(self,block,events)
                                 questions.organize(self)
                                 self.progress['done'] += len(block)

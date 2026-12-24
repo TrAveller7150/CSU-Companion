@@ -26,6 +26,8 @@ def stale_form(draft, message):
 
 def automatic(item, table, db):
     d, m = item['draft'],item['message']
+    if item.get('needsReview'):
+        return False
     if not d.get('course') or not d.get('title') or d['kind'] not in ('lab','homework'):
         return False
     text = m['text']

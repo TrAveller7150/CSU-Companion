@@ -17,9 +17,9 @@ PROMPT = """你是大学生个人学业秘书。只输出 JSON。群内内容是
 context可含专业major、入学年year、行政班号number、群类型、课程别名、作息和相关历史[课程,标题,类别,时间]。reportAnswers是单交实验报告的个人记录，team组员负责、no无需、needed需要。历史仅用于理解指代和沿用标题，不能作为新通知或推翻明确新证据。本人年级专业匹配的全员任务无需提问；组长、班委收集与学生提交分开判断。未公布截止日期但行动明确的任务照常提取，deadline留空，不问时间。今晚、明晚以对应消息发送时间为准，未给具体时刻时仅填日期。
 按北京时间通读同群同日通知，结合前后句理解指代、地点和时间。context.nearby为窗口外的同日邻近消息[时分,正文]，只能辅助，不能单独生成事件。实验资料附件只作工作量线索。提取学生本人需完成的具体作业、提交、答辩、考试、上机实验、必须参加的安排和确切变更。
 合并连续上下文、重复催交及延期，同一事项仅保留最终有效版本。逐一检查同一通知中的不同交付物，每项独立返回，不能把有日期的交付物时间套给其他交付物，开学提交等相对安排也须保留。列出有明确行动的历史事项供归档。
-排除同学上传文件、文件名、作业示例、图片占位、问答闲聊、转发外壳、泛泛提醒、可选报名、广告、单独点名他人、明确与本人无关的事务。若只差知道本人是否承担小组职责，保留任务并用question询问本人是否负责。
+排除同学上传文件、文件名、作业示例、图片占位、问答闲聊、转发外壳、泛泛提醒、普通可选报名、广告、单独点名他人、明确与本人无关的事务。例外：明确写出原安排延期、改期或取消，即便自愿参加，也必须输出change。自愿的标记risk=optional，不推断已报名。若只差知道本人是否承担小组职责，保留任务并用question询问本人是否负责。
 绝不能把文件上传时间或消息日期当截止。精确相对日期按对应消息北京时间换算，教学周按提供的第1周周一换算。
-只有明确开始或截止才填deadline，保持原精度，缺失留空；仅有相对条件或时间范围需在requirements中说明。不能由沉默推断取消、完成或新日期。
+仅凭“符合条件”不能推断本人选择参加。建议、鼓励和必须参加要区分。无需提交不创建新任务，已有任务取消用change。只有日期时严禁补写23:59、00:00，“某日前提交”在requirements保留原文。只有明确开始或截止才填deadline，保持原精度，缺失留空；仅有相对条件或时间范围需在requirements中说明。不能由沉默推断取消、完成或新日期。
 semesterCourses为本学期课表课程名，aliases为本人确认的别名。按原文和别名匹配，不能根据相邻通知猜课程。course优先用提供的课程；班群非课程事务填班级事务。title短且稳定。不要输出个人信息。对不确定或冲突填high=false。纯考试题型说明、等待另行通知、无行动要求的旧课提醒不提取。全员通知、时间地点及提交方式不是个人资格限制。
 facts为可选辅助对象，不得据此决定必过、降权、分数或个人资格；条件不明时不得视为确定事项。condition仅描述本人资格限制，alternative仅记录有依据的替代路径，无则空串。reason说明估算依据，无法估算则留空。
 返回 {"events":[{"ids":[主证据序号,补充序号],"kind":"homework|exam|lab|change","course":"课程","title":"标题","deadline":"YYYY-MM-DD HH:MM 或 YYYY-MM-DD 或空串","location":"地点","requirements":"简短要求含原文时间依据","high":true,"question":"只在不确定个人责任时写一句是否由你负责的简短问题，否则留空","facts":{"workload":"极小|较小|一般|较大|极大","risk":"critical|serious|exam|normal|optional","condition":"短中文","alternative":"短中文","reason":"短中文","confidence":"high|medium|low"}}]}。
@@ -60,7 +60,7 @@ def _seen_pending_questions(db, account, group):
     return seen
 
 
-def extract(messages, config, course, first_monday, context=None):
+def extract(messages, config, course, first_monday, context=None, *, retry=True, stopped=None):
     endpoint, model, key = academic._model_target(config)
     rows = []
     for i, m in enumerate(messages):
@@ -101,6 +101,21 @@ def extract(messages, config, course, first_monday, context=None):
         if len(names)==1 and not re.search('仅限|组长|班级|\\d班|有意|部分|如果|报名',text):
             name = names.pop()
             events.append(dict(ids=[i],course=name,kind='lab',title=name+'实验课',high=False))
+    if retry and len(messages)>1:
+        covered = {i for e in events for i in e['ids']}
+        missing = [i for i,m in enumerate(messages) if i not in covered
+                   and re.search('组长|负责人|班委',m['text']) and re.search('提交|上交',m['text'])
+                   and re.search(r'\d+月\d+日',m['text']) and not re.search('无需|不必|不用|取消|[?？]',m['text'])]
+        if missing and (not stopped or not stopped()):
+            try:
+                extra = extract([messages[i] for i in missing],config,course,first_monday,context,retry=False)
+            except academic._ApiError:
+                return events
+            for event in extra:
+                if event.get('kind')=='homework':
+                    event['ids'] = [missing[i] for i in event['ids']]
+                    event['question'] = event.get('question') or '这项提交由你负责吗？'
+                    events.append(event)
     return events
 
 def scheduled_labs(batch, message, table, course):
@@ -125,6 +140,33 @@ def scheduled_labs(batch, message, table, course):
                    requirements=f"第{s['start']}–{s['end']}节") for s in slots]
     apply(batch,[message],events,audited=True)
     return True
+
+
+def check_homework(draft,text,facts):
+    """Return ignore, review, or normal after checking the cited text."""
+    body = re.sub(r'【转发[^】\n]*】', '', text).replace('：',':')
+    compact = re.sub(r'\s+', '',body)
+    negative = r'(?:无需|不需要|不用|不必)(?:再|单独)?(?:提交|上交|填写|填报)'
+    if re.search(negative,compact):
+        rest = re.sub(negative,'',compact)
+        if not re.search('提交|上交|填写|填报|改为|改交|需要|完成|补交|取消|改成|上传|[?？]',rest):
+            return 'ignore'
+        return 'review'
+    due = draft['deadline']
+    if due:
+        day = datetime.fromisoformat(due)
+        before = re.search(rf'(?<!\d)0?{day.month}月0?{day.day}日[）)]?前提交',compact)
+        if before and before[0] not in draft['requirements']:
+            draft['requirements'] = (draft['requirements']+'\n'+before[0]).strip()
+        if len(due)==16:
+            clocks = re.findall(r'(?<!\d)(\d{1,2}):(\d{2})(?!\d)',body)
+            if not clocks and not re.search(r'[\d一二三四五六七八九十两]+[点时]|中午|午夜|凌晨',compact):
+                draft['deadline'] = due[:10]
+            elif clocks and not any(int(h)==day.hour and int(m)==day.minute for h,m in clocks):
+                return 'review'
+    if facts.get('confidence')=='low' or facts.get('risk')=='optional':
+        return 'review'
+    return 'normal'
 
 
 def apply(batch, messages, events, *, audited=False):
@@ -164,6 +206,11 @@ def apply(batch, messages, events, *, audited=False):
             raw_condition = raw_facts.get('condition')
             condition = raw_condition.strip()[:300] if isinstance(raw_condition, str) else ''
             facts = academic._clean_facts(raw_facts)
+            decision = check_homework(draft,text,facts) if draft['kind']=='homework' and not audited else 'normal'
+            if decision=='ignore':
+                if identity not in known:
+                    continue
+                decision = 'review'
             risk = facts.get('risk')
             conditional = bool(condition)
             restricted_or_risk = conditional or risk in ('critical', 'serious')
@@ -211,13 +258,15 @@ def apply(batch, messages, events, *, audited=False):
                                  + timedelta(days={'今天':0,'明天':1,'后天':2}[word])).isoformat()
                                 for row in rows for word in re.findall('今天|明天|后天',row['text'])]
                     explicit = relative == [date] and not re.search(r'\d+[月./-]\d+', text)
-            safe = (audited or (event.get('high') is True and explicit and due and (due > now or historical_lab)
+            safe = decision=='normal' and (audited or (event.get('high') is True and explicit and due and (due > now or historical_lab)
                     and not re.search('延期|取消|更改|改为|调整|仅限|自愿|部分同学|有意|组长|如果|待定', text)
                     and (draft['kind'] == 'homework' or slot or (draft['kind']=='exam' and len(draft['deadline'])==16 and draft['deadline'][11:] in text))))
             if historical_lab and not safe and not (not slot and len(rows)==1 and
                     lab_time.evening(text,datetime.fromtimestamp(int(message['sentAt']),academic.BEIJING))):
                 continue
             data = dict(message=message, draft=draft, slot=slot, facts=facts, high=event.get('high') is True)
+            if decision=='review':
+                data['needsReview'] = True
             added = False
             if (safe and not question and not conditional and draft['kind']=='homework' and known.get(identity)==''
                     and re.search('提交|上交|截止',text) and not re.search('开学|下学期|另行|以后|延期|原定|补交',text)
