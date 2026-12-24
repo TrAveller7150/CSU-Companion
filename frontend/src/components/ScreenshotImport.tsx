@@ -241,7 +241,7 @@ export function ScreenshotImport({
   }
 
   const busy = ocrLoading || analyzing;
-  const destinationLabel = destination.trim() || '本地模型';
+  const destinationLabel = destination.trim();
 
   return (
     <div className="space-y-3">
@@ -340,8 +340,8 @@ export function ScreenshotImport({
 
       <div className="rounded-lg border border-line-soft bg-[#f8f8fc] px-2.5 py-2 text-[10.5px] leading-5 text-ink-soft">
         <p className="break-words">
-          只有在点击“分析”按钮后，编辑后的文字才会发送至{' '}
-          <span className="font-medium text-ink">{destinationLabel}</span>。
+          {destinationLabel ? <>点击“分析”后，编辑过的文字会发送至
+          <span className="font-medium text-ink">{destinationLabel}</span>。</> : '请先在「模型与 API Key」配置模型，仍可识别和编辑文字。'}
         </p>
         <p className="mt-0.5 text-[10px] text-muted">
           图片仅用于本机文字识别，不会上传外网，也不会被保存。
@@ -352,7 +352,7 @@ export function ScreenshotImport({
         <button
           type="button"
           onClick={() => void handleAnalyze()}
-          disabled={busy}
+          disabled={busy || !destinationLabel}
           className="primary-button focus-ring inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium text-white disabled:opacity-50"
         >
           {analyzing ? (

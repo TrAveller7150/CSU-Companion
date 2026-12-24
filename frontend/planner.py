@@ -51,6 +51,8 @@ def model(server, prompt, data):
     cfg = server.batch.config()
     url, name, key = academic._model_target(cfg)
     if llama_wrapper.is_default_local_config(cfg):
+        if server.llama_supervisor is None:
+            raise academic._ApiError("model_required")
         ready, code = server.llama_supervisor.ensure_started()
         if not ready:
             raise academic._ApiError(code)

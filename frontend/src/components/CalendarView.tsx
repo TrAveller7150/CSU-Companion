@@ -906,6 +906,7 @@ export function CalendarView({
     }
     setActionError(null);
     setNotice(null);
+    if (done && !window.confirm(`确定将「${task.title}」标为已完成吗？`)) return;
     setCompletingId(task.id);
     try {
       const result = await postAcademic<{ done?: unknown }>(token, 'complete', {

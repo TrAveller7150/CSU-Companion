@@ -61,8 +61,8 @@ export default function App() {
   const isTauri = isTauriRuntime();
   const [workspace, setWorkspace] = useState(createEmptyWorkspace);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
-  const [launcherToken, setLauncherToken] = useState<string | null>(() =>
-    isTauriRuntime() ? null : readSnapshotTokenFromHash(window.location.hash),
+  const [launcherToken] = useState<string | null>(() =>
+    isTauriRuntime() ? null : readSnapshotTokenFromHash(window.location.hash || window.history.state?.snapshot || ''),
   );
   const [sync, setSync] = useState<SyncUiState>(() => ({
     phase: launcherToken ? 'loading' : 'offline',
@@ -80,7 +80,8 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [mobilePane, setMobilePane] = useState<MobilePane>(launcherToken ? 'home' : 'sources');
+  const [mobilePane, setMobilePane] = useState<MobilePane>(() => !launcherToken ? 'sources'
+    : !window.location.hash && window.history.state?.calendar ? 'calendar' : 'home');
   const [panel, setPanel] = useState<'settings' | 'review' | 'screenshot' | null>(null);
   const [revision, setRevision] = useState(0);
   const refreshPlan = useCallback(() => setRevision(n => n + 1), []);
@@ -144,14 +145,20 @@ export default function App() {
     setSelectedKey(visibleMessages.length > 0 ? visibleMessages[0].key : null);
   }, [visibleMessages, selectedKey]);
 
-  // 启动器通过 URL 片段传入一次性随机令牌；仅恢复用户先前主动同步的群。
+  // 只保留在当前历史条目，刷新仍可连接，复制地址不会携带令牌。
   useEffect(() => {
-    const token = isTauri ? null : readSnapshotTokenFromHash(window.location.hash);
+    if (launcherToken) {
+      window.history.replaceState({snapshot: 'snapshot=' + launcherToken, calendar}, '',
+        window.location.pathname + window.location.search);
+    }
+  }, [launcherToken, calendar]);
+
+  useEffect(() => {
+    const token = launcherToken;
     if (!token || !ready) {
       return;
     }
     let cancelled = false;
-    setLauncherToken(token);
     setSnapshotLoading(true);
     setSync((previous) => ({ ...previous, phase: 'loading', error: null }));
 
@@ -201,13 +208,6 @@ export default function App() {
       } finally {
         if (!cancelled) {
           setSnapshotLoading(false);
-          if (window.location.hash) {
-            window.history.replaceState(
-              null,
-              '',
-              `${window.location.pathname}${window.location.search}`,
-            );
-          }
         }
       }
     })();
@@ -215,7 +215,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isTauri, ready]);
+  }, [launcherToken, ready]);
 
   const sourceDisplay = sync.online ? 'QQ 已连接' : syncAvailable ? '本机记录' : '离线浏览';
   const emptySourceNote = busy ? '正在加载…' : syncAvailable

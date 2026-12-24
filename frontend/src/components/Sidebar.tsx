@@ -250,7 +250,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           {activity && (panel || groupsOpen) && <div className="mb-4">{activity}</div>}
           {groupsOpen && sync && <>
             <p className="mb-3 rounded-lg bg-canvas px-3 py-2 text-xs leading-5 text-ink-soft">
-              {status?.paused ? '分析已暂停，继续后处理新消息。' : '同步后自动分析所有已同步群的未处理消息。'}{status?.hasKey ? `消息正文、发送时间、同日邻近消息及相关学业上下文将发往 ${status.baseUrl}，可能产生费用。` : '使用本地模型。'}
+              {status?.paused ? '分析已暂停，继续后处理新消息。' : '同步后自动分析所有已同步群的未处理消息。'}{status?.hasKey ? `消息正文、发送时间、同日邻近消息及相关学业上下文将发往 ${status.baseUrl}，可能产生费用。` : '请先在「模型与 API Key」配置模型。'}
             </p>
             {status ? <QqSyncPanel {...sync} /> : <p>{error || '正在检查模型配置…'}</p>}
           </>}

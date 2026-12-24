@@ -85,7 +85,7 @@ class Batch:
         if not row:
             return False
         try:
-            return bool(self.config()['apiKey']) == (row[0]=='remote')
+            return row[0]=='remote' and bool(self.config()['apiKey'])
         except academic._ApiError:
             return False
 
@@ -97,6 +97,8 @@ class Batch:
         if not config['model'] or not config['baseUrl']:
             return {'error': 'invalid_config'}
         academic._model_target(config)
+        if llama_wrapper.is_default_local_config(config) and (setup or self.server.llama_supervisor is None):
+            return {'error':'model_required'}
         if config != LOCAL:
             if body.get('consent') is not True:
                 return {'error': 'consent_required'}
@@ -117,7 +119,7 @@ class Batch:
         with closing(self.connect()) as db, db:
             if setup:
                 db.execute("REPLACE INTO analysis_state VALUES('setup_model',?)",
-                           ('local' if config == LOCAL else 'remote',))
+                           ('remote',))
             if config == LOCAL:
                 db.execute("DELETE FROM analysis_state WHERE name='config'")
             else:
@@ -242,6 +244,9 @@ class Batch:
                     self.progress['done'] += 1
                 nearby = memory.neighbors(source.values()) if unique else {}
                 if unique and llama_wrapper.is_default_local_config(config):
+                    if self.server.llama_supervisor is None:
+                        self.progress.update(problem='model_required',failed=len(unique))
+                        return
                     ready, code = self.server.llama_supervisor.ensure_started()
                     if not ready:
                         self.progress.update(problem=code or 'local_model_unavailable', failed=len(unique))

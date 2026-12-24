@@ -65,7 +65,7 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
     setPhase('groups'); setError(''); setDestination(undefined);
     sync.onRefresh();
     const status = await postAcademic<Destination>(token, 'status', {});
-    if (status.ok && status.data.model) setDestination(status.data);
+    if (status.ok && status.data.hasKey && status.data.model) setDestination(status.data);
     else if (status.ok) setError('无法读取模型配置，请返回上一步重新配置。');
     else setError(status.error);
   }
@@ -148,9 +148,7 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
               </>
             )}
             {phase === 'groups' && <>
-              <p className="text-xs leading-5 text-ink-soft">勾选班群和课程群，至少导入一个有消息的群。{destination ? destination.hasKey
-                ? `未处理消息正文、时间及相关专业班级、课程与任务信息将发往 ${destination.baseUrl}，由模型 ${destination.model || '未命名'} 分析，可能产生费用。`
-                : `未处理消息由本地模型 ${destination.model || '未命名'}${destination.baseUrl ? `（${destination.baseUrl}）` : ''} 在本机分析。` : ''}</p>
+              <p className="text-xs leading-5 text-ink-soft">勾选班群和课程群，至少导入一个有消息的群。{destination && `已选模型 ${destination.model}，消息及相关学业信息将发送至 ${destination.baseUrl}，可能产生费用。`}</p>
               {finishing ? <div className={STATUS}>{spinner}正在检查导入结果…</div> : destination !== undefined &&
                 <QqSyncPanel {...sync} onSync={async () => {
                   setError('');

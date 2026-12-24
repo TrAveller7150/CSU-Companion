@@ -153,9 +153,9 @@ const ACADEMIC_ERROR_MESSAGES: Record<string, string> = {
   https_required: '远程模型地址必须使用 https://；本地 http 仅限回环地址。',
   invalid_api_key: 'API Key 格式无效。',
   local_model_unavailable:
-    '本地模型未启动或未安装。请安装本地模型，或在“模型设置”中配置自带 API 地址与密钥。',
+    '请在「模型与 API Key」配置模型。',
   model_network:
-    '无法连接模型服务，请检查网络、接口地址或本地模型是否已启动。',
+    '无法连接模型服务，请检查网络和接口地址。',
   model_http: '模型服务请求失败，请检查模型名称、账户余额和调用限制。',
   model_redirect: '模型服务尝试重定向，已拒绝。',
   model_bad_response: '模型响应格式无效。',

@@ -190,10 +190,20 @@ class AcademicLauncherIntegrationTests(unittest.TestCase):
                 self.assertNotIn('error',self.request('setup-finish',{})[1])
             self.assertNotIn(cfg['apiKey'],str(post.call_args.args[1]))
 
-    def test_setup_local_explicit(self):
+    def test_setup_requires_api(self):
         with mock.patch.object(launcher.academic,'_post_json') as post:
-            self.assertTrue(self.request('setup-model',launcher.batch.LOCAL)[1]['saved'])
-            self.assertNotIn('error',self.request('setup-finish',{})[1])
+            self.assertEqual(self.request('setup-model',launcher.batch.LOCAL)[1]['error'],'model_required')
+            self.assertEqual(self.request('setup-finish',{})[1]['error'],'model_required')
+            post.assert_not_called()
+
+    def test_missing_api_does_not_boot_local_service(self):
+        self.server.llama_supervisor = None
+        with mock.patch.object(launcher.academic,'_post_json') as post:
+            self.assertEqual(self.request('screenshot',{'text':'测试通知'})[1]['error'],'model_required')
+            self.assertTrue(self.request('run',{'messages':[message()]})[1]['started'])
+            self.assertTrue(self.server.batch.lock.acquire(timeout=3))
+            self.server.batch.lock.release()
+            self.assertEqual(self.request('status',{})[1]['problem'],'model_required')
             post.assert_not_called()
 
     def test_batch_routes_and_date_without_time(self):

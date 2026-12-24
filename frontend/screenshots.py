@@ -51,6 +51,8 @@ def handle(action, body, server):
             now = datetime.combine(date.fromisoformat(sent), datetime.min.time(), academic.BEIJING)
         config = server.batch.config()
         if llama_wrapper.is_default_local_config(config):
+            if server.llama_supervisor is None:
+                raise academic._ApiError("model_required")
             ready, code = server.llama_supervisor.ensure_started()
             if not ready:
                 return {"error": code or "local_model_unavailable"}

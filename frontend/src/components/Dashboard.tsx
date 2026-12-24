@@ -36,6 +36,20 @@ function dateOf(t:Task) {
   const clock = t.slot.start % 2 ? BLOCK_TIMES[(t.slot.start-1)/2]?.slice(0,5) : '';
   return t.slot.date + (clock ? ' '+clock : '');
 }
+type WeightItem = Plan['weights'][string][number];
+function sortReason(t:Task, item:WeightItem | undefined, today:string): string {
+  const days = (Date.parse(dateOf(t).slice(0,10)) - Date.parse(today)) / 86400000;
+  const when = days === 0 ? '今天' : days === 1 ? '明天' : days > 1 ? `还有 ${days} 天` : '';
+  const due = when && (t.kind === 'exam' ? when+'考试' : t.kind === 'lab' ? when+'上课' : when+'截止');
+  const weight = item?.count && item.equal ? item.weight / item.count : null;
+  const workload = t.workloadLabel || t.workload;
+  const reason = t.mandatory ? '这项必须通过，建议先准备'
+    : weight ? `这项约占总评 ${Number(weight.toFixed(2))}%`
+    : ['较大','极大'].includes(workload || '') ? '预计比较费时，建议提前开始'
+    : item ? `这类任务合计占总评 ${item.weight}%`
+    : days <= 1 ? '记得留出检查时间' : '';
+  return [due,reason].filter(Boolean).join('，') || '尚未确定时间，可先核对要求';
+}
 
 function QqLogin({token}:{token:string}) {
   const [state,setState] = useState('checking');
@@ -60,6 +74,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
   const [refresh,setRefresh] = useState(0);
   const [editor,setEditor] = useState<Task|'weights'|'lesson'|null>(null);
   const [all,setAll] = useState(false);
+  const [confirmId,setConfirmId] = useState<number|null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const reload = () => setRefresh(n=>n+1);
   const close = () => setEditor(null);
@@ -83,6 +98,10 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
   async function update(action:string,body:unknown) {
     const result = await postAcademic(token,action,body);
     if (result.ok) reload(); else setError(result.error);
+  }
+  async function completeTask(id:number) {
+    setConfirmId(null);
+    await update('complete',{taskId:id,done:true});
   }
 
   if (!plan) return <div className="p-8 text-sm">{error || '正在读取学业安排…'} {error && <button onClick={reload}>重试</button>}</div>;
@@ -126,8 +145,18 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
         <ListChecks size={18}/>{pending} 个问题需要你判断，其他事项已整理<ChevronRight className="ml-auto" size={16}/></button>}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(290px,1fr)]">
         <div className="min-w-0 space-y-5">
+          <section className="rounded-2xl border border-line bg-white px-4 py-3 shadow-[0_2px_5px_#25205004]">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-2">
+              <h2 className="shrink-0 font-semibold text-[15px]">近期考试</h2>
+              {!exams.length && <p className="text-xs text-muted">暂无已确认的考试安排</p>}
+              {exams.map(t=><button key={t.id} type="button" className="min-w-0 max-w-full rounded-lg border border-line-soft bg-canvas px-2.5 py-1.5 text-left text-xs leading-5 hover:text-accent-strong" onClick={()=>setEditor(t)}>
+                <span className="min-w-0 break-words font-medium">{t.course} · {t.title}</span>
+                <span className="ml-1.5 inline-block min-w-0 break-words text-[11px] text-ink-soft">{dateOf(t)}{t.location && ' · '+t.location}</span>
+              </button>)}
+            </div>
+          </section>
           <section className={card}>
-            <div className={heading}>现在先做
+            <div className={cx(heading,'flex-wrap')}>现在先做
               <div className="flex rounded-lg bg-canvas p-1 text-xs font-medium">
                 {Object.entries(goals).map(([key,label])=><button key={key} aria-pressed={strategy===key}
                   onClick={()=>update('save-strategy',{strategy:key})}
@@ -141,65 +170,38 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
             </div>}
             {tasks.slice(0,all?undefined:3).map((t,i)=>{
               const item = weights[t.course]?.find(w=>w.name===t.category);
-              const tier = t.workloadLabel || t.workload || '';
-              const facts = t.facts;
-              const brief = facts?.condition || (t.workload ? '已按你的修正计算工作量' :
-                facts?.reason || t.reasons.find(r=>r.includes('暂估')) || (t.mandatory?'这项任务必须通过':''));
-
-              const seen = new Set<string>();
-              const details: {label:string;value:string}[] = [];
-              const pushDetail = (label:string,value?:string) => {
-                const v = value?.trim();
-                if (!v || v===brief || seen.has(v)) return;
-                seen.add(v);
-                details.push({label,value:v});
-              };
-              pushDetail('AI 初始估计', facts?.reason);
-              pushDetail('条件', facts?.condition);
-              pushDetail('替代方案', facts?.alternative);
-              pushDetail('AI 置信度', ({high:'高',medium:'中',low:'低'} as Record<string,string>)[facts?.confidence || '']);
-              t.reasons.forEach(r=>pushDetail('', r));
-              const factorItems: [string,number][] = t.factors ? [
-                ['时间',t.factors.time],['工作量',t.factors.workload],['考核',t.factors.grade],['风险',t.factors.risk],['学分',t.factors.credits],
-              ] : [];
-              return <article key={t.id} className="flex items-start gap-3 border-t border-line-soft py-4">
-                <button aria-label={'完成'+t.title} title="标记完成" onClick={()=>update('complete',{taskId:t.id,done:true})}
-                  className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border border-accent-line text-transparent hover:bg-accent hover:text-white"><Check size={13}/></button>
-                <div className="min-w-0 flex-1 break-words">
-                  <button className="block w-full text-left font-semibold hover:text-accent-strong" onClick={()=>setEditor(t)}>{t.title}</button>
-                  <p className="mt-1 text-xs leading-5 text-ink-soft">{t.course} · <span className={dateOf(t) && dateOf(t).slice(0,10)<=today?'text-danger':''}>{dateOf(t) || '时间待定'}{beforeDate(t) && ' 前提交'}</span></p>
-                  <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-                    {t.mandatory && <span className="rounded bg-warn-soft px-2 py-1 text-warn">必过</span>}
-                    {item && <span className="rounded bg-accent-soft px-2 py-1 text-accent-strong">{item.name}{item.count && item.equal ? ' · 单项约 '+Number((item.weight/item.count).toFixed(2))+'%' : ' · 类别共 '+item.weight+'%'}</span>}
-                    <span className="rounded bg-canvas px-2 py-1 text-ink-soft">工作量 · {tier || '待估'}</span>
-                  </div>
-                  {brief && <p className="mt-2 break-words text-xs leading-5 text-ink-soft">{brief}</p>}
-                  {t.note && <p className="mt-2 whitespace-pre-wrap text-xs text-ink-soft">{t.note}</p>}
-                  <details className="mt-2 text-xs leading-5 text-ink-soft">
-                    <summary className="cursor-pointer text-muted">为什么排第 {i+1} 位</summary>
-                    <div className="mt-1.5 space-y-2">
-                      {t.requirements && <div className="break-words"><p className="font-medium text-ink-soft">任务要求</p><p className="whitespace-pre-wrap">{t.requirements}</p></div>}
-                      {details.length>0 && <div><p className="font-medium text-ink-soft">排序依据</p>{details.map((d,idx)=><p key={idx} className="break-words">{d.label && d.label+' · '}{d.value}</p>)}</div>}
-                      {factorItems.length>0 && <div>
-                        <p className="font-medium text-ink-soft">五维得分</p>
-                        <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
-                          {factorItems.map(([label,value])=><div key={label} className="rounded bg-canvas px-2 py-1.5">
-                            <span className="block text-[11px] text-muted">{label}</span><span className="tabular-nums text-ink">{Math.round(value)}</span>
-                          </div>)}
-                        </div>
-                      </div>}
+              const reason = sortReason(t,item,today);
+              const requirements = t.requirements?.trim();
+              const note = t.note?.trim();
+              const confirming = confirmId === t.id;
+              return <article key={t.id} className="border-t border-line-soft py-3">
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 w-4 shrink-0 select-none text-center text-xs font-medium tabular-nums text-muted">{i+1}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <button type="button" title="点击编辑" className="focus-ring min-w-0 break-words rounded text-left text-[13px] font-semibold leading-5 hover:text-accent-strong" onClick={()=>setEditor(t)}>{t.title}</button>
+                      {confirming ? <span className="flex shrink-0 items-center gap-1.5">
+                        <button type="button" title="再次确认完成" className="focus-ring rounded-md border border-accent-line bg-accent-soft px-2 py-1 text-[11px] font-medium text-accent-strong" onClick={()=>void completeTask(t.id)}>确认完成</button>
+                        <button type="button" className="focus-ring rounded-md px-1.5 py-1 text-[11px] text-muted hover:text-ink-soft" onClick={()=>setConfirmId(null)}>取消</button>
+                      </span> : <button type="button" title="标记为完成" className="focus-ring inline-flex shrink-0 items-center gap-1 rounded-md border border-accent-line bg-white px-2 py-1 text-[11px] font-medium text-accent-strong hover:bg-accent-soft" onClick={()=>setConfirmId(t.id)}><Check size={12} aria-hidden="true"/>完成</button>}
                     </div>
-                  </details>
+                    <div className="mt-1 flex flex-wrap items-start gap-x-2.5 gap-y-1 text-xs leading-5 text-ink-soft">
+                      <span className="min-w-0 break-words">{t.course} · <span className={dateOf(t) && dateOf(t).slice(0,10)<=today?'text-danger':''}>{dateOf(t) || '时间待定'}{beforeDate(t) && ' 前提交'}</span></span>
+                      <span className="min-w-0 break-words">{reason}</span>
+                      {(requirements || note) && <details className="min-w-0 max-w-full text-xs text-muted [&[open]]:basis-full">
+                        <summary className="cursor-pointer select-none whitespace-nowrap hover:text-ink-soft">查看要求</summary>
+                        <div className="mt-1.5 max-w-full space-y-1.5 rounded-lg bg-canvas p-2.5 leading-5">
+                          {requirements && <div><p className="font-medium text-ink-soft">详细要求</p><p className="whitespace-pre-wrap break-words">{requirements}</p></div>}
+                          {note && <div><p className="font-medium text-ink-soft">备注</p><p className="whitespace-pre-wrap break-words">{note}</p></div>}
+                        </div>
+                      </details>}
+                    </div>
+                  </div>
                 </div>
-                <button className={cx(link,'shrink-0')} onClick={()=>setEditor(t)}>补充 / 修正</button>
               </article>;
             })}
             {tasks.length>3 && <button className={link} onClick={()=>setAll(!all)}>{all?'收起':'全部 '+tasks.length+' 项'}</button>}
             <ReviewPlan key={strategy} token={token} onSaved={reload} onCheck={id=>setEditor(tasks.find(t=>t.id===id) ?? null)}/>
-          </section>
-          <section className={card}><h2 className={heading}>近期考试</h2>
-            {!exams.length && <p className="mt-4 text-xs text-muted">暂无已确认的考试安排</p>}
-            {exams.map(t=><button key={t.id} className="mt-3 block text-left hover:text-accent-strong" onClick={()=>setEditor(t)}>{t.course} · {t.title}<span className="mt-1 block text-xs text-ink-soft">{dateOf(t)} {t.location}</span></button>)}
           </section>
         </div>
         <div className="min-w-0 space-y-5">

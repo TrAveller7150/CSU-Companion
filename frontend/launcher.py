@@ -673,6 +673,9 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
             and isinstance(body.get("message"), Mapping)
             and llama_wrapper.is_default_local_config(body.get("config"))
         ):
+            if server.llama_supervisor is None:
+                self._send_json(200, {"error": "model_required"})
+                return
             try:
                 ready, code = server.llama_supervisor.ensure_started()
             except Exception:
@@ -775,11 +778,7 @@ class MessageCenterServer(ThreadingHTTPServer):
             if academic_db_path is not None
             else default_academic_db_path()
         )
-        self.llama_supervisor = (
-            llama_supervisor
-            if llama_supervisor is not None
-            else llama_wrapper.LocalLlamaSupervisor()
-        )
+        self.llama_supervisor = llama_supervisor
         import school
         self.school = school.School(self.academic_db_path)
         self.batch = batch.Batch(self)
