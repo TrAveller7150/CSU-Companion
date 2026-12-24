@@ -28,3 +28,52 @@ def evening(text, sent):
     if 16 <= sent.hour < 19 and "晚上" in s:
         return sent.date()
     return None
+
+
+_DAY = {c: i for i, c in enumerate("一二三四五六日")}
+_DAY["天"] = 6
+_WEEKDAY = re.compile(r"(?:星期|周|礼拜)([一二三四五六日天])")
+_WEEK = re.compile(r"第\s*(\d{1,2})\s*周")
+_WEEK_RANGE = re.compile(r"第\s*\d{1,2}\s*周?\s*[-~～—至到]\s*第?\s*\d{1,2}\s*周")
+_PERIOD = re.compile(
+    r"(?:第\s*)?(\d{1,2})\s*[-~～—至到]\s*(\d{1,2})\s*节|"
+    r"(?:第|下午|上午|中午|晚上|早上|(?:星期|周|礼拜)[一二三四五六日天])\s*(\d{1,2})\s*节"
+)
+
+
+def weekly(text, first_monday):
+    if not isinstance(text, str) or not isinstance(first_monday, str):
+        return []
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", first_monday) or _BAD.search(text) or _WEEK_RANGE.search(text):
+        return []
+    try:
+        monday = datetime.strptime(first_monday, "%Y-%m-%d").date()
+    except ValueError:
+        return []
+    if monday.weekday() or re.search(r'分组|分班|仅限|如果|部分|除外|自愿|报名|[班组]|(?:不用|无需)参加',text):
+        return []
+    weeks = [int(w) for w in _WEEK.findall(text)]
+    if not weeks or any(not 1 <= w <= 26 for w in weeks):
+        return []
+    days = {_DAY[c] for c in _WEEKDAY.findall(text)}
+    if len(days) != 1:
+        return []
+    periods = set()
+    for a, b, c in _PERIOD.findall(text):
+        start, end = (int(a), int(b)) if a else (int(c), int(c))
+        if not (1 <= start <= end <= 10):
+            return []
+        periods.add((start, end))
+    if len(periods) != 1:
+        return []
+    start, end = periods.pop()
+    day = days.pop()
+    return [
+        dict(
+            date=(monday + timedelta(days=(w - 1) * 7 + day)).isoformat(),
+            start=start,
+            end=end,
+            replaces="",
+        )
+        for w in sorted(set(weeks))
+    ]

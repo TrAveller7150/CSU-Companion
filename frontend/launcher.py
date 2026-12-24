@@ -42,7 +42,7 @@ MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
 API_ROUTE_PREFIX = "/api/"
 MAX_API_BODY_BYTES = 8192
 MAX_ACADEMIC_BODY_BYTES = 64 * 1024
-BATCH_ACTIONS = ("answer", "status", "run", "configure", "ignore", "undo-auto", "study")
+BATCH_ACTIONS = ("answer", "status", "run", "pause", "resume", "configure", "ignore", "undo-auto", "study")
 import planner
 
 ACADEMIC_ACTIONS = (
@@ -650,7 +650,7 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         if length < 0:
             self._send_json(400, {"error": "invalid_request"})
             return
-        if length > {"run": MAX_SNAPSHOT_BYTES, "ocr": 9 * 1024 * 1024}.get(action, MAX_ACADEMIC_BODY_BYTES):
+        if length > {"run": MAX_SNAPSHOT_BYTES, "resume": MAX_SNAPSHOT_BYTES, "ocr": 9 * 1024 * 1024}.get(action, MAX_ACADEMIC_BODY_BYTES):
             self.close_connection = True
             self._send_json(413, {"error": "payload_too_large"})
             return

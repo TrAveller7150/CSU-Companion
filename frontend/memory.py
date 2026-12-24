@@ -1,6 +1,7 @@
 """Keep group associations local and select only relevant facts for each request."""
 import json
 import re
+import academic
 import study
 
 
@@ -36,15 +37,55 @@ def group(db, pair, name, semester):
     return kind,course
 
 
+def file_only(text):
+    return all(line.lstrip().startswith('[文件]') for line in text.splitlines() if line.strip())
+
+
+def neighbors(messages):
+    days = {}
+    for m in messages:
+        day = academic._beijing_reference(m['sentAt'])[:10]
+        days.setdefault((m['accountAlias'],m['groupAlias'],day),[]).append(m)
+    result = {}
+    for rows in days.values():
+        rows.sort(key=lambda m:float(m['sentAt']))
+        for i,m in enumerate(rows):
+            nearby = []
+            for other in rows[max(0,i-3):i+3]:
+                if other is m or abs(float(other['sentAt'])-float(m['sentAt']))>3600:
+                    continue
+                text = other['text']
+                if file_only(text):
+                    text = '实验资料附件' if re.search('实验|上机',text) else '附件'
+                text = re.sub(r'https?://\S+|[\w.+-]+@[\w.-]+|\d{7,}', '[隐去]',text)
+                nearby.append((other['id'],academic._beijing_reference(other['sentAt'])[11:],text[:140]))
+            result[m['accountAlias'],m['groupAlias'],m['id']] = nearby
+    return result
+
+
+def add_nearby(context, nearby, block):
+    included = {m['id'] for m in block}
+    extra = []
+    for m in (block[0],block[-1]):
+        for mid,when,text in nearby[m['accountAlias'],m['groupAlias'],m['id']]:
+            if mid not in included:
+                extra.append([when,text])
+                included.add(mid)
+    if extra:
+        context['nearby'] = extra
+
+
 def blocks(messages):
     block, size = [], 0
     for m in messages:
         text = m['text'].strip()
-        if re.fullmatch(r'(收到|好的|谢谢|OK|\+1)[。!！]*',text,re.I):
+        if file_only(text) or re.fullmatch(r'(收到|好的|谢谢|OK|\+1)[。!！]*',text,re.I):
             continue
-        if block and (len(block)>=45 or size+len(text)>4800):
+        current = academic._beijing_reference(m['sentAt'])[:10]
+        if block and (len(block)>=45 or size+len(text)>4800 or current!=day):
             yield block
             block, size = [], 0
+        day = current
         block.append(m)
         size += len(text)
     if block:

@@ -40,6 +40,7 @@ interface Status {
   study?: StudyContext;
   images?: {total:number;done:number;failed:number};
   running: boolean;
+  paused?: boolean;
   total?: number;
   done?: number;
   failed?: number;
@@ -75,8 +76,9 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
       onPending(result.data.pending.length + (result.data.study?.questions.length ?? 0));
       if (wasRunning.current && !result.data.running) {
         onTaskSaved();
-        const {done, total, failed, problem} = result.data;
-        setOutcome(problem || failed ? `AI 分析未完成 · ${problem ? academicErrorMessage(problem) : `${failed} 条待重试`}`
+        const {done, total, failed, problem, paused} = result.data;
+        setOutcome(paused ? (total ? `AI 分析已暂停 · 已处理 ${done ?? 0} / ${total} 条，可继续` : 'AI 分析已暂停')
+          : problem || failed ? `AI 分析未完成 · ${problem ? academicErrorMessage(problem) : `${failed} 条待重试`}`
           : total ? `AI 分析完成 · 已处理 ${done} 条消息` : '没有待分析的新消息');
       }
       wasRunning.current = result.data.running;
@@ -109,25 +111,34 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
   useEffect(() => {
     if (!token || !status || starting || status.running || processedSync.current === syncVersion) return;
     processedSync.current = syncVersion;
+    if (status.paused) return;
     void run(true);
   }, [syncVersion, token, status, starting]);
 
   async function run(automatic = false) {
-    if (!token || !status || starting || status.running) return;
+    if (!token || !status || starting || status.running || (automatic && status.paused)) return;
     if (!automatic && messages.length && status.hasKey && !window.confirm(`同时将离线导入的新增消息正文与时间发送至 ${status.baseUrl}？`)) return;
     setOutcome('');
     setStarting(true);
     setError('');
     setFeedback('');
-    const result = await postAcademic(token, 'run', { messages: automatic ? [] : messages.map(({ id, text, accountAlias, groupAlias, sentAt }) =>
+    const result = await postAcademic(token, status.paused ? 'resume' : 'run', { messages: automatic ? [] : messages.map(({ id, text, accountAlias, groupAlias, sentAt }) =>
       ({ id, text, accountAlias, groupAlias, sentAt })) });
     if (!result.ok) {
       if (automatic && result.error === academicErrorMessage('batch_busy')) processedSync.current = syncVersion - 1;
-      else { setError(result.error); setOutcome(result.error); }
+      else if (result.error !== 'batch_paused') { setError(result.error); setOutcome(result.error); }
     }
     wasRunning.current = result.ok;
     await refresh();
     setStarting(false);
+  }
+
+  async function pause() {
+    if (!token || !status || status.paused) return;
+    setError('');
+    const result = await postAcademic(token, 'pause', {});
+    if (!result.ok) { setError(result.error); return; }
+    await refresh();
   }
 
   async function resolve(action: 'undo-auto', body: unknown) {
@@ -151,17 +162,25 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
   }
 
   const running = starting || status?.running;
+  const paused = !!status?.paused;
+  const pausing = running && paused;
   const pending = status?.pending ?? [];
-  const activity = running || outcome ? (
+  const control = 'shrink-0 rounded-lg border border-accent-line bg-white px-2.5 py-1 text-xs font-medium text-accent-strong hover:bg-canvas disabled:opacity-60';
+  const activity = running || paused || outcome ? (
     <div role="status" aria-live="polite" className="flex items-center gap-3 rounded-xl border border-accent-line bg-accent-soft px-4 py-3 text-sm font-medium text-accent-strong shadow-lg">
       <Sparkles size={19} className={running ? 'shrink-0 animate-pulse' : 'shrink-0'}/>
       <div className="min-w-0 flex-1">
         {running ? <>
-          <div>{starting ? '正在准备 AI 分析…' : 'AI 正在分析新增消息'}{!starting && !!status?.total && ` · ${status.done ?? 0} / ${status.total}`}</div>
+          <div>{starting ? '正在准备 AI 分析…' : pausing ? '正在暂停 AI 分析，等待当前请求结束…' : 'AI 正在分析新增消息'}{!starting && !!status?.total && ` · ${status.done ?? 0} / ${status.total}`}</div>
           <progress aria-label="分析进度" className="mt-2 block h-1.5 w-full accent-accent" max={status?.total || 1} value={!starting && status?.total ? (status.done ?? 0) + (status.failed ?? 0) : undefined}/>
+        </> : paused ? <>
+          <div>AI 分析已暂停{status?.total ? ` · 已处理 ${status.done ?? 0} / ${status.total}` : ''}</div>
+          {!!status?.total && <progress aria-label="分析进度" className="mt-2 block h-1.5 w-full accent-accent" max={status.total || 1} value={(status.done ?? 0) + (status.failed ?? 0)}/>}
         </> : outcome}
       </div>
-      {!running && <button aria-label="关闭分析提示" onClick={() => setOutcome('')}><X size={16}/></button>}
+      {running && !paused && <button className={control} aria-label="暂停 AI 分析" onClick={() => void pause()}>暂停</button>}
+      {paused && !running && <button className={control} aria-label="继续 AI 分析" onClick={() => void run()}>继续</button>}
+      {!running && !paused && <button aria-label="关闭分析提示" onClick={() => setOutcome('')}><X size={16}/></button>}
     </div>
   ) : null;
   const row = 'focus-ring flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left hover:bg-white/80';
@@ -189,11 +208,15 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           <button className={row} onClick={() => setPanel('review')}>
             <Inbox size={16} />分析结果<span className="ml-auto rounded-md bg-accent-soft px-2 text-accent-strong">{pending.length + (status?.study?.questions.length ?? 0)}</span>
           </button>
-          <button className={cx(row, 'disabled:opacity-60')} disabled={running || !status} onClick={()=>void run()}>
-            <Sparkles size={16} />{running ? `提取中 ${status?.done ?? 0} / ${status?.total ?? 0}` : '提取全部新增消息'}
+          <button className={cx(row, 'disabled:opacity-60')} disabled={!status || pausing}
+            onClick={() => running ? void pause() : void run()}>
+            <Sparkles size={16} />{pausing ? '正在暂停…' : paused ? '继续分析' : running ? `暂停分析 · ${status?.done ?? 0} / ${status?.total ?? 0}` : '提取全部新增消息'}
           </button>
-          <p className="px-3 pt-1 text-xs leading-5 text-muted">同步后自动分析，每天 20:00 补查</p>
-          {!running && status?.done !== undefined && <p role="status" className="px-3 text-xs leading-5 text-muted">
+          <p className="px-3 pt-1 text-xs leading-5 text-muted">{paused ? '继续后只分析未处理的消息' : <>同步后自动分析，每天 20:00 补查{!running && status && <button className="ml-1 text-accent-strong underline" onClick={() => void pause()}>暂停</button>}</>}</p>
+          {paused && !running && <p role="status" className="px-3 text-xs leading-5 text-muted">
+            已暂停 AI 分析{status?.total ? ` · 已处理 ${status.done ?? 0} / ${status.total} 条` : ''}
+          </p>}
+          {!running && !paused && status?.done !== undefined && <p role="status" className="px-3 text-xs leading-5 text-muted">
             {status.total ? `已处理 ${status.done} 条` : '没有新增消息'}{status.failed ? ` · ${status.failed} 条待重试` : ''}
           </p>}
           {(error || status?.problem) && <p role="alert" className="px-3 text-xs text-danger">{error || academicErrorMessage(status?.problem ?? '')}</p>}
@@ -227,7 +250,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           {activity && (panel || groupsOpen) && <div className="mb-4">{activity}</div>}
           {groupsOpen && sync && <>
             <p className="mb-3 rounded-lg bg-canvas px-3 py-2 text-xs leading-5 text-ink-soft">
-              同步后自动分析所有已同步群的未处理消息。{status?.hasKey ? `消息正文、发送时间及相关学业上下文将发往 ${status.baseUrl}，可能产生费用。` : '使用本地模型。'}
+              {status?.paused ? '分析已暂停，继续后处理新消息。' : '同步后自动分析所有已同步群的未处理消息。'}{status?.hasKey ? `消息正文、发送时间、同日邻近消息及相关学业上下文将发往 ${status.baseUrl}，可能产生费用。` : '使用本地模型。'}
             </p>
             {status ? <QqSyncPanel {...sync} /> : <p>{error || '正在检查模型配置…'}</p>}
           </>}

@@ -1,7 +1,7 @@
 import unittest
 from datetime import date, datetime, timedelta, timezone
 
-from lab_time import evening
+from lab_time import evening, weekly
 
 
 class EveningTests(unittest.TestCase):
@@ -117,6 +117,84 @@ class EveningTests(unittest.TestCase):
         for bad_text in ("", "   ", None, 123):
             self.assertIsNone(evening(bad_text, sent))
         self.assertIsNone(evening("今晚有实验课", "2026-03-05 17:00"))
+
+
+class WeeklyTests(unittest.TestCase):
+    def setUp(self):
+        self.monday = "2026-02-23"
+
+    def test_central_sessions_use_explicit_weeks_only(self):
+        text = "物理实验课共8课时（12周-15周每周2课时），集中安排2次上，分别是第12周和第14周的星期三下午5-8节，地点教学楼"
+        self.assertEqual(
+            weekly(text, self.monday),
+            [
+                dict(date="2026-05-13", start=5, end=8, replaces=""),
+                dict(date="2026-05-27", start=5, end=8, replaces=""),
+            ],
+        )
+
+    def test_single_week_schedule(self):
+        self.assertEqual(
+            weekly("单周第12周周三第5-6节", self.monday),
+            [dict(date="2026-05-13", start=5, end=6, replaces="")],
+        )
+        self.assertEqual(
+            weekly("第12周星期三下午5-8节，地点教学楼", self.monday),
+            [dict(date="2026-05-13", start=5, end=8, replaces="")],
+        )
+
+    def test_duplicate_weeks_are_deduplicated_and_sorted(self):
+        text = "第14周、第12周周三第5-6节，第12周周三第5-6节"
+        self.assertEqual(
+            weekly(text, self.monday),
+            [
+                dict(date="2026-05-13", start=5, end=6, replaces=""),
+                dict(date="2026-05-27", start=5, end=6, replaces=""),
+            ],
+        )
+
+    def test_multiple_weekdays_or_periods_or_ranges_are_rejected(self):
+        cases = (
+            "第12周周三和周四第5-6节",
+            "第12周周三第5-6节和第7-8节",
+            "第12周周三第5-6节，第13周周四第5-6节",
+            "第12-15周周三第5-6节",
+            "第12周至第14周周三第5-6节",
+        )
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertEqual(weekly(text, self.monday), [])
+
+    def test_cancellations_and_changes_are_rejected(self):
+        cases = (
+            "第12周周三第5-6节取消",
+            "第12周周三第5-6节暂停一次",
+            "第12周周三第5-6节调课至周五",
+            "第12周周三第5-6节推迟",
+            "第12周周三第5-6节时间调整",
+        )
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertEqual(weekly(text, self.monday), [])
+
+    def test_missing_or_invalid_parts_are_rejected(self):
+        cases = (
+            "单周周三第5-6节",
+            "第12周第5-6节",
+            "第12周周三",
+            "第12周周三下午",
+        )
+        for text in cases:
+            with self.subTest(text=text):
+                self.assertEqual(weekly(text, self.monday), [])
+        for bad_text, bad_monday in (
+            ("", self.monday),
+            ("第12周周三第5-6节", ""),
+            ("第12周周三第5-6节", "2026-02-30"),
+            (None, self.monday),
+            ("第12周周三第5-6节", None),
+        ):
+            self.assertEqual(weekly(bad_text, bad_monday), [])
 
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ def automatic(item, table, db):
     if not d.get('course') or not d.get('title') or d['kind'] not in ('lab','homework'):
         return False
     text = m['text']
-    if re.search('延期|更改|调整|取消|如果|部分同学|补交|无需|不用|自愿|不需要|有意|可选|[？?]',text):
+    if re.search('延期|更改|调整|取消|如果|部分同学|补交|无需|不用|自愿|不需要|有意|可选|[？?]',re.sub(r'不需要(?:大家)?(?:再)?去?催','',text)):
         return False
     due = reminders.effective_deadline(d)
     if m['id'].startswith('ocr-'):
@@ -98,6 +98,16 @@ def organize(batch):
                 details[identity] = max(details.get(identity,0), academic._parse_timestamp(m['sentAt']) or 0)
         for key,raw,item in rows:
             d, message = item['draft'], item['message']
+            if memory.file_only(message['text']):
+                continue
+            if (d['kind']=='lab' and not item.get('slot') and not item.get('condition')
+                    and not item.get('question') and not item.get('matches')
+                    and lab_time.weekly(message['text'],table.get('firstMonday',''))):
+                import inbox
+                if inbox.scheduled_labs(batch,message,table,d['course']):
+                    with db:
+                        db.execute('UPDATE analysis SET result=NULL WHERE rowid=? AND result=?',(key,raw))
+                    continue
             if d['kind']=='change' and d.get('title','').endswith('延期') and not item.get('superseded'):
                 identity = (message['accountAlias'], d.get('course'), d['title'][:-2], d.get('deadline'))
                 sent = academic._parse_timestamp(message['sentAt'])
@@ -167,6 +177,8 @@ def classify(rows, first_monday=''):
         item['draft'] = academic._normalize_draft(item['draft'])
     for item in rows:
         draft, msg = item['draft'], item['message']
+        if memory.file_only(msg['text']):
+            continue
         title, kind = draft['title'], draft['kind']
         due = reminders.effective_deadline(dict(draft, slot=item.get('slot')))
         sent = academic._parse_timestamp(msg['sentAt'])

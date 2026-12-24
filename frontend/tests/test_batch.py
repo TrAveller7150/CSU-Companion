@@ -20,9 +20,10 @@ class BatchTest(unittest.TestCase):
             for group in ('g1', 'g2')]}
         self.b = batch.Batch(self.server)
 
-    def wait(self):
-        self.assertTrue(self.b.lock.acquire(timeout=4))
-        self.b.lock.release()
+    def wait(self, target=None):
+        target = target or self.b
+        self.assertTrue(target.lock.acquire(timeout=4))
+        target.lock.release()
 
     @patch('academic.handle')
     def test_retry_and_ignore(self, model):
@@ -45,6 +46,77 @@ class BatchTest(unittest.TestCase):
             self.wait()
         self.assertEqual(self.server.qq_service.bootstrap.call_count, 2)
         self.assertEqual(model.call_count, 2)
+
+    @patch('academic.handle')
+    def test_pause_resume_persistent(self, model):
+        calls = []
+
+        def effect(action, body, path):
+            calls.append(body['message']['groupAlias'])
+            if len(calls) == 1:
+                self.assertTrue(self.b.handle('pause', {})['paused'])
+                state = self.b.status()
+                self.assertTrue(state['paused'])
+                self.assertTrue(state['running'])
+                self.assertEqual(self.b.handle('resume', {})['error'], 'batch_busy')
+                self.assertTrue(self.b.status()['paused'])
+            return {'draft': {'kind': 'other'}}
+
+        model.side_effect = effect
+        self.assertTrue(self.b.handle('run', {})['started'])
+        self.wait()
+        self.assertEqual(model.call_count, 1)
+        state = self.b.status()
+        self.assertTrue(state['paused'])
+        self.assertFalse(state['running'])
+        self.assertEqual((state['done'], state['total']), (1, 2))
+        restored = batch.Batch(self.server)
+        state = restored.status()
+        self.assertTrue(state['paused'])
+        self.assertEqual((state['done'], state['total']), (1, 2))
+        self.assertEqual(restored.handle('run', {})['error'], 'batch_paused')
+        bootstraps = self.server.qq_service.bootstrap.call_count
+        restored.tick(datetime(2026, 12, 22, 20))
+        self.assertEqual(self.server.qq_service.bootstrap.call_count, bootstraps)
+        self.assertFalse(restored.lock.locked())
+        self.assertTrue(restored.handle('resume', {})['started'])
+        self.wait(restored)
+        self.assertEqual(model.call_count, 2)
+        state = restored.status()
+        self.assertFalse(state['paused'])
+        self.assertEqual((state['done'], state['total']), (1, 1))
+        self.assertFalse(batch.Batch(self.server).status()['paused'])
+
+    @patch('inbox.extract')
+    def test_pause_between_chunks(self, extract):
+        paused = []
+
+        def effect(*args, **kwargs):
+            if not paused:
+                paused.append(True)
+                self.assertTrue(self.b.handle('pause', {})['paused'])
+            return []
+
+        extract.side_effect = effect
+        with patch.object(self.b, 'config', return_value=dict(batch.LOCAL, baseUrl='https://api.deepseek.com')):
+            self.assertTrue(self.b.handle('run', {})['started'])
+            self.wait()
+            self.assertEqual(extract.call_count, 1)
+            state = self.b.status()
+            self.assertTrue(state['paused'])
+            self.assertEqual((state['done'], state['total']), (1, 2))
+            self.assertTrue(self.b.handle('resume', {})['started'])
+            self.wait()
+            self.assertEqual(extract.call_count, 2)
+            state = self.b.status()
+            self.assertFalse(state['paused'])
+            self.assertEqual((state['done'], state['total']), (1, 1))
+
+    def test_pause_without_run_persists(self):
+        self.assertTrue(self.b.handle('pause', {})['paused'])
+        restored = batch.Batch(self.server)
+        self.assertTrue(restored.status()['paused'])
+        self.assertEqual(restored.handle('run', {})['error'], 'batch_paused')
 
     def test_busy_and_invalid(self):
         with self.b.lock:

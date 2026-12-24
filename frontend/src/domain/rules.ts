@@ -114,10 +114,6 @@ function makeUtcMilliseconds(
   return date.getTime();
 }
 
-function browserLocalOffsetSeconds(sentAt: number): number {
-  return -new Date(sentAt * 1000).getTimezoneOffset() * 60;
-}
-
 interface CalendarParts {
   year: number;
   month: number;
@@ -125,8 +121,7 @@ interface CalendarParts {
 }
 
 /**
- * 按发送时刻所在本地时区的固定偏移解析。
- * offsetSeconds 便于测试与离线复现；不传时使用浏览器本地时区。
+ * 与群消息显示一致，默认以北京时间解析。
  */
 export function parseDeadlineHint(
   text: string,
@@ -136,7 +131,7 @@ export function parseDeadlineHint(
   if (typeof text !== 'string' || !text.trim()) {
     return null;
   }
-  const offset = offsetSeconds ?? browserLocalOffsetSeconds(sentAt);
+  const offset = offsetSeconds ?? 8 * 3600;
   const base = new Date((sentAt + offset) * 1000);
   if (Number.isNaN(base.getTime())) {
     return null;

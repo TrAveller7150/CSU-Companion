@@ -53,6 +53,9 @@ class Batch:
         self.progress = {}
         self.images = {}
 
+    def paused(self, db):
+        return db.execute("SELECT 1 FROM analysis_state WHERE name='paused'").fetchone() is not None
+
     def connect(self):
         db = academic._connect(self.server.academic_db_path)
         db.executescript(SCHEMA + study.SCHEMA)
@@ -101,6 +104,8 @@ class Batch:
 
     def status(self):
         with closing(self.connect()) as db:
+            pause = db.execute("SELECT value FROM analysis_state WHERE name='paused'").fetchone()
+            progress = json.loads(pause[0]) if pause and not self.lock.locked() else self.progress
             added = [dict(r) for r in db.execute(
                 "SELECT t.id,t.title,t.course,t.deadline,t.requirements FROM tasks t JOIN auto_added a ON a.task_id=t.id "
                 "LEFT JOIN placements p ON p.task_id=t.id WHERE version=1 AND COALESCE(p.done,0)=0 ORDER BY t.id DESC")]
@@ -119,7 +124,7 @@ class Batch:
             config = self.config()
         except academic._ApiError:
             config = dict(baseUrl='', model='', apiKey='')
-        return dict(self.progress, running=self.lock.locked(), pending=pending, reference=reference, added=added, study=context, images=self.images,
+        return dict(progress, running=self.lock.locked(), paused=bool(pause), pending=pending, reference=reference, added=added, study=context, images=self.images,
                     baseUrl=config['baseUrl'], model=config['model'], hasKey=bool(config['apiKey']))
 
     def handle(self, action, body):
@@ -138,6 +143,10 @@ class Batch:
                 with closing(self.connect()) as db, db:
                     db.execute('UPDATE analysis SET result=NULL WHERE rowid=?', (body['key'],))
                 return {'ignored': True}
+            if action == 'pause':
+                with closing(self.connect()) as db, db:
+                    db.execute("INSERT OR IGNORE INTO analysis_state VALUES('paused',?)", (json.dumps(self.progress),))
+                return {'paused': True}
             if not self.lock.acquire(False):
                 return {'error': 'batch_busy'}
             started = False
@@ -150,6 +159,11 @@ class Batch:
                 if not isinstance(extra, list):
                     return {'error': 'invalid_message'}
                 messages = [academic._message_from(m) for m in extra]
+                with closing(self.connect()) as db, db:
+                    if action == 'resume':
+                        db.execute("DELETE FROM analysis_state WHERE name='paused'")
+                    elif self.paused(db):
+                        return {'error': 'batch_paused'}
                 self.start(messages)
                 started = True
                 return {'started': True}
@@ -167,6 +181,8 @@ class Batch:
 
     def run(self, messages):
         try:
+            if self.stop.is_set():
+                return
             config = self.config()
             labels = {}
             for entry in self.server.qq_service.bootstrap()['packages']:
@@ -180,8 +196,22 @@ class Batch:
                 groups = {pair:memory.group(db,pair,name,table) for pair,name in labels.items()}
                 seen = set(map(tuple, db.execute('SELECT account,grp,mid FROM analysis UNION '
                                                 'SELECT account_alias,group_alias,message_id FROM history')))
-                unique = {identity(m): m for m in messages if identity(m) not in seen}
+                source = {identity(m): m for m in messages}
+                unique = {key:m for key,m in source.items() if key not in seen}
                 self.progress.update(total=len(unique),done=0,failed=0)
+                for key,m in list(unique.items()):
+                    if self.stop.is_set() or self.paused(db):
+                        return
+                    if memory.file_only(m['text']):
+                        with db:
+                            db.execute('INSERT OR IGNORE INTO analysis VALUES(?,?,?,NULL)',key)
+                    elif inbox.scheduled_labs(self,m,table,groups.get(key[:2],('',''))[1]):
+                        questions.organize(self)
+                    else:
+                        continue
+                    del unique[key]
+                    self.progress['done'] += 1
+                nearby = memory.neighbors(source.values()) if unique else {}
                 if unique and llama_wrapper.is_default_local_config(config):
                     ready, code = self.server.llama_supervisor.ensure_started()
                     if not ready:
@@ -192,6 +222,8 @@ class Batch:
                     for key, msg in sorted(unique.items(), key=lambda pair:float(pair[1]['sentAt'])):
                         grouped.setdefault(key[:2], []).append(msg)
                     for pair, group in grouped.items():
+                        if self.stop.is_set() or self.paused(db):
+                            return
                         kind,course = groups.get(pair,('其他群',''))
                         blocks = list(memory.blocks(group))
                         kept = {identity(m) for block in blocks for m in block}
@@ -200,28 +232,35 @@ class Batch:
                             db.executemany('INSERT OR IGNORE INTO analysis VALUES(?,?,?,NULL)', skipped)
                         self.progress['done'] += len(skipped)
                         for block in blocks:
-                            if self.stop.is_set():
+                            if self.stop.is_set() or self.paused(db):
                                 return
                             try:
                                 context = memory.relevant(db,pair,table,kind,course,block)
+                                memory.add_nearby(context,nearby,block)
                                 events = inbox.extract(block,config,course,table.get('firstMonday',''),context)
                                 inbox.apply(self,block,events)
+                                questions.organize(self)
                                 self.progress['done'] += len(block)
                             except academic._ApiError as exc:
                                 self.progress.update(problem=exc.code, failed=self.progress['failed']+len(block))
                                 if exc.code == 'model_auth':
                                     return
-                    questions.organize(self)
                     return
                 for m in sorted(unique.values(), key=lambda x: float(x['sentAt'])):
-                    if self.stop.is_set():
+                    if self.stop.is_set() or self.paused(db):
                         return
-                    result = academic.handle('extract', dict(message=m, config=config), self.server.academic_db_path)
+                    pair = identity(m)[:2]
+                    kind,course = groups.get(pair,('其他群',''))
+                    context = memory.relevant(db,pair,table,kind,course,[m])
+                    memory.add_nearby(context,nearby,[m])
+                    if table.get('firstMonday'):
+                        context['firstMonday'] = table['firstMonday']
+                    result = academic.handle('extract', dict(message=m, config=config,context=context), self.server.academic_db_path)
                     if 'error' in result:
                         self.progress['failed'] += 1
                         self.progress['problem'] = result['error']
                         if result['error'] in ('model_http', 'model_auth', 'model_redirect', 'model_network'):
-                            self.progress['failed'] = len(unique) - self.progress['done']
+                            self.progress['failed'] = self.progress['total'] - self.progress['done']
                             break
                         continue
                     payload = None
@@ -229,13 +268,19 @@ class Batch:
                         payload = json.dumps(dict(result, message=dict(m, sentAt=int(m['sentAt']))))
                     with db:
                         db.execute('INSERT OR IGNORE INTO analysis VALUES(?,?,?,?)', (*identity(m), payload))
+                    if payload:
+                        questions.organize(self)
                     self.progress['done'] += 1
-                questions.organize(self)
         except academic._ApiError as exc:
             self.progress['problem'] = exc.code
         except Exception:
             self.progress['problem'] = 'storage_error'
         finally:
+            try:
+                with closing(self.connect()) as db, db:
+                    db.execute("UPDATE analysis_state SET value=? WHERE name='paused'",(json.dumps(self.progress),))
+            except Exception:
+                self.progress['problem'] = 'storage_error'
             self.lock.release()
 
     def tick(self, now):
@@ -246,6 +291,9 @@ class Batch:
             with closing(self.connect()) as db, db:
                 row = db.execute("SELECT value FROM analysis_state WHERE name='day'").fetchone()
                 if row and row[0] >= day:
+                    self.lock.release()
+                    return
+                if self.paused(db):
                     self.lock.release()
                     return
                 db.execute("REPLACE INTO analysis_state VALUES('day',?)", (day,))
