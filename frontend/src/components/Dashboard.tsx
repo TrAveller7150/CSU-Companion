@@ -1,3 +1,4 @@
+import { SchoolSync } from './SchoolSync';
 import { ReviewPlan } from './ReviewPlan';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, CalendarDays, Check, ChevronRight, ListChecks, Menu, SlidersHorizontal, X } from 'lucide-react';
@@ -119,6 +120,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
         </div>
       </header>
       {error && <p role="alert" className="text-danger">{error}</p>}
+      <SchoolSync token={token} onSaved={reload}/>
       <QqLogin token={token}/>
       {pending>0 && <button onClick={onReview} className="flex w-full items-center gap-3 rounded-xl border border-accent-line bg-accent-soft px-4 py-3 text-left text-[13px] text-accent-strong">
         <ListChecks size={18}/>{pending} 个问题需要你判断，其他事项已整理<ChevronRight className="ml-auto" size={16}/></button>}

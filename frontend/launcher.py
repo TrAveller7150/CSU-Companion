@@ -54,6 +54,7 @@ ACADEMIC_ACTIONS = (
     "complete", "unschedule", "ocr", "screenshot",
     "timetable",
     "import-timetable",
+    "school-status", "school-start", "school-skip", "school-apply",
     *BATCH_ACTIONS, "qq-login", "review-plan", "accept-review",
 )
 
@@ -683,6 +684,8 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         if action in ("ocr", "screenshot"):
             import screenshots
             result = screenshots.handle(action, body, server)
+        elif action.startswith('school-'):
+            result = server.school.handle(action, body)
         elif action in ('review-plan','accept-review'):
             import review
             result = review.handle(action,body,server)
@@ -755,6 +758,8 @@ class MessageCenterServer(ThreadingHTTPServer):
             if llama_supervisor is not None
             else llama_wrapper.LocalLlamaSupervisor()
         )
+        import school
+        self.school = school.School(self.academic_db_path)
         self.batch = batch.Batch(self)
         if isinstance(self.qq_service, qq_sync.QqSyncService):
             import qq_images
@@ -775,6 +780,7 @@ class MessageCenterServer(ThreadingHTTPServer):
 
     def server_close(self) -> None:
         try:
+            self.school.close()
             self.batch.stop.set()
             supervisor = getattr(self, "llama_supervisor", None)
             if supervisor is not None:
