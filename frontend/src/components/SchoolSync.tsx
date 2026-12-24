@@ -113,8 +113,8 @@ export function SchoolSync({ token, onSaved }: { token: string; onSaved: () => v
           </>
         ) : (
           <>
-            <p className="text-xs leading-5 text-ink-soft">请在新窗口的学校统一认证页登录，密码和验证码仅在学校页面输入。</p>
-            <p className="mt-2 text-xs leading-5 text-ink-soft">登录后自动下载课表 XLS，并只读查询成绩与学分。成绩仅保存在本机，不发送给模型。</p>
+            <p className="text-xs leading-5 text-ink-soft">仅在学校统一认证页输入密码和验证码。若浏览器提示访问风险，请核对教务域名 csujwc.its.csu.edu.cn，自行决定是否继续。</p>
+            <p className="mt-2 text-xs leading-5 text-ink-soft">自动下载课表并查询成绩和学分后，登录窗口会关闭。成绩仅保存在本机，不发送给模型。</p>
             {error ? <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">{error}</p> : null}
             <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
               <button type="button" className={BTN} onClick={skip}>稍后</button>

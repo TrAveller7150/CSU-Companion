@@ -25,10 +25,26 @@ class BrowserTest(unittest.TestCase):
             sb.fetch(lambda _: None, stop)
         launch.assert_not_called()
 
+    def test_blocked_navigation_prompts_user_only_for_school(self):
+        from unittest.mock import Mock
+        prompt = Mock()
+        request = Mock(url="https://other.invalid", failure="net::ERR_BLOCKED_BY_CLIENT")
+        sb._navigation_failure(request, prompt)
+        prompt.assert_not_called()
+        request.url = f"http://{sb.JWC_HOST}/?ticket=private"
+        sb._navigation_failure(request, prompt)
+        prompt.assert_called_once()
+        self.assertIn("风险", prompt.call_args.args[0])
+        self.assertNotIn("private", prompt.call_args.args[0])
+        request.failure = "net::ERR_ABORTED"
+        sb._navigation_failure(request, prompt)
+        prompt.assert_called_once()
+
     def test_offline_portal_print_popup_and_grades(self):
         pages = {
             sb.PORTAL_URL: '<iframe src="/student"></iframe>',
-            sb.PORTAL_URL + 'student': f'<a target="_blank" href="https://{sb.JWC_HOST}/home">本科生教务</a>',
+            sb.PORTAL_URL + 'student': f'''<a target="_blank" href="https://{sb.JWC_HOST}/home"
+                onclick="if (!this.dataset.ready) {{ this.dataset.ready=1; return false }}">本科生教务</a>''',
             '/home': '<a href="/jsxsd/xskb/xskb_list.do">我的课表</a>',
             '/jsxsd/xskb/xskb_list.do': '''<a href="/jsxsd/kscj/cjcx_list">我的成绩</a>
                 <input type="button" value="打 印" onclick="window.open('/jsxsd/xskb/xskb_print.do')">''',

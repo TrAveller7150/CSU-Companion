@@ -43,6 +43,7 @@ def fetch(progress, stop):
                 progress("正在启动浏览器")
                 browser = _launch_browser(playwright, stop)
                 context = browser.new_context(accept_downloads=True)
+                context.on("requestfailed", lambda req: _navigation_failure(req, progress))
                 progress("正在打开学校门户")
                 page = context.new_page()
                 page.goto(PORTAL_URL, wait_until="domcontentloaded")
@@ -53,6 +54,12 @@ def fetch(progress, stop):
         raise
     except Exception as exc:
         raise _as_school_error(exc) from None
+
+
+def _navigation_failure(request, progress):
+    if (request.is_navigation_request() and urlsplit(request.url).hostname == JWC_HOST
+            and "ERR_BLOCKED_BY_CLIENT" in (request.failure or "")):
+        progress("教务跳转受阻。请查看浏览器风险提示，核对 csujwc.its.csu.edu.cn 后自行决定是否继续。")
 
 
 def _launch_browser(playwright, stop):
@@ -109,34 +116,46 @@ def _menu(context, label, host=JWC_HOST):
 
 def sync_portal(context, progress, stop):
     progress("请在学校统一认证页完成登录。")
-    attempted = False
-    attempted_at = 0
+    attempts = 0
+    last_click = None
+    prompted = False
+    initial_pages = set(context.pages)
 
     def enter():
-        nonlocal attempted, attempted_at
+        nonlocal attempts, last_click, prompted
         menu = _menu(context, "我的课表")
-        if not menu and not attempted:
-            entry = _menu(context, "本科生教务", PORTAL_HOST)
-            if entry:
-                attempted = True
-                attempted_at = time.monotonic()
-                try:
-                    # 门户 iframe 有缩放，屏幕坐标可能落在邻近菜单上。
-                    clicked = entry.evaluate("""e => {
-                        const r = e.getBoundingClientRect();
-                        const hit = document.elementFromPoint(r.x+r.width/2, r.y+r.height/2);
-                        if (!hit || !e.contains(hit)) return false;
-                        e.click();
-                        return true;
-                    }""")
-                    if not clicked:
-                        entry.click(timeout=3000)
-                except PlaywrightTimeoutError:
-                    progress("请在融合门户点击「本科生教务」，进入后会自动继续。")
-        if not menu and attempted_at and time.monotonic() - attempted_at > 8:
-            progress("请检查教务窗口是否已打开，必要时在融合门户点击「本科生教务」。")
-            attempted_at = 0
-        return menu
+        if menu:
+            return menu
+        # 已弹出窗口时等待学校跳转，避免重复打开认证窗口。
+        pending = any(page not in initial_pages for page in context.pages)
+        elapsed = time.monotonic() - last_click if last_click is not None else 0
+        if last_click is not None and elapsed < 2:
+            return
+        if pending:
+            return
+        if attempts >= 3:
+            if elapsed >= 8 and not prompted:
+                prompted = True
+                progress("未能自动打开教务，请在融合门户点击「本科生教务」。")
+            return
+        entry = _menu(context, "本科生教务", PORTAL_HOST)
+        if entry is None:
+            return
+        attempts += 1
+        last_click = time.monotonic()
+        progress(f"已进入融合门户，正在打开本科生教务（第 {attempts} 次）。")
+        try:
+            clicked = entry.evaluate("""e => {
+                const r = e.getBoundingClientRect();
+                const hit = document.elementFromPoint(r.x+r.width/2, r.y+r.height/2);
+                if (!hit || !e.contains(hit)) return false;
+                e.click();
+                return true;
+            }""", timeout=1500)
+            if not clicked:
+                entry.click(timeout=1500)
+        except PlaywrightTimeoutError:
+            progress("门户入口暂时被遮挡，请检查是否有公告需要关闭。")
 
     schedule = _wait(context, stop, enter, LOGIN_TIMEOUT)
     progress("正在下载本学期课表。")
