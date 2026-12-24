@@ -451,6 +451,9 @@ def apply_lessons(db, table):
     for idx, week, raw in db.execute("SELECT idx, week, content FROM lesson_changes WHERE stamp=?",
                                      (table["importedAt"],)):
         item = json.loads(raw)
+        if item.get("restored") or (item.get("taskId") and not db.execute(
+                "SELECT 1 FROM placements WHERE task_id=? AND slot IS NOT NULL",(item["taskId"],)).fetchone()):
+            continue
         course = table["courses"][idx]
         course["weeks"].remove(week)
         changes.append(dict(item, idx=idx, week=week, course=course["course"]))
@@ -476,7 +479,8 @@ def save_lesson(path, body):
                 or not 0 <= idx < len(table["courses"]) or week not in table["courses"][idx]["weeks"]):
             raise ValueError()
         if body.get("undo") is True:
-            db.execute("DELETE FROM lesson_changes WHERE stamp=? AND idx=? AND week=?", (stamp, idx, week))
+            db.execute("UPDATE lesson_changes SET content=? WHERE stamp=? AND idx=? AND week=?",
+                       (json.dumps(dict(restored=True)),stamp,idx,week))
         else:
             value = lesson_fields(body)
             lesson_week(table, date.fromisoformat(value["date"]))

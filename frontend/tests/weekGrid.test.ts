@@ -7,9 +7,11 @@ import {
   buildWeekGridEntries,
 } from '../src/components/WeekGrid';
 import {
+  changesForWeek,
   memoDeadlineStatus,
   memoTasksFor,
   normalizeAcademicTasks,
+  normalizeTimetable,
   sortMemoTasks,
 } from '../src/components/CalendarView';
 import type { CalendarTask, TimetableCourse } from '../src/components/CalendarView';
@@ -143,6 +145,77 @@ describe('课表行模型与排课规则', () => {
     expect(entries.some((entry) => entry.kind === 'lab')).toBe(true);
   });
 
+  it('同名实验或考试同日期覆盖节次时自动隐藏普通课，不依赖 replaces', () => {
+    const courses = [
+      makeCourse({ course: '数据库', periodStart: 1, periodEnd: 2 }),
+      makeCourse({ course: '操作系统', periodStart: 1, periodEnd: 2 }),
+      makeCourse({
+        course: '数据库',
+        dayOfWeek: 2,
+        weekdayLabel: '星期二',
+        periodStart: 3,
+        periodEnd: 4,
+      }),
+    ];
+    const lab = makeTask({
+      id: '23',
+      kind: 'lab',
+      course: '数据库',
+      title: '数据库实验',
+      slot: { date: '2026-10-12', start: 1, end: 2, replaces: '' },
+    });
+    const exam = makeTask({
+      id: '24',
+      kind: 'exam',
+      course: '数据库',
+      title: '数据库期中考试',
+      slot: { date: '2026-10-13', start: 3, end: 4, replaces: '' },
+    });
+    const entries = buildWeekGridEntries(
+      WEEK_DATES,
+      courses,
+      [lab, exam],
+      FIRST_MONDAY,
+    );
+    expect(
+      entries
+        .filter((entry) => entry.kind === 'course')
+        .map((entry) => `${entry.title}:${entry.start}-${entry.end}`),
+    ).toEqual(['操作系统:1-2']);
+    expect(entries.filter((entry) => entry.kind === 'lab')).toHaveLength(1);
+    expect(entries.filter((entry) => entry.kind === 'exam')).toHaveLength(1);
+  });
+
+  it('不同课程保留冲突，显式 replaces 仍可替换不同名课程', () => {
+    const courses = [
+      makeCourse({ course: '数据库', periodStart: 1, periodEnd: 2 }),
+      makeCourse({ course: '操作系统', periodStart: 5, periodEnd: 6 }),
+    ];
+    const conflict = makeTask({
+      id: '25',
+      kind: 'lab',
+      course: '计算机网络',
+      title: '网络实验',
+      slot: { date: '2026-10-12', start: 1, end: 2, replaces: '' },
+    });
+    const explicit = makeTask({
+      id: '26',
+      kind: 'lab',
+      course: '计算机网络',
+      title: '操作系统实验',
+      slot: { date: '2026-10-12', start: 5, end: 6, replaces: '操作系统' },
+    });
+    const entries = buildWeekGridEntries(
+      WEEK_DATES,
+      courses,
+      [conflict, explicit],
+      FIRST_MONDAY,
+    );
+    const courseEntries = entries.filter((entry) => entry.kind === 'course');
+    expect(courseEntries.map((entry) => entry.title)).toEqual(['数据库']);
+    expect(entries.filter((entry) => entry.kind === 'lab')).toHaveLength(2);
+  });
+
   it('同日同节次但不同名或不同日期不隐藏原课程', () => {
     const courses = [
       makeCourse({ course: '数据库', periodStart: 1, periodEnd: 2 }),
@@ -150,6 +223,7 @@ describe('课表行模型与排课规则', () => {
     const otherName = makeTask({
       id: '21',
       kind: 'lab',
+      course: '操作系统',
       slot: {
         date: '2026-10-12',
         start: 1,
@@ -242,6 +316,119 @@ describe('待办新字段与备忘录', () => {
     });
     expect(tasks[1].slot).toBeUndefined();
     expect('done' in tasks[1]).toBe(false);
+  });
+
+  it('规范化任务 sources 并兼容无 sources 字段', () => {
+    const tasks = normalizeAcademicTasks({
+      tasks: [
+        {
+          id: '40',
+          version: 1,
+          kind: 'lab',
+          course: '数据库',
+          title: '数据库实验',
+          sources: [
+            {
+              group: 'SOA课程群',
+              sentAt: 1797552000,
+              text: '第一行\n第二行',
+            },
+            { group: '', sentAt: 1797552001, text: '缺少来源名' },
+            { group: '无效时间', sentAt: 'bad', text: '无效时间' },
+          ],
+        },
+        {
+          id: '41',
+          version: 1,
+          kind: 'exam',
+          course: '操作系统',
+          title: '期中考试',
+          sources: [],
+        },
+        {
+          id: '42',
+          version: 1,
+          kind: 'homework',
+          course: '数据库',
+          title: '旧任务',
+        },
+      ],
+    });
+    expect(tasks[0].sources).toEqual([
+      { group: 'SOA课程群', sentAt: 1797552000, text: '第一行\n第二行' },
+    ]);
+    expect(tasks[1].sources).toEqual([]);
+    expect('sources' in tasks[2]).toBe(false);
+  });
+
+  it('规范化课表 changes 并筛选当前周有来源的记录', () => {
+    const normalized = normalizeTimetable({
+      firstMonday: '2026-08-31',
+      courses: [],
+      changes: [
+        {
+          course: '数据库',
+          date: '2026-10-12',
+          start: 1,
+          end: 2,
+          cancel: true,
+          sources: [
+            {
+              group: 'SOA课程群',
+              sentAt: 1797552000,
+              text: '本周停课\n请相互转告',
+            },
+          ],
+        },
+        {
+          course: '操作系统',
+          date: '2026-10-14',
+          start: 3,
+          end: 4,
+          cancel: false,
+        },
+        {
+          course: '无来源记录',
+          date: '2026-10-15',
+          start: 5,
+          end: 6,
+          cancel: false,
+          sources: [],
+        },
+        {
+          course: '下周记录',
+          date: '2026-10-19',
+          start: 1,
+          end: 2,
+          cancel: true,
+          sources: [{ group: 'SOA课程群', sentAt: 1797552000, text: '下周停课' }],
+        },
+        {
+          course: '无效日期',
+          date: 'bad',
+          start: 1,
+          end: 2,
+          cancel: true,
+          sources: [{ group: 'SOA课程群', sentAt: 1797552000, text: '无效' }],
+        },
+      ],
+    });
+    expect(normalized.changes).toHaveLength(4);
+    expect(normalized.changes?.[0]).toEqual({
+      course: '数据库',
+      date: '2026-10-12',
+      start: 1,
+      end: 2,
+      cancel: true,
+      sources: [
+        { group: 'SOA课程群', sentAt: 1797552000, text: '本周停课\n请相互转告' },
+      ],
+    });
+    expect(normalized.changes?.[1]).not.toHaveProperty('sources');
+    expect(changesForWeek(normalized.changes, WEEK_DATES)).toEqual([
+      normalized.changes?.[0],
+    ]);
+    expect('changes' in normalizeTimetable(null)).toBe(false);
   });
 
   it('已排实验考试不进备忘录，其余任务按截止日升序并可区分逾期今天无日期', () => {

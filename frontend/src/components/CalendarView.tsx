@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { postAcademic } from './AcademicPanel';
 import { cx } from '../lib/cx';
+import { formatLocalDateTime } from '../lib/format';
 import {
   MAX_PERIOD_COUNT,
   WeekGrid,
@@ -74,6 +75,22 @@ export interface TimetableData {
   importedAt: string;
   courses: TimetableCourse[];
   remarks: string[];
+  changes?: TimetableChange[];
+}
+
+export interface TaskSource {
+  group: string;
+  sentAt: number;
+  text: string;
+}
+
+export interface TimetableChange {
+  course: string;
+  date: string;
+  start: number;
+  end: number;
+  cancel: boolean;
+  sources?: TaskSource[];
 }
 
 export interface CalendarTask {
@@ -88,6 +105,7 @@ export interface CalendarTask {
   requirements: string;
   done?: boolean;
   slot?: TaskSlot;
+  sources?: TaskSource[];
 }
 
 export interface TaskSlot {
@@ -168,6 +186,20 @@ function asText(value: unknown): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   return '';
+}
+
+function normalizeSources(value: unknown): TaskSource[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const sources: TaskSource[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) continue;
+    const group = asText(item.group).trim();
+    const sentAt = typeof item.sentAt === 'number' ? item.sentAt : NaN;
+    const text = asText(item.text);
+    if (!group || !Number.isFinite(sentAt) || !text.trim()) continue;
+    sources.push({ group, sentAt, text });
+  }
+  return sources;
 }
 
 function parseInteger(value: unknown): number | null {
@@ -381,7 +413,48 @@ export function normalizeTimetable(value: unknown): TimetableData {
     if (text) remarks.push(text);
   }
 
-  return { semester, firstMonday, importedAt, courses, remarks };
+  let changes: TimetableChange[] | undefined;
+  if (Array.isArray(source.changes)) {
+    changes = [];
+    for (const raw of source.changes) {
+      if (!isRecord(raw)) continue;
+      const course = asText(raw.course).trim();
+      const date = asText(raw.date).trim();
+      const start = parseInteger(raw.start);
+      const end = parseInteger(raw.end);
+      if (
+        !course ||
+        !isValidIsoDate(date) ||
+        start === null ||
+        end === null ||
+        start < 1 ||
+        end > MAX_PERIOD_COUNT ||
+        start > end ||
+        typeof raw.cancel !== 'boolean'
+      ) {
+        continue;
+      }
+      const change: TimetableChange = {
+        course,
+        date,
+        start,
+        end,
+        cancel: raw.cancel,
+      };
+      const sources = normalizeSources(raw.sources);
+      if (sources !== undefined) change.sources = sources;
+      changes.push(change);
+    }
+  }
+
+  return {
+    semester,
+    firstMonday,
+    importedAt,
+    courses,
+    remarks,
+    ...(changes !== undefined ? { changes } : {}),
+  };
 }
 
 export function normalizeAcademicTasks(value: unknown): CalendarTask[] {
@@ -419,6 +492,8 @@ export function normalizeAcademicTasks(value: unknown): CalendarTask[] {
       requirements: asText(item.requirements).trim(),
     };
     if (typeof item.done === 'boolean') task.done = item.done;
+    const sources = normalizeSources(item.sources);
+    if (sources !== undefined) task.sources = sources;
     if (isRecord(item.slot)) {
       const slotDate = asText(item.slot.date).trim();
       const slotStart = parseInteger(item.slot.start);
@@ -442,6 +517,25 @@ export function normalizeAcademicTasks(value: unknown): CalendarTask[] {
     tasks.push(task);
   }
   return tasks;
+}
+
+export function changesForWeek(
+  changes: TimetableChange[] | undefined,
+  dates: string[],
+): TimetableChange[] {
+  if (!changes || changes.length === 0 || dates.length === 0) return [];
+  const dateSet = new Set(dates);
+  return changes
+    .filter(
+      (change) => dateSet.has(change.date) && (change.sources?.length ?? 0) > 0,
+    )
+    .sort(
+      (left, right) =>
+        left.date.localeCompare(right.date) ||
+        left.start - right.start ||
+        left.end - right.end ||
+        left.course.localeCompare(right.course, 'zh-Hans-CN'),
+    );
 }
 
 export function groupTasksByDate(tasks: CalendarTask[]): GroupedTasks {
@@ -570,6 +664,35 @@ type DetailItem =
   | { kind: 'task'; task: CalendarTask }
   | { kind: 'remark'; content: string };
 
+function SourceList({ sources }: { sources?: TaskSource[] }) {
+  if (!sources || sources.length === 0) return null;
+  return (
+    <ul className="space-y-1.5">
+      {sources.map((source, index) => (
+        <li
+          key={`${source.group}-${source.sentAt}-${index}`}
+          className="rounded-lg border border-line-soft bg-[#f8f8fc] px-2.5 py-2"
+        >
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-medium text-ink-soft">
+            <span className="break-words">{source.group}</span>
+            <span className="tabular-nums font-normal text-muted">
+              {formatLocalDateTime(source.sentAt, true)}
+            </span>
+          </p>
+          <details className="mt-1 text-[11.5px] text-ink-soft">
+            <summary className="cursor-pointer select-none text-accent-strong">
+              查看原文
+            </summary>
+            <p className="mt-1 whitespace-pre-wrap break-words leading-5">
+              {source.text}
+            </p>
+          </details>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export interface CalendarViewProps {
   token: string;
   onBack: () => void;
@@ -656,6 +779,10 @@ export function CalendarView({
   }, [token, revision, reloadNonce]);
 
   const dates = useMemo(() => weekDatesFromMonday(monday), [monday]);
+  const weekChanges = useMemo(
+    () => changesForWeek(timetable.changes, dates),
+    [timetable.changes, dates],
+  );
   const memoTasks = useMemo(() => sortMemoTasks(memoTasksFor(tasks).filter(t => !(t.kind === 'lab' && t.deadline && t.deadline.slice(0,10) < today))), [tasks,today]);
   const visibleMemoTasks = useMemo(
     () => memoTasks.filter((task) => showCompleted || !task.done),
@@ -1037,6 +1164,43 @@ export function CalendarView({
               <span className="text-teal-700">● 实验课</span>
               <span className="text-violet-700">● 考试</span>
             </div>
+            {weekChanges.length > 0 ? (
+              <details className="mb-3 rounded-lg border border-line bg-panel px-3 py-2 text-xs">
+                <summary className="cursor-pointer select-none font-medium text-ink-soft">
+                  本周调课记录（{weekChanges.length}）
+                </summary>
+                <ul className="mt-2 space-y-2">
+                  {weekChanges.map((change, index) => (
+                    <li
+                      key={`${change.date}-${change.start}-${change.course}-${index}`}
+                      className="rounded-lg border border-line-soft bg-[#fafafc] px-2.5 py-2"
+                    >
+                      <p className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                        <span
+                          className={cx(
+                            'rounded px-1.5 py-0.5 font-medium',
+                            change.cancel
+                              ? 'bg-danger-soft text-danger'
+                              : 'bg-accent-soft text-accent-strong',
+                          )}
+                        >
+                          {change.cancel ? '取消' : '调课'}
+                        </span>
+                        <span className="break-words font-semibold text-ink">
+                          {change.course}
+                        </span>
+                        <span className="tabular-nums text-ink-soft">
+                          {change.date} 第 {change.start}-{change.end} 节
+                        </span>
+                      </p>
+                      <div className="mt-1.5">
+                        <SourceList sources={change.sources} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
             <WeekGrid
               dates={dates}
               courses={timetable.courses}
@@ -1327,7 +1491,7 @@ export function CalendarView({
                   <dl className="space-y-2 text-xs">
                     <div>
                       <dt className="text-[11.5px] text-muted">
-                        截止时间（北京时间）
+                        {detailTask.slot ? '上课或考试时间（北京时间）' : '截止时间（北京时间）'}
                       </dt>
                       <dd className="mt-0.5 flex items-center gap-1 text-ink-soft">
                         <Clock className="h-3 w-3 text-muted" aria-hidden="true" />
@@ -1358,6 +1522,14 @@ export function CalendarView({
                           {detailTask.slot.replaces
                             ? `（替换 ${detailTask.slot.replaces}）`
                             : ''}
+                        </dd>
+                      </div>
+                    ) : null}
+                    {detailTask.sources && detailTask.sources.length > 0 ? (
+                      <div>
+                        <dt className="text-[11.5px] text-muted">来源</dt>
+                        <dd className="mt-1">
+                          <SourceList sources={detailTask.sources} />
                         </dd>
                       </div>
                     ) : null}

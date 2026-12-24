@@ -714,6 +714,11 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
             result = server.batch.handle(action, body)
         elif action in ("timetable", "import-timetable"):
             result = timetable.handle(action, body, server.academic_db_path)
+        elif action == 'list':
+            result = academic.handle(action, body, server.academic_db_path)
+            if result.get('tasks'):
+                import adjustments
+                adjustments.sources(server,result['tasks'])
         else:
             result = academic.handle(action, body, server.academic_db_path)
         self._send_json(200, result)

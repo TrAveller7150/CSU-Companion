@@ -139,7 +139,8 @@ export function buildWeekGridEntries(
       const end = Math.min(MAX_PERIOD_COUNT, course.periodEnd);
       if (end < start) continue;
       const courseName = course.course.trim();
-      if (scheduled.some(({slot}) => slot?.date === date && slot.replaces === courseName &&
+      if (scheduled.some(({slot,course}) => slot?.date === date &&
+        (slot.replaces === courseName || course.trim() === courseName) &&
         slot.start <= start && slot.end >= end)) continue;
       counter += 1;
       entries.push({

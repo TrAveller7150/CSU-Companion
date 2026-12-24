@@ -71,7 +71,7 @@ def suggest(server, action, body, now):
     note = clean(body['note'], 3000)
     data = dict(today=now.date().isoformat(), note=note)
     if action == 'suggest-lesson':
-        data['original'] = body['original']
+        data['original'] = {k:v for k,v in body['original'].items() if k!='sources'}
         result = model(server, '按补充修正这一次课，返回 date(YYYY-MM-DD)、start、end(小节整数)、'
                        'cancel(布尔)、location。五大节依次对应1-2、3-4、5-6、7-8、9-10。'
                        '缺失信息保留原值，只有明确停课才取消。', data)

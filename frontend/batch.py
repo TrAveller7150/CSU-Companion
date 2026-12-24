@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import datetime, timedelta
 
 import academic
+import adjustments
 import llama_wrapper
 import inbox
 import questions
@@ -201,21 +202,27 @@ class Batch:
         self.progress = dict(done=0, failed=0, total=0)
         threading.Thread(target=self.run, args=(messages,), daemon=True).start()
 
+    def synced_notices(self,db,table):
+        labels, messages = {}, []
+        for entry in self.server.qq_service.bootstrap()['packages']:
+            pack = entry['package']
+            pair = pack['accountAlias'],pack['groupAlias']
+            labels[pair] = entry.get('record',{}).get('groupName','')
+            messages.extend(academic._message_from(dict(m,accountAlias=pair[0],groupAlias=pair[1]))
+                            for m in pack['messages'])
+        groups = {pair:memory.group(db,pair,name,table) for pair,name in labels.items()}
+        adjustments.reconcile(self,db,table,groups,labels,messages)
+        return groups,messages
+
     def run(self, messages):
         try:
             if self.stop.is_set():
                 return
             config = self.config()
-            labels = {}
-            for entry in self.server.qq_service.bootstrap()['packages']:
-                pack = entry['package']
-                labels[pack['accountAlias'],pack['groupAlias']] = entry.get('record',{}).get('groupName','')
-                for m in pack['messages']:
-                    messages.append(academic._message_from(dict(m, accountAlias=pack['accountAlias'],
-                                                                 groupAlias=pack['groupAlias'])))
             with closing(self.connect()) as db:
                 table = memory.table(db)
-                groups = {pair:memory.group(db,pair,name,table) for pair,name in labels.items()}
+                groups,synced = self.synced_notices(db,table)
+                messages.extend(synced)
                 seen = set(map(tuple, db.execute('SELECT account,grp,mid FROM analysis UNION '
                                                 'SELECT account_alias,group_alias,message_id FROM history')))
                 source = {identity(m): m for m in messages}
@@ -327,9 +334,8 @@ class Batch:
     def schedule(self):
         try:
             questions.organize(self)
-            service = getattr(self.server,'qq_service',None)
-            if hasattr(service,'_load_synced_records'):
-                self.remember_groups(service._load_synced_records())
+            with closing(self.connect()) as db:
+                self.synced_notices(db,memory.table(db))
         except Exception:
             self.progress['problem'] = 'storage_error'
         while not self.stop.is_set():

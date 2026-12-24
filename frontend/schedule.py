@@ -10,7 +10,24 @@ import timetable
 
 def suggest(text, deadline, path):
     text = re.sub(r"\s+", "", text)
-    periods = re.search(r"第?(\d{1,2})[-—－~至到、](\d{1,2})节", text)
+    pattern = r"第?(\d{1,2})[-—－~至到、](\d{1,2})节"
+    periods = re.search(pattern, text)
+    ranges = sorted(set(re.findall(pattern,text)))
+    if len(ranges)>1:
+        if re.search('任选|二选一|或者|或|分别选',text):
+            return None
+        if deadline:
+            day = date.fromisoformat(deadline[:10])
+            selected = re.findall(rf'(?<!\d)0?{day.month}月0?{day.day}[日号](?:下午|上午|晚上)?'+pattern,text)
+            if selected:
+                ranges = sorted(set(selected))
+        spans = sorted((int(a),int(b)) for a,b in ranges)
+        if len(spans)>1 and ('合并' not in text and len(set(re.findall(r'\d+月\d+日',text)))!=1
+                            or any(a!=prev+1 for (_,prev),(a,_) in zip(spans,spans[1:]))):
+            return None
+        if deadline and all(1<=a<=b<=12 for a,b in spans):
+            return dict(date=deadline[:10],start=spans[0][0],end=spans[-1][1],replaces='')
+        return None
     major = re.search(r"第?([一二三四五1-5])大节", text)
     clocks = re.search(r"(\d{1,2})[:：](\d{2})[-—－~～至到](\d{1,2})[:：](\d{2})", text)
     if periods:
