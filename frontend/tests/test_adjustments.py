@@ -95,3 +95,26 @@ class AdjustmentsTest(unittest.TestCase):
             academic._handle_save(dict(message=m,draft=dict(course='图形学',kind='lab',title=str(idx),deadline='2026-12-24'),
                 slot=dict(date='2026-12-24',start=5,end=8,replaces='')),self.path,automatic=True)
         self.assertEqual(len(self.replay()),2)
+
+    def test_concentrated_labs_replace_only_matching_weeks(self):
+        self.packages=[]
+        self.add('图形学课群',[(14,'图形学实验课共6课时（15周-17周每周2课时），集中安排2次上，分别是第15周和第17周的星期四下午5-7节')])
+        tasks=self.replay()
+        self.assertEqual(len(tasks),2)
+        self.assertEqual(len(self.replay()),2)
+        table=timetable._timetable(self.path)
+        self.assertEqual([c['course'] for c in table['courses']],['物理'])
+        self.assertEqual(sorted(c['week'] for c in table['changes']),[15,16,17])
+        self.assertTrue(all(c['sources'][0]['group']=='图形学课群' for c in table['changes']))
+        timetable.save_lesson(self.path,dict(idx=0,week=16,undo=True,stamp=table['importedAt']))
+        self.replay()
+        self.assertEqual(timetable._timetable(self.path)['courses'][0]['weeks'],[16])
+        schedule.update('unschedule',dict(taskId=tasks[0]['id']),self.path)
+        self.replay()
+        self.assertFalse(timetable._timetable(self.path).get('changes'))
+
+    def test_concentrated_labs_must_balance(self):
+        self.packages=[]
+        self.add('图形学课群',[(14,'图形学实验课共6课时（15周-17周每周2课时），集中安排2次上，分别是第15周和第17周的星期四下午5-8节')])
+        self.replay()
+        self.assertFalse(timetable._timetable(self.path).get('changes'))

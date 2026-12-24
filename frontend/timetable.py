@@ -451,8 +451,9 @@ def apply_lessons(db, table):
     for idx, week, raw in db.execute("SELECT idx, week, content FROM lesson_changes WHERE stamp=?",
                                      (table["importedAt"],)):
         item = json.loads(raw)
-        if item.get("restored") or (item.get("taskId") and not db.execute(
-                "SELECT 1 FROM placements WHERE task_id=? AND slot IS NOT NULL",(item["taskId"],)).fetchone()):
+        required = item.get("taskIds", [item["taskId"]] if item.get("taskId") else [])
+        if item.get("restored") or any(not db.execute(
+                "SELECT 1 FROM placements WHERE task_id=? AND slot IS NOT NULL",(task,)).fetchone() for task in required):
             continue
         course = table["courses"][idx]
         course["weeks"].remove(week)

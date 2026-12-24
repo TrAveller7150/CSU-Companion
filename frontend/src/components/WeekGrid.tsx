@@ -42,6 +42,37 @@ export interface PositionedGridEntry {
   laneCount: number;
 }
 
+export interface WeekGridConflict {
+  date: string;
+  overlapStart: number;
+  overlapEnd: number;
+  left: GridEntry;
+  right: GridEntry;
+}
+
+export function findWeekGridConflicts(entries: GridEntry[]): WeekGridConflict[] {
+  const conflicts: WeekGridConflict[] = [];
+  for (let i = 0; i < entries.length; i += 1) {
+    const left = entries[i];
+    for (let j = i + 1; j < entries.length; j += 1) {
+      const right = entries[j];
+      if (left.date !== right.date) continue;
+      const overlapStart = Math.max(left.start, right.start);
+      const overlapEnd = Math.min(left.end, right.end);
+      if (overlapStart <= overlapEnd) {
+        conflicts.push({
+          date: left.date,
+          overlapStart,
+          overlapEnd,
+          left,
+          right,
+        });
+      }
+    }
+  }
+  return conflicts;
+}
+
 function parseDateMs(value: string): number | null {
   if (typeof value !== 'string') return null;
   const match = ISO_DATE_PATTERN.exec(value.trim());
@@ -261,6 +292,12 @@ const ENTRY_STYLES: Record<GridEntry['kind'], string> = {
   exam: 'border-[#c5b1f2] border-l-[#7c4dff] bg-[#f1eaff] text-[#512a9c] hover:bg-[#e8ddff]',
 };
 
+const ENTRY_KIND_LABELS: Record<GridEntry['kind'], string> = {
+  course: '课表课程',
+  lab: '实验',
+  exam: '考试',
+};
+
 export interface WeekGridProps {
   dates: string[];
   courses: TimetableCourse[];
@@ -286,6 +323,7 @@ export function WeekGrid({
     () => buildWeekGridEntries(dates, courses, tasks, firstMonday),
     [dates, courses, tasks, firstMonday],
   );
+  const conflicts = useMemo(() => findWeekGridConflicts(entries), [entries]);
   const entriesByDay = useMemo(() => {
     const map = new Map<number, GridEntry[]>();
     for (const entry of entries) {
@@ -295,6 +333,10 @@ export function WeekGrid({
     }
     return map;
   }, [entries]);
+  const selectEntry = (entry: GridEntry) => {
+    if (entry.task) onTaskSelect(entry.task);
+    else if (entry.timetableCourse) onCourseSelect(entry.timetableCourse);
+  };
 
   return (
     <div
@@ -302,6 +344,47 @@ export function WeekGrid({
       className="overflow-auto rounded-xl border border-line bg-panel"
       style={{ maxHeight: 'max(420px, calc(100dvh - 130px))' }}
     >
+      {conflicts.length > 0 ? (
+        <section
+          role="alert"
+          aria-label="排课冲突自检"
+          className="border-b-2 border-[#e28b8b] bg-[#fff2f2] px-2.5 py-1.5 text-[11px] text-[#9b1c1c]"
+        >
+          <div className="flex flex-wrap items-start gap-x-2 gap-y-1">
+            <strong className="shrink-0 rounded bg-[#d64545] px-1.5 py-0.5 text-[10.5px] font-semibold text-white">
+              冲突自检 · {conflicts.length} 处
+            </strong>
+            <ul className="flex min-w-0 flex-1 flex-wrap gap-1">
+              {conflicts.map((conflict) => (
+                <li
+                  key={`${conflict.left.key}::${conflict.right.key}`}
+                  className="flex flex-wrap items-center gap-1 rounded border border-[#efb4b4] bg-white/85 px-1.5 py-0.5"
+                >
+                  <span className="font-semibold tabular-nums">
+                    {conflict.date} 第 {conflict.overlapStart}{conflict.overlapStart !== conflict.overlapEnd && `–${conflict.overlapEnd}`} 节
+                  </span>
+                  {[conflict.left, conflict.right].map((entry, index) => (
+                    <span key={entry.key} className="flex items-center gap-1">
+                      {index === 1 ? <span aria-hidden="true">↔</span> : null}
+                      <button
+                        type="button"
+                        onClick={() => selectEntry(entry)}
+                        className="focus-ring inline-flex items-center gap-1 rounded px-1 py-0.5 font-medium underline decoration-dotted underline-offset-2 hover:bg-[#ffe1e1]"
+                        title={`查看${ENTRY_KIND_LABELS[entry.kind]}：${entry.title || entry.course}`}
+                      >
+                        <span className="rounded bg-[#fde3e3] px-1 text-[10px] font-semibold">
+                          {ENTRY_KIND_LABELS[entry.kind]}
+                        </span>
+                        {entry.course || entry.title}
+                      </button>
+                    </span>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      ) : null}
       <div className="min-w-[732px]">
         <div className="sticky top-0 z-30 flex border-b-2 border-line bg-panel/95 backdrop-blur">
           <div className="sticky left-0 z-40 w-[88px] shrink-0 border-r border-line bg-panel px-2 py-2 text-[11px] font-semibold text-ink-soft">
@@ -402,12 +485,7 @@ export function WeekGrid({
                     <button
                       key={entry.key}
                       type="button"
-                      onClick={() => {
-                        if (entry.task) onTaskSelect(entry.task);
-                        else if (entry.timetableCourse) {
-                          onCourseSelect(entry.timetableCourse);
-                        }
-                      }}
+                      onClick={() => selectEntry(entry)}
                       style={{
                         top: (entry.start - 1) * GRID_ROW_HEIGHT + 3,
                         height:

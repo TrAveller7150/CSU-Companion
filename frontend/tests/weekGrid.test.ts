@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import {
   BLOCK_TIMES,
+  WeekGrid,
+  findWeekGridConflicts,
   isScheduledPlacement,
   layoutDayEntries,
   periodRows,
@@ -271,6 +275,98 @@ describe('课表行模型与排课规则', () => {
     expect(
       positioned.find((item) => item.entry.title === '网络'),
     ).toMatchObject({ lane: 0, laneCount: 1 });
+  });
+
+  it('冲突自检检测同日节次相交并包含部分交叠，忽略不同日期', () => {
+    const entries = buildWeekGridEntries(
+      WEEK_DATES,
+      [
+        makeCourse({ course: '数据库', periodStart: 1, periodEnd: 2 }),
+        makeCourse({ course: '操作系统', periodStart: 2, periodEnd: 3 }),
+        makeCourse({
+          course: '计算机网络',
+          dayOfWeek: 2,
+          weekdayLabel: '星期二',
+          periodStart: 1,
+          periodEnd: 2,
+        }),
+      ],
+      [],
+      FIRST_MONDAY,
+    );
+    const conflicts = findWeekGridConflicts(entries);
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({
+      date: '2026-10-12',
+      overlapStart: 2,
+      overlapEnd: 2,
+      left: { title: '数据库', kind: 'course' },
+      right: { title: '操作系统', kind: 'course' },
+    });
+  });
+
+  it('冲突自检基于返回结果，不把已替换隐藏的课程算作冲突', () => {
+    const entries = buildWeekGridEntries(
+      WEEK_DATES,
+      [makeCourse({ course: '数据库', periodStart: 1, periodEnd: 2 })],
+      [
+        makeTask({
+          id: '50',
+          kind: 'lab',
+          course: '数据库',
+          title: '数据库实验',
+          slot: { date: '2026-10-12', start: 1, end: 2, replaces: '' },
+        }),
+      ],
+      FIRST_MONDAY,
+    );
+    expect(findWeekGridConflicts(entries)).toEqual([]);
+  });
+
+  it('周课表展示紧凑冲突提示，列出日期、交叠节次、双方名称与类型', () => {
+    const html = renderToStaticMarkup(
+      createElement(WeekGrid, {
+        dates: WEEK_DATES,
+        courses: [
+          makeCourse({ course: '数据库', periodStart: 1, periodEnd: 2 }),
+          makeCourse({ course: '操作系统', periodStart: 2, periodEnd: 3 }),
+        ],
+        tasks: [
+          makeTask({
+            id: '51',
+            kind: 'exam',
+            course: '操作系统',
+            title: '操作系统期中',
+            slot: { date: '2026-10-13', start: 1, end: 2, replaces: '' },
+          }),
+        ],
+        firstMonday: FIRST_MONDAY,
+        today: '2026-10-12',
+        onCourseSelect: () => {},
+        onTaskSelect: () => {},
+      }),
+    );
+    expect(html).toContain('冲突自检');
+    expect(html).toContain('2026-10-12');
+    expect(html).toContain('第 2 节');
+    expect(html).toContain('数据库');
+    expect(html).toContain('操作系统');
+    expect(html).toContain('课程');
+  });
+
+  it('周课表无冲突时不显示冲突提示', () => {
+    const html = renderToStaticMarkup(
+      createElement(WeekGrid, {
+        dates: WEEK_DATES,
+        courses: [makeCourse({ course: '数据库', periodStart: 1, periodEnd: 2 })],
+        tasks: [],
+        firstMonday: FIRST_MONDAY,
+        today: '2026-10-12',
+        onCourseSelect: () => {},
+        onTaskSelect: () => {},
+      }),
+    );
+    expect(html).not.toContain('冲突自检');
   });
 });
 

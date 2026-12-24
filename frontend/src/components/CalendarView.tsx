@@ -22,6 +22,8 @@ import { cx } from '../lib/cx';
 import { formatLocalDateTime } from '../lib/format';
 import {
   MAX_PERIOD_COUNT,
+  buildWeekGridEntries,
+  findWeekGridConflicts,
   WeekGrid,
   isScheduledPlacement,
 } from './WeekGrid';
@@ -863,6 +865,18 @@ export function CalendarView({
   }, [token, revision, reloadNonce]);
 
   const dates = useMemo(() => weekDatesFromMonday(monday), [monday]);
+  const conflictDates = useMemo(() => {
+    const weeks = new Set(timetable.courses.flatMap(c => c.weeks.map(w =>
+      addDaysIso(timetable.firstMonday, (w - 1) * 7))));
+    for (const task of tasks) {
+      if (task.slot) weeks.add(mondayOfWeekIso(task.slot.date));
+    }
+    return [...weeks].filter(Boolean).sort().flatMap(week => {
+      const entries = buildWeekGridEntries(weekDatesFromMonday(week), timetable.courses, tasks, timetable.firstMonday);
+      return [...new Set(findWeekGridConflicts(entries).map(c => c.date))];
+    });
+  }, [timetable, tasks]);
+  const otherConflicts = conflictDates.filter(date => date >= today && !dates.includes(date));
   const weekChanges = useMemo(
     () => changesForWeek(timetable.changes, dates),
     [timetable.changes, dates],
@@ -1249,6 +1263,13 @@ export function CalendarView({
               <span className="text-teal-700">● 实验课</span>
               <span className="text-violet-700">● 考试</span>
             </div>
+            {otherConflicts.length > 0 && (
+              <div className="mb-3 flex flex-wrap gap-2 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">
+                其他周有时间冲突，点击核对
+                {otherConflicts.map(date => <button key={date} type="button" className="underline"
+                  onClick={() => handleJumpDate(date)}>{date}</button>)}
+              </div>
+            )}
             {weekChanges.length > 0 ? (
               <details className="mb-3 rounded-lg border border-line bg-panel px-3 py-2 text-xs">
                 <summary className="cursor-pointer select-none font-medium text-ink-soft">

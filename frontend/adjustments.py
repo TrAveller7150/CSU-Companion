@@ -6,6 +6,8 @@ from datetime import date, timedelta
 
 import academic
 import confirmed_notices
+import inbox
+import lab_time
 import qq_sync
 import schedule
 
@@ -34,10 +36,14 @@ def reconcile(batch,db,table,groups,labels,messages):
         sources = [dict(group=labels[key(m)[:2]],sentAt=int(m['sentAt']),text=m['text']) for m in evidence]
         change = dict(date=when.isoformat(),start=c['periodStart'],end=c['periodEnd'],location=c.get('location',''),
                       cancel=True,sources=sources,taskId=task)
+        if isinstance(task,list):
+            change['taskIds'] = change.pop('taskId')
         db.execute('INSERT OR IGNORE INTO lesson_changes VALUES(?,?,?,?)',(stamp,idx,week,json.dumps(change)))
 
     for m in rows:
         text = m['text']
+        if '集中安排' in text:
+            concentrated(batch,db,table,m,groups[key(m)[:2]][1],cancel)
         if not re.search('不用上课|停课|不上课|上机合并',text) or re.search('可能|是否|[？?]|暂定|如果|仅限|不确定',text):
             continue
         sent = day(m)
@@ -114,6 +120,47 @@ def reconcile(batch,db,table,groups,labels,messages):
         handled.update(map(key,evidence+copies))
     with db:
         db.executemany('INSERT OR IGNORE INTO analysis VALUES(?,?,?,NULL)',handled)
+
+
+def concentrated(batch,db,table,m,group_course,cancel):
+    text = m['text']
+    match = re.search(r'共(\d+)课时[（(]第?(\d+)周?[-—至~]第?(\d+)周每周(\d+)课时[）)]，?集中安排(\d+)次',re.sub(r'\s+', '', text))
+    if not match or not re.search('实验课|上机课',text) or re.search('另加|照常|仍需|额外|另有',text):
+        return
+    total,start,end,per_week,count = map(int,match.groups())
+    first = date.fromisoformat(table['firstMonday'])
+    if not 1<=start<=end<=26 or not first<=day(m)<first+timedelta(weeks=end) or total!=(end-start+1)*per_week:
+        return
+    slots = lab_time.weekly(text,table['firstMonday'])
+    if not slots or len(slots)!=count or sum(s['end']-s['start']+1 for s in slots)!=total:
+        return
+    if any(not start<=(date.fromisoformat(s['date'])-first).days//7+1<=end for s in slots):
+        return
+    names = {c['course'] for c in table['courses'] if c['course'] in text}
+    if not names and group_course:
+        names.add(group_course)
+    if len(names)!=1:
+        return
+    course = names.pop()
+    originals = []
+    for week in range(start,end+1):
+        matches = [i for i,c in enumerate(table['courses']) if c['course']==course and week in c['weeks']]
+        if len(matches)!=1:
+            return
+        c = table['courses'][matches[0]]
+        if c['periodEnd']-c['periodStart']+1!=per_week:
+            return
+        originals.append((matches[0],week))
+    if not db.execute('SELECT 1 FROM analysis WHERE account=? AND grp=? AND mid=?',key(m)).fetchone():
+        inbox.scheduled_labs(batch,m,table,course)
+    rows = db.execute('SELECT t.id,p.slot FROM tasks t JOIN placements p ON p.task_id=t.id '
+                      'WHERE t.account_alias=? AND t.group_alias=? AND t.course=? AND t.kind="lab" '
+                      'AND t.message_text=? AND p.slot IS NOT NULL',(*key(m)[:2],course,text)).fetchall()
+    if len(rows)!=count or not all(any(json.loads(raw)==s for _,raw in rows) for s in slots):
+        return
+    with db:
+        for idx,week in originals:
+            cancel(idx,week,[m],[task for task,_ in rows])
 
 
 def merged_task(batch,db,course,slot,evidence):
