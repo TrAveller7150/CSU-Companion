@@ -1,3 +1,4 @@
+import os
 import re
 import time
 from pathlib import Path
@@ -33,7 +34,7 @@ class SchoolError(Exception):
     """仅承载固定的安全错误提示。"""
 
 
-def fetch(progress, stop):
+def fetch(progress, stop, remember=False):
     _check_stop(stop)
     context = None
     browser = None
@@ -41,11 +42,14 @@ def fetch(progress, stop):
         with sync_playwright() as playwright:
             try:
                 progress("正在启动浏览器")
-                browser = _launch_browser(playwright, stop)
-                context = browser.new_context(accept_downloads=True)
+                if remember:
+                    context = _launch_browser(playwright, stop, True)
+                else:
+                    browser = _launch_browser(playwright, stop)
+                    context = browser.new_context(accept_downloads=True)
                 context.on("requestfailed", lambda req: _navigation_failure(req, progress))
                 progress("正在打开学校门户")
-                page = context.new_page()
+                page = context.pages[0] if context.pages else context.new_page()
                 page.goto(PORTAL_URL, wait_until="domcontentloaded")
                 return sync_portal(context, progress, stop)
             finally:
@@ -62,10 +66,14 @@ def _navigation_failure(request, progress):
         progress("教务跳转受阻。请查看浏览器风险提示，核对 csujwc.its.csu.edu.cn 后自行决定是否继续。")
 
 
-def _launch_browser(playwright, stop):
+def _launch_browser(playwright, stop, remember=False):
     for channel in ("msedge", "chrome"):
         _check_stop(stop)
         try:
+            if remember:
+                profile = Path(os.environ['LOCALAPPDATA']) / 'CSUCompanion' / 'school-browser' / channel
+                return playwright.chromium.launch_persistent_context(profile, channel=channel, headless=False,
+                    accept_downloads=True, ignore_default_args=['--password-store=basic','--use-mock-keychain'])
             return playwright.chromium.launch(channel=channel, headless=False)
         except Exception:
             continue

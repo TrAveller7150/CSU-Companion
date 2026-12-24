@@ -18,6 +18,16 @@ class BrowserTest(unittest.TestCase):
     def test_malformed_header(self):
         self.assertIsNone(sb._parse_grades_tables([[["课程性质", "成绩", "学分", "学期"]]]))
 
+    def test_remember_uses_dedicated_profile(self):
+        from unittest.mock import MagicMock
+        pw = MagicMock()
+        with patch.dict('os.environ',LOCALAPPDATA='local'):
+            sb._launch_browser(pw,threading.Event(),True)
+        call = pw.chromium.launch_persistent_context.call_args
+        self.assertIn('CSUCompanion',str(call.args[0]))
+        self.assertIn('msedge',str(call.args[0]))
+        pw.chromium.launch.assert_not_called()
+
     def test_stop_before_launch(self):
         stop = threading.Event()
         stop.set()

@@ -33,7 +33,7 @@ def _parsed(semester="2026-2027-1", name="数学"):
 
 
 def _fake_fetch(result):
-    def fetch(progress, stop):
+    def fetch(progress, stop, remember=False):
         progress("正在登录")
         if isinstance(result, BaseException):
             raise result
@@ -247,7 +247,7 @@ class SchoolTest(unittest.TestCase):
             stopped = threading.Event()
             calls = []
 
-            def fetch(progress, stop):
+            def fetch(progress, stop, remember=False):
                 calls.append(1)
                 started.set()
                 if stop.wait(2):

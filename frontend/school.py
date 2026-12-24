@@ -194,7 +194,8 @@ class School:
                     self._needs_monday = False
                     self._needs_confirm = False
                     self._pending = None
-                    threading.Thread(target=self._run, daemon=True).start()
+                    remember = (body or {}).get('remember') is True
+                    threading.Thread(target=self._run, args=(remember,), daemon=True).start()
                 return self._status()
             if action == "school-apply":
                 return self._apply(body)
@@ -209,12 +210,12 @@ class School:
             if not self.stop.is_set():
                 self._message = message if isinstance(message, str) else "正在同步。"
 
-    def _run(self):
+    def _run(self, remember=False):
         browser = None
         try:
             import school_browser as browser
 
-            xls, grades = browser.fetch(self._progress, self.stop)
+            xls, grades = browser.fetch(self._progress, self.stop, remember=remember)
             if self.stop.is_set():
                 with self._lock:
                     self._phase = "idle"

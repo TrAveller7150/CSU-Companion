@@ -10,6 +10,7 @@ const CELL = 'px-2 py-1.5';
 export function SchoolSync({ token, onSaved, required = false }: { token: string; required?: boolean; onSaved: () => void }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [open, setOpen] = useState(false);
+  const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [firstMonday, setFirstMonday] = useState('');
@@ -55,7 +56,7 @@ export function SchoolSync({ token, onSaved, required = false }: { token: string
   async function start() {
     if (busy || status?.running) return;
     setBusy(true); setError('');
-    const result = await postAcademic<Status>(token, 'school-start', {});
+    const result = await postAcademic<Status>(token, 'school-start', {remember});
     setBusy(false); if (!result.ok) { refreshNeeded.current = false; setError(result.error); return; }
     refreshNeeded.current = true;
     setStatus(result.data);
@@ -106,6 +107,10 @@ export function SchoolSync({ token, onSaved, required = false }: { token: string
           <>
             <p className="text-xs leading-5 text-ink-soft">仅在学校统一认证页输入密码和验证码。若浏览器提示访问风险，请核对教务域名 csujwc.its.csu.edu.cn，自行决定是否继续。</p>
             <p className="mt-2 text-xs leading-5 text-ink-soft">自动下载课表并查询成绩和学分后，登录窗口会关闭。成绩仅保存在本机，不发送给模型。</p>
+            <label className="mt-3 flex items-start gap-2 text-xs leading-5 text-ink-soft">
+              <input type="checkbox" className="mt-1" checked={remember} disabled={busy || status.running} onChange={e=>setRemember(e.target.checked)}/>
+              <span>在此电脑复用教务浏览器。登录过期需重新认证，是否保存密码由浏览器询问。共用电脑请取消勾选，使用临时窗口。</span>
+            </label>
             {error ? <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">{error}</p> : null}
             <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
               {!required && <button type="button" className={BTN} onClick={skip}>稍后</button>}

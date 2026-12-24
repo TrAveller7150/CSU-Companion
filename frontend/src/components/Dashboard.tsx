@@ -127,7 +127,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
   const dates = weekDatesFromMonday(mondayOfWeekIso(today));
   const lessons = buildWeekGridEntries(dates,table.courses,normalizeAcademicTasks(scheduled),table.firstMonday)
     .filter(e=>e.date===today).sort((a,b)=>a.start-b.start);
-  const tasks = ranked.filter(t=>!t.overdue && !(strategy==='graduate' && t.fallback && dateOf(t)));
+  const tasks = ranked.filter(t=>!t.overdue && (t.mandatory || t.facts?.risk!=='optional') && !(strategy==='graduate' && t.fallback && dateOf(t)));
   const events = [...ranked.filter(t=>!t.slot), ...scheduled].filter(t=>dateOf(t))
     .sort((a,b)=>dateOf(a).localeCompare(dateOf(b)));
   const overdue = events.filter(t=>t.overdue && !t.slot);

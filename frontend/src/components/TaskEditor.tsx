@@ -19,7 +19,7 @@ export interface Task {
   minutes: number | null;
   workload?: string;
   workloadLabel?: string;
-  facts?: { reason?: string; condition?: string; alternative?: string; confidence?: string };
+  facts?: { risk?: string; reason?: string; condition?: string; alternative?: string; confidence?: string };
   factors?: { time: number; workload: number; grade: number; risk: number; credits: number };
   note: string;
   score: number;

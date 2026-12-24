@@ -895,6 +895,18 @@ def _account_filter(body: Mapping[str, Any]) -> str | None:
     return value or None
 
 
+def retest_detail(db, draft, account, text):
+    deadline = draft.get('deadline','')
+    if (draft.get('kind') not in ('other','change','exam') or len(deadline)!=10
+            or not re.search('体测.*复测|体育课外测试',draft.get('title','')) or '延期' not in text):
+        return None
+    day = datetime.fromisoformat(deadline).date()
+    if not re.search(rf'延期(?:到|至)(?:{day.year}年)?0?{day.month}月0?{day.day}日',text):
+        return None
+    return db.execute('SELECT id FROM tasks WHERE account_alias=? AND course="体育" AND title="体测复测（按需参加）" '
+                      'AND substr(deadline,1,10)=? AND length(deadline)=16',(account,deadline)).fetchone()
+
+
 def _handle_list(body: Mapping[str, Any], db_path: Any) -> dict[str, Any]:
     account_alias = _account_filter(body)
     connection = _connect(db_path)
@@ -918,6 +930,8 @@ def _handle_list(body: Mapping[str, Any], db_path: Any) -> dict[str, Any]:
         tasks = []
         for row in rows:
             task = _task_dict(row)
+            if task['version']==1 and retest_detail(connection,task,task['accountAlias'],row['message_text']):
+                continue
             task["facts"] = facts.get(row["id"], {})
             extra = placements.get(row["id"])
             if extra:

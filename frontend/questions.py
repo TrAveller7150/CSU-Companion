@@ -17,6 +17,13 @@ UNSAVED = '''NOT EXISTS (SELECT 1 FROM history h WHERE h.account_alias=a.account
     AND h.group_alias=a.grp AND h.message_id=a.mid)'''
 
 
+def stale_form(draft, message):
+    sent = academic._parse_timestamp(message.get('sentAt'))
+    return (draft['kind']=='homework' and not draft.get('deadline') and sent
+            and re.search('填写|填报|登记|接龙|问卷',draft['title'])
+            and datetime.fromtimestamp(sent,academic.BEIJING).date() <= datetime.now(academic.BEIJING).date()-timedelta(days=7))
+
+
 def automatic(item, table, db):
     d, m = item['draft'],item['message']
     if not d.get('course') or not d.get('title') or d['kind'] not in ('lab','homework'):
@@ -36,6 +43,8 @@ def automatic(item, table, db):
     if question and question!='这项任务还需要你处理吗？' and not (matched and re.search('符合|属于|专业|年级',question)):
         return False
     if d['kind']=='homework':
+        if stale_form(d,m):
+            return False
         if re.search('组长|班委|负责人|委员|代表|代收',d['title']) or re.search('仅限|仅由|仅需组长|只需组长|由组长提交',text):
             if matched:
                 item['question'] = '通知中的提交或收集工作由你负责吗？'
@@ -84,9 +93,28 @@ def automatic(item, table, db):
     return True
 
 
+def review_old_forms(db):
+    rows = db.execute('SELECT t.*,f.content FROM tasks t JOIN auto_added a ON t.id=a.task_id '
+                      'LEFT JOIN task_facts f ON f.task_id=t.id LEFT JOIN placements p ON p.task_id=t.id '
+                      'WHERE t.version=1 AND t.kind="homework" AND t.deadline="" AND p.slot IS NULL AND COALESCE(p.done,0)=0').fetchall()
+    for row in rows:
+        task = academic._task_dict(row)
+        if not stale_form(task,task):
+            continue
+        msg = dict(id=task['messageId'],accountAlias=task['accountAlias'],groupAlias=task['groupAlias'],
+                   sentAt=task['sentAt'],text=row['message_text'])
+        item = dict(message=msg,draft=academic._normalize_draft(task),facts=json.loads(row['content'] or '{}'),matches=[])
+        with db:
+            if db.execute('DELETE FROM tasks WHERE id=? AND version=1 AND NOT EXISTS '
+                          '(SELECT 1 FROM placements WHERE task_id=? AND done=1)',(row['id'],row['id'])).rowcount:
+                db.execute('INSERT OR REPLACE INTO analysis VALUES(?,?,?,?)',
+                           (msg['accountAlias'],msg['groupAlias'],msg['id'],json.dumps(item)))
+
+
 def organize(batch):
     table = timetable._timetable(batch.server.academic_db_path)
     with closing(batch.connect()) as db:
+        review_old_forms(db)
         rows = [(key,raw,json.loads(raw)) for key,raw in db.execute(
             f'SELECT rowid,result FROM analysis a WHERE result IS NOT NULL AND {UNSAVED}')]
         # Keep the earlier notice available even after the user answers the detailed one.
@@ -98,6 +126,10 @@ def organize(batch):
                 details[identity] = max(details.get(identity,0), academic._parse_timestamp(m['sentAt']) or 0)
         for key,raw,item in rows:
             d, message = item['draft'], item['message']
+            if academic.retest_detail(db,d,message['accountAlias'],message['text']):
+                with db:
+                    db.execute('UPDATE analysis SET result=NULL WHERE rowid=? AND result=?',(key,raw))
+                continue
             if memory.file_only(message['text']):
                 continue
             if (d['kind']=='lab' and not item.get('slot') and not item.get('condition')
@@ -184,7 +216,9 @@ def classify(rows, first_monday=''):
         sent = academic._parse_timestamp(msg['sentAt'])
         item['delegate'] = bool(item.get('quick') and kind=='homework' and draft['deadline'] and not item.get('matches'))
         item['quick'] = bool(not item.get('conflict') and draft['course'] and title and not item.get('matches') and kind in ('lab','exam','homework'))
-        if kind=='change' and not item.get('matches') and not item.get('question'):
+        if stale_form(draft,msg) and not item.get('matches'):
+            item['question'] = f'这是 {academic._beijing_reference(sent)[:10]} 的通知，你还需要「{title}」吗？可以回答“已填了”或“需要”。'
+        elif kind=='change' and not item.get('matches') and not item.get('question'):
             item['question'] = f'需要单独提醒「{title}」吗？可以回答“明天提醒我”，要改动原课表请点手动修正。'
         elif deadline_change(item):
             item['question'] = f'要将「{title}」的截止时间改为 {draft["deadline"]} 吗？'
@@ -244,7 +278,7 @@ def answer(batch, body):
         item = json.loads(row[0])
         draft = item['draft']
         text = text.strip().rstrip('。！!')
-        if action=='ignore' or re.fullmatch(r'(我)?(不符合|不需要|不用|不归我管|无关|不参加|与我无关|已(经)?(交|提交|完成|做完)(了)?|不是我负责的?)',text):
+        if action=='ignore' or re.fullmatch(r'(我)?(不符合|不需要|不用|不归我管|无关|不参加|与我无关|已(经)?(填|填过|填完|交|提交|完成|做完)(了)?|不是我负责的?)',text):
             db.execute('UPDATE analysis SET result=NULL WHERE rowid=?',(key,))
             return {'ignored':True}
         if action=='reply' and re.fullmatch('组员负责|队友负责|组员交|这次由组员负责|交给组员了',text) and item.get('quick') and draft['deadline']:

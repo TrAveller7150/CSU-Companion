@@ -43,6 +43,40 @@ class MemoryTest(unittest.TestCase):
             self.assertEqual(context['semesterCourses'],['软件测试'])
             self.assertNotIn('student',context)
 
+    def test_old_forms_require_an_answer(self):
+        self.sent -= 14*86400
+        state=self.apply('所有同学需要填写一下体测完成情况',title='填写体测完成情况')
+        self.assertFalse(state['added'])
+        item,=state['pending']
+        self.assertIn('还需要',item['question'])
+        self.assertTrue(self.b.handle('answer',dict(key=item['key'],action='reply',answer='已填了'))['ignored'])
+
+    def test_retest_delay_is_not_a_second_deadline(self):
+        day = self.today+timedelta(days=1)
+        date = day.isoformat()
+        with closing(self.b.connect()): pass
+        msg=dict(accountAlias='a',groupAlias='year',id='details',text='体测复测时间',sentAt=self.sent)
+        academic._handle_save(dict(message=msg,draft=dict(course='体育',kind='other',title='体测复测（按需参加）',
+            deadline=date+' 15:30')),self.path,automatic=True)
+        state=self.apply(f'体测复测已延期到{day.month}月{day.day}日',kind='change',title='体测复测延期',deadline=date)
+        self.assertFalse(state['pending'])
+        self.assertEqual(len(academic._handle_list({},self.path)['tasks']),1)
+
+    def test_migrate_only_untouched_old_forms(self):
+        with closing(self.b.connect()): pass
+        msg=dict(accountAlias='a',groupAlias='g',id='event-1',text='请填报',sentAt=self.sent-15*86400)
+        draft=dict(course='班级',kind='homework',title='填报情况',deadline='')
+        academic._handle_save(dict(message=msg,draft=draft),self.path,automatic=True)
+        academic._handle_save(dict(message=dict(msg,id='manual-1'),draft=dict(draft,title='本人登记')),self.path)
+        for _ in range(2):
+            questions.organize(self.b)
+        item,=self.b.status()['pending']
+        self.assertEqual(item['draft']['title'],'填报情况')
+        self.assertIn('task',self.b.handle('answer',dict(key=item['key'],action='reply',answer='需要')))
+        questions.organize(self.b)
+        self.assertFalse(self.b.status()['pending'])
+        self.assertEqual(len(academic._handle_list({},self.path)['tasks']),2)
+
     def test_xls(self):
         rows=make_rows()
         rows[1].append('班级：软件工程2405 学号：12345678')
