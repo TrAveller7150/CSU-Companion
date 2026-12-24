@@ -588,6 +588,8 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
                 return
             try:
                 result = server.qq_service.sync_group(group_id)
+                if result.get('record'):
+                    server.batch.remember_groups([result['record']])
             except qq_sync.SyncError as exc:
                 self._api_error(exc.http_status, exc.code, exc.message)
                 return

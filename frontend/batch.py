@@ -9,6 +9,7 @@ import academic
 import llama_wrapper
 import inbox
 import questions
+import memory
 import study
 
 
@@ -57,6 +58,13 @@ class Batch:
         db.executescript(SCHEMA + study.SCHEMA)
         return db
 
+    def remember_groups(self, records):
+        with closing(self.connect()) as db:
+            table = memory.table(db)
+            for r in records:
+                if r.get('accountAlias') and r.get('groupAlias'):
+                    memory.group(db,(r['accountAlias'],r['groupAlias']),r.get('groupName',''),table)
+
     def config(self):
         with closing(self.connect()) as db:
             row = db.execute("SELECT value FROM analysis_state WHERE name='config'").fetchone()
@@ -94,7 +102,7 @@ class Batch:
     def status(self):
         with closing(self.connect()) as db:
             added = [dict(r) for r in db.execute(
-                "SELECT t.id,t.title,t.course,t.deadline FROM tasks t JOIN auto_added a ON a.task_id=t.id "
+                "SELECT t.id,t.title,t.course,t.deadline,t.requirements FROM tasks t JOIN auto_added a ON a.task_id=t.id "
                 "LEFT JOIN placements p ON p.task_id=t.id WHERE version=1 AND COALESCE(p.done,0)=0 ORDER BY t.id DESC")]
             pending = [dict(json.loads(row[1]), key=row[0]) for row in db.execute(
                 f'SELECT rowid,result FROM analysis a WHERE result IS NOT NULL AND {questions.UNSAVED} ORDER BY rowid')]
@@ -168,30 +176,35 @@ class Batch:
                     messages.append(academic._message_from(dict(m, accountAlias=pack['accountAlias'],
                                                                  groupAlias=pack['groupAlias'])))
             with closing(self.connect()) as db:
+                table = memory.table(db)
+                groups = {pair:memory.group(db,pair,name,table) for pair,name in labels.items()}
                 seen = set(map(tuple, db.execute('SELECT account,grp,mid FROM analysis UNION '
                                                 'SELECT account_alias,group_alias,message_id FROM history')))
                 unique = {identity(m): m for m in messages if identity(m) not in seen}
-                self.progress['total'] = len(unique)
+                self.progress.update(total=len(unique),done=0,failed=0)
                 if unique and llama_wrapper.is_default_local_config(config):
                     ready, code = self.server.llama_supervisor.ensure_started()
                     if not ready:
                         self.progress.update(problem=code or 'local_model_unavailable', failed=len(unique))
                         return
                 if unique and config['baseUrl'].rstrip('/') == 'https://api.deepseek.com':
-                    import timetable
-                    table = timetable._timetable(self.server.academic_db_path)
                     grouped = {}
                     for key, msg in sorted(unique.items(), key=lambda pair:float(pair[1]['sentAt'])):
                         grouped.setdefault(key[:2], []).append(msg)
                     for pair, group in grouped.items():
-                        name = labels.get(pair,'')
-                        course = next((c['course'] for c in table['courses'] if c['course'] in name), '')
-                        for start in range(0,len(group),45):
+                        kind,course = groups.get(pair,('其他群',''))
+                        blocks = list(memory.blocks(group))
+                        kept = {identity(m) for block in blocks for m in block}
+                        skipped = [identity(m) for m in group if identity(m) not in kept]
+                        with db:
+                            db.executemany('INSERT OR IGNORE INTO analysis VALUES(?,?,?,NULL)', skipped)
+                        self.progress['done'] += len(skipped)
+                        for block in blocks:
                             if self.stop.is_set():
                                 return
-                            block = group[start:start+45]
                             try:
-                                events = inbox.extract(block,config,course,table['firstMonday'])
+                                context = memory.relevant(db,pair,table,kind,course,block)
+                                events = inbox.extract(block,config,course,table.get('firstMonday',''),context)
                                 inbox.apply(self,block,events)
                                 self.progress['done'] += len(block)
                             except academic._ApiError as exc:
@@ -217,6 +230,7 @@ class Batch:
                     with db:
                         db.execute('INSERT OR IGNORE INTO analysis VALUES(?,?,?,?)', (*identity(m), payload))
                     self.progress['done'] += 1
+                questions.organize(self)
         except academic._ApiError as exc:
             self.progress['problem'] = exc.code
         except Exception:
@@ -243,6 +257,9 @@ class Batch:
     def schedule(self):
         try:
             questions.organize(self)
+            service = getattr(self.server,'qq_service',None)
+            if service:
+                self.remember_groups(service.bootstrap().get('synced',[]))
         except Exception:
             self.progress['problem'] = 'storage_error'
         while not self.stop.is_set():

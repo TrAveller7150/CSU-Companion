@@ -129,7 +129,7 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
               </>
             )}
             {phase === 'groups' && <>
-              <p className="text-xs leading-5 text-ink-soft">勾选班群和课程群，至少导入一个有消息的群。{destination ? `未处理消息的正文和发送时间将发往 ${destination} 分析，可能产生费用。` : destination === '' ? '消息由本地模型分析。' : ''}</p>
+              <p className="text-xs leading-5 text-ink-soft">勾选班群和课程群，至少导入一个有消息的群。{destination ? `未处理消息正文、时间及相关专业班级、课程与任务信息将发往 ${destination} 分析，可能产生费用。` : destination === '' ? '消息由本地模型分析。' : ''}</p>
               {finishing ? <div className={STATUS}>{spinner}正在检查导入结果…</div> : destination !== undefined &&
                 <QqSyncPanel {...sync} onSync={async () => {
                   setError('');

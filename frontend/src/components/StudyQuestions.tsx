@@ -1,11 +1,14 @@
 import { useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
-export type StudyContext = { term: string; scope: {id:number;course:string;day:string;label:string}[]; questions: string[]; answers: { course: string; answer: string }[]; aliases: { course: string; alias: string }[]; hints?: Record<string, string> };
+export type StudyContext = {
+  profile?: {major:string;year:number;number:number};
+  groups?: {accountAlias:string;groupAlias:string;kind:string;course:string}[];
+  term: string; scope: {id:number;course:string;day:string;label:string}[]; questions: string[]; answers: { course: string; answer: string }[]; aliases: { course: string; alias: string }[]; hints?: Record<string, string> };
 
 const LABELS: Record<string, string> = { needed: '需单独交实验报告', no: '无需单独交实验报告', team: '组员负责', later: '稍后（明天再问）' };
 
-export function StudyQuestions({ context, submit }: { context: StudyContext; submit: (body: Record<string, string>) => Promise<void> }) {
+export function StudyQuestions({ context, submit, groupName }: { groupName:(g:{accountAlias:string;groupAlias:string})=>string; context: StudyContext; submit: (body: Record<string, string>) => Promise<void> }) {
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const [open, setOpen] = useState(false); const [courseName, setCourseName] = useState('');
   const [aliasName, setAliasName] = useState(''); const lock = useRef(false);
@@ -48,6 +51,13 @@ export function StudyQuestions({ context, submit }: { context: StudyContext; sub
           本学期的个人记忆<ChevronDown size={15} className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
         {open && <div className="mt-2 space-y-3 px-1">
+          {context.profile && <div className="rounded-lg bg-accent-soft p-3 text-xs leading-5 text-accent-strong">
+            <p className="font-semibold">{context.profile.major} · {context.profile.year} 级 · {context.profile.number} 班</p>
+            <p>来自教务课表，已匹配的全员通知无需再次确认身份。</p>
+          </div>}
+          {context.groups?.map(g=><div key={`${g.accountAlias}/${g.groupAlias}`} className="flex justify-between gap-3 text-xs">
+            <span className="truncate text-ink-soft">{groupName(g)}</span><span className="shrink-0">{g.course || g.kind}</span>
+          </div>)}
           <div>
             <p className="text-[11px] font-medium text-ink">已记住的答案</p>
             {context.scope.map(s => <div key={s.id} className="flex items-center justify-between py-1 text-xs">

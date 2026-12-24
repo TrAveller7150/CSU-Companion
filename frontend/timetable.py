@@ -11,7 +11,7 @@
   都不修改旧数据。重复导入相同内容与相同 firstMonday 为幂等操作。
 
 返回结构：
-- semester: 如 "2026-2027-1"（只提取学期，不保留个人表头）
+- semester: 如 "2026-2027-1"（额外提取班级信息，不保留个人表头）
 - firstMonday: "YYYY-MM-DD"
 - importedAt: UTC ISO 时间
 - courses: [{course, teacher, teacherTitle, dayOfWeek, weekdayLabel,
@@ -371,7 +371,11 @@ def parse_timetable_xls(raw: bytes) -> dict[str, Any]:
                 continue
             remarks.append(text)
 
-    return {"semester": semester, "courses": courses, "remarks": remarks}
+    result = dict(semester=semester, courses=courses, remarks=remarks)
+    match = re.search(r'班级\s*[:：]\s*([\u4e00-\u9fff]{2,24})(\d{2})(\d{2})(?!\d)', row1_text)
+    if match and 0 < int(match[3]) and 0 <= int(semester[:4])-2000-int(match[2]) <= 8:
+        result['profile'] = dict(major=match[1],year=2000+int(match[2]),number=int(match[3]))
+    return result
 
 
 def validate_first_monday(value: Any) -> str:

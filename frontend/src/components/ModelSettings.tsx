@@ -53,7 +53,7 @@ export function ModelSettings({ token, status, onSaved }: {
       <p className="text-xs text-muted">密钥由当前 Windows 账户加密保存。</p>
       <label className="flex items-start gap-2 rounded-lg bg-warn-soft p-3 text-xs leading-5 text-warn">
         <input type="checkbox" required className="mt-1 shrink-0" checked={consent} onChange={e => setConsent(e.target.checked)} />
-        <span className="break-all">允许同步后、手动和每日提取时，将所有已同步群中尚未处理的消息正文与发送时间发送到 {baseUrl || '所填地址'}，包括首次导入的历史消息。可能产生费用。</span>
+        <span className="break-all">允许同步后、手动和每日提取时，将所有已同步群中尚未处理的消息正文与发送时间，以及按需选取的专业班级、课程、任务摘要与报告分工发送到 {baseUrl || '所填地址'}，包括首次导入的历史消息。可能产生费用。</span>
       </label>
     </>}
     <p className="text-xs leading-5 text-muted">每天北京时间 20:00 分析已同步记录。请保持启动器运行，错过后下次启动补跑。备份文件仅参与手动提取。</p>

@@ -5,6 +5,9 @@ from contextlib import closing
 from datetime import datetime, timedelta
 
 import academic
+import lab_time
+import memory
+import timetable
 import reminders
 import schedule
 import study
@@ -14,8 +17,69 @@ UNSAVED = '''NOT EXISTS (SELECT 1 FROM history h WHERE h.account_alias=a.account
     AND h.group_alias=a.grp AND h.message_id=a.mid)'''
 
 
+def automatic(item, table, db):
+    d, m = item['draft'],item['message']
+    if not d.get('course') or not d.get('title') or d['kind'] not in ('lab','homework'):
+        return False
+    text = m['text']
+    if re.search('延期|更改|调整|取消|如果|部分同学|补交|无需|不用|自愿|不需要|有意|可选|[？?]',text):
+        return False
+    due = reminders.effective_deadline(d)
+    if m['id'].startswith('ocr-'):
+        return (d['kind']=='homework' and due and due>datetime.now(academic.BEIJING).replace(tzinfo=None)
+                and not re.search('仅限|组长|另行',text) and study.report_date(text,int(m['sentAt']))==d['deadline'])
+    condition = item.get('condition') or item.get('facts',{}).get('condition','')
+    matched = memory.everyone(table.get('profile'),condition)
+    if condition and not matched:
+        return False
+    question = item.get('question','')
+    if question and question!='这项任务还需要你处理吗？' and not (matched and re.search('符合|属于|专业|年级',question)):
+        return False
+    if d['kind']=='homework':
+        if re.search('组长|班委|负责人|委员|代表|代收',d['title']) or re.search('仅限|仅由|仅需组长|只需组长|由组长提交',text):
+            if matched:
+                item['question'] = '通知中的提交或收集工作由你负责吗？'
+                item['roleQuestion'] = True
+            return False
+        if not matched and (not item.get('high') or re.search('组长|负责人|班委|委员|限于',text)):
+            return False
+        if not re.search('提交|上交|完成|交齐|交作业|撰写',text):
+            return False
+        if due:
+            if not matched or due <= datetime.now(academic.BEIJING).replace(tzinfo=None):
+                return False
+            if not re.search(rf'(?<!\d)0?{due.month}月0?{due.day}[日号]',text):
+                return False
+        elif not matched and not re.search('待定|另行|待通知|稍后|后续|请提交|务必|需要提交|请完成',text):
+            return False
+        if matched:
+            item['facts'].pop('condition',None)
+        return True
+    if item.get('slot') or re.search('组长|仅限|除外|不参加|可不|分组|无需|补课',text):
+        return False
+    sent = academic._parse_timestamp(m['sentAt'])
+    day = lab_time.evening(text,datetime.fromtimestamp(sent,academic.BEIJING)) if sent else None
+    if not day or (d.get('deadline') and d['deadline'] not in (day.isoformat(),day.isoformat()+' 19:00')):
+        return False
+    week = (day-datetime.fromisoformat(table['firstMonday']).date()).days//7+1 if table.get('firstMonday') else 0
+    busy = any(week in c.get('weeks',[]) and c['dayOfWeek']==day.isoweekday()%7 and
+               c['periodStart']<=10 and c['periodEnd']>=9 and c['course']!=d['course'] for c in table.get('courses',[]))
+    for row in db.execute('SELECT slot FROM placements WHERE slot IS NOT NULL'):
+        slot = json.loads(row[0])
+        if slot['date']==day.isoformat() and slot['start']<=10 and slot['end']>=9:
+            busy=True
+    if busy:
+        item['question'] = f'{day} 晚上与已有安排冲突，实验课是否替代原安排？请手动修正。'
+        item['conflict'] = True
+        return False
+    d['deadline'] = day.isoformat()
+    d['requirements'] = (d.get('requirements','')+'\n根据消息发送日期和学校唯一晚间大节推断为第9–10节，可修正。').strip()
+    item['slot'] = dict(date=day.isoformat(),start=9,end=10,replaces='')
+    return True
+
+
 def organize(batch):
-    """Fold superseded notices and promote explicit OCR report deadlines."""
+    table = timetable._timetable(batch.server.academic_db_path)
     with closing(batch.connect()) as db:
         rows = [(key,raw,json.loads(raw)) for key,raw in db.execute(
             f'SELECT rowid,result FROM analysis a WHERE result IS NOT NULL AND {UNSAVED}')]
@@ -35,17 +99,10 @@ def organize(batch):
                     with db:
                         db.execute('UPDATE analysis SET result=? WHERE rowid=? AND result=?',
                                    (json.dumps(dict(item,superseded=True)),key,raw))
-            if not message['id'].startswith('ocr-'):
-                continue
-            if d['kind'] != 'homework' or not d['course'] or not d['deadline']:
-                continue
-            due = reminders.effective_deadline(d)
-            if not due or due <= datetime.now(academic.BEIJING).replace(tzinfo=None):
-                continue
-            text = message['text']
-            if re.search('延期|更改|调整|取消|仅限|如果|部分|组长|补交|无需|不用|自愿|另行',text):
-                continue
-            if study.report_date(text,int(message['sentAt'])) != d['deadline']:
+            if item.get('matches') or not automatic(item,table,db):
+                if item.get('conflict') or item.get('roleQuestion'):
+                    with db:
+                        db.execute('UPDATE analysis SET result=? WHERE rowid=? AND result=?',(json.dumps(item),key,raw))
                 continue
             if db.execute('SELECT 1 FROM tasks WHERE course=? AND title=?',(d['course'],d['title'])).fetchone():
                 continue
@@ -61,7 +118,7 @@ def expired_notice(text, sent, today):
     if not sent:
         return False
     day = datetime.fromtimestamp(sent, academic.BEIJING).date()
-    text = text.replace(day.isoformat(), '')
+    text = re.sub(day.isoformat()+r'\s*\d{1,2}:\d{2}', '', text).replace(day.isoformat(), '')
     if re.search(r'第[一二三四五六七八九十\d]+周|\d+[月./]\d+|\d{4}-\d+-\d+|\d+-\d+日|下学期|以后|今后|下月|延期|截止|提交|另行|下下周', text):
         return False
     if re.search('本周|这周|下周', text):
@@ -93,7 +150,7 @@ def classify(rows):
         due = reminders.effective_deadline(dict(draft, slot=item.get('slot')))
         sent = academic._parse_timestamp(msg['sentAt'])
         item['delegate'] = bool(item.get('quick') and kind=='homework' and draft['deadline'] and not item.get('matches'))
-        item['quick'] = bool(draft['course'] and title and not item.get('matches') and kind in ('lab','exam','homework'))
+        item['quick'] = bool(not item.get('conflict') and draft['course'] and title and not item.get('matches') and kind in ('lab','exam','homework'))
         if kind=='change' and not item.get('matches') and not item.get('question'):
             item['question'] = f'需要单独提醒「{title}」吗？可以回答“明天提醒我”，要改动原课表请点手动修正。'
         elif deadline_change(item):

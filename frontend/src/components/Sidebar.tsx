@@ -46,7 +46,7 @@ interface Status {
   problem?: string;
   pending: Review[];
   reference?: Review[];
-  added?: {id:number;course:string;title:string;deadline:string}[];
+  added?: {requirements?:string;id:number;course:string;title:string;deadline:string}[];
   baseUrl: string;
   model: string;
   hasKey: boolean;
@@ -227,7 +227,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           {activity && (panel || groupsOpen) && <div className="mb-4">{activity}</div>}
           {groupsOpen && sync && <>
             <p className="mb-3 rounded-lg bg-canvas px-3 py-2 text-xs leading-5 text-ink-soft">
-              同步后自动分析所有已同步群的未处理消息。{status?.hasKey ? `正文和发送时间将发往 ${status.baseUrl}，可能产生费用。` : '使用本地模型。'}
+              同步后自动分析所有已同步群的未处理消息。{status?.hasKey ? `消息正文、发送时间及相关学业上下文将发往 ${status.baseUrl}，可能产生费用。` : '使用本地模型。'}
             </p>
             {status ? <QqSyncPanel {...sync} /> : <p>{error || '正在检查模型配置…'}</p>}
           </>}
@@ -246,7 +246,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             {error && <p role="alert" className="py-2 text-danger">{error}</p>}
             {!!status?.images?.total && <p className="py-2 text-xs text-muted" role="status">最近一批群图片 · 本机检查 {status.images.done}/{status.images.total}
               {status.images.failed ? `，${status.images.failed} 张未能读取，可手动补充截图` : ''}。仅筛查实验安排和报告，识别内容不自动外发。</p>}
-            {status?.study && <StudyQuestions context={status.study} submit={async body=>{
+            {status?.study && <StudyQuestions groupName={groupName} context={status.study} submit={async body=>{
               const result = await postAcademic(token,'study',{...body,term:status.study?.term});
               if (!result.ok) throw new Error(academicErrorMessage(result.error));
               await refresh(); onTaskSaved();
@@ -263,7 +263,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
               <h3 className="mb-2 font-semibold">已自动加入 · {status.added.length}</h3>
               <p className="mb-2 text-xs text-muted">无需逐项确认。仅未编辑且未完成的事务可撤销。</p>
               {status.added.map(t=><div key={t.id} className="flex items-center gap-3 py-2">
-                <div className="min-w-0 flex-1 break-words">{t.title}<p className="text-xs text-muted">{t.course} · {t.deadline || '未指定时间'}</p></div>
+                <div className="min-w-0 flex-1 break-words">{t.title}<p className="text-xs text-muted">{t.course} · {t.deadline || '时间待定'}{t.requirements?.includes('唯一晚间大节推断') && ' · 根据作息推断为第 9–10 节'}</p></div>
                 <button className="p-2 text-xs text-accent-strong" onClick={()=>resolve('undo-auto',{id:t.id})}>撤销</button>
               </div>)}
             </section>}

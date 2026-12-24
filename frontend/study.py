@@ -1,4 +1,4 @@
-"""Course facts for the local student's imported semester. Never included in model prompts."""
+"""Local semester facts. Only selected course facts enter extraction prompts."""
 import json
 import re
 import qq_sync
@@ -9,6 +9,8 @@ from datetime import date, datetime, timedelta
 import academic
 
 SCHEMA = '''
+CREATE TABLE IF NOT EXISTS study_groups(term TEXT, account TEXT, grp TEXT, kind TEXT, course TEXT,
+    PRIMARY KEY(term,account,grp));
 CREATE TABLE IF NOT EXISTS study_scope(term TEXT, account TEXT, grp TEXT, course TEXT, day TEXT, label TEXT,
     PRIMARY KEY(term,account,grp,course,day,label));
 CREATE TABLE IF NOT EXISTS study_answers(term TEXT, course TEXT, answer TEXT, day TEXT, PRIMARY KEY(term,course));
@@ -121,7 +123,9 @@ def context(db):
                 skip.add(course)
     questions = sorted(labs.keys()-skip,key=lambda c:(labs[c],c),reverse=True) if today < end else []
     scope = [dict(r) for r in db.execute('SELECT rowid AS id,course,day,label FROM study_scope WHERE term=?',(start,))]
-    return dict(term=start,scope=scope,questions=questions,answers=answers,aliases=[dict(alias=a,course=c) for a,c in names.items()])
+    profile = json.loads(db.execute('SELECT content FROM timetable WHERE id=1').fetchone()[0]).get('profile')
+    groups = [dict(r) for r in db.execute('SELECT account AS accountAlias,grp AS groupAlias,kind,course FROM study_groups WHERE term=?',(start,))]
+    return dict(term=start,profile=profile,groups=groups,scope=scope,questions=questions,answers=answers,aliases=[dict(alias=a,course=c) for a,c in names.items()])
 
 
 def answer(batch, body):
