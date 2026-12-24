@@ -193,6 +193,13 @@ def rank(
             continue
 
         deadline, date_only, deadline_text = _parse_deadline(task.get("deadline"))
+        if date_only and task.get('requirements'):
+            from reminders import effective_deadline
+            effective = effective_deadline(task)
+            if effective and effective.time() == time.min and effective.date() == deadline.date():
+                deadline = effective
+                deadline_text += " 前提交（按该日开始保守提醒）"
+                date_only = False
         deadline_urgency, deadline_reason = _deadline_info(
             deadline, date_only, deadline_text, now
         )
@@ -213,6 +220,9 @@ def rank(
             ),
             4,
         )
+        if strategy == 'graduate' and task.get('fallback') and not mandatory:
+            score = 0.0
+            mandatory_reason = '本人已确认有可接受的替代方案，毕业策略下仅保留提醒，暂不计优先分'
         item = dict(task)
         item["score"] = score
         item["reasons"] = [

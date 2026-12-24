@@ -98,7 +98,8 @@ def save_task(db, body, weights):
     deadline = academic._normalize_deadline(body['deadline'])
     category, minutes, mandatory = clean(body['category']), body['minutes'], body['mandatory']
     note = clean(body['note'], 3000)
-    check(title and type(mandatory) is bool)
+    fallback = body.get('fallback', False)
+    check(title and type(mandatory) is bool and type(fallback) is bool and not (mandatory and fallback))
     check(minutes is None or (type(minutes) is int and 1 <= minutes <= 60000))
     check(not category or any(i['name'] == category for i in weights.get(row['course'], [])))
     extra = db.execute('SELECT * FROM placements WHERE task_id=?', (row['id'],)).fetchone()
@@ -121,6 +122,10 @@ def save_task(db, body, weights):
                (title, location, deadline, stamp, row['id']))
     db.execute('INSERT OR REPLACE INTO preferences VALUES(?,?,?,?,?)',
                (row['id'], category, mandatory, minutes, note))
+    if fallback:
+        db.execute('INSERT OR IGNORE INTO fallback_tasks VALUES(?)',(row['id'],))
+    else:
+        db.execute('DELETE FROM fallback_tasks WHERE task=?',(row['id'],))
     changes = [(k, row[k], v) for k, v in [('title', title), ('deadline', deadline), ('location', location)]
                if row[k] != v]
     if slot != old:
@@ -141,6 +146,7 @@ def handle(action, body, server):
         with closing(academic._connect(path)) as db, db:
             db.execute('CREATE TABLE IF NOT EXISTS preferences(task INTEGER PRIMARY KEY, category TEXT, '
                        'mandatory INTEGER, minutes INTEGER, note TEXT)')
+            db.execute('CREATE TABLE IF NOT EXISTS fallback_tasks(task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE)')
             db.execute('CREATE TABLE IF NOT EXISTS assessment(course TEXT PRIMARY KEY, items TEXT)')
             db.execute('CREATE TABLE IF NOT EXISTS goal(id INTEGER PRIMARY KEY, strategy TEXT)')
             if action != 'plan':
@@ -159,13 +165,14 @@ def handle(action, body, server):
             elif action == 'plan':
                 strategy = (db.execute('SELECT strategy FROM goal').fetchone() or ['balanced'])[0]
                 prefs = {r['task']: r for r in db.execute('SELECT * FROM preferences')}
+                fallbacks = {r[0] for r in db.execute('SELECT task FROM fallback_tasks')}
                 tasks = academic._handle_list({}, path)['tasks']
                 for t in tasks:
                     due = reminders.effective_deadline(t)
                     t['overdue'] = bool(due and due <= now)
                     t['dueSoon'] = bool(due and now < due <= now + timedelta(hours=24))
                     p = prefs.get(t['id'])
-                    t.update(category=p['category'] if p else '', mandatory=bool(p and p['mandatory']),
+                    t.update(fallback=t['id'] in fallbacks,category=p['category'] if p else '', mandatory=bool(p and p['mandatory']),
                              minutes=p['minutes'] if p else None, note=p['note'] if p else '')
                 table = timetable._timetable(path)
                 if table['importedAt']:

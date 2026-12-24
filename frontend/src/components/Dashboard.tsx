@@ -89,7 +89,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
   const dates = weekDatesFromMonday(mondayOfWeekIso(today));
   const lessons = buildWeekGridEntries(dates,table.courses,normalizeAcademicTasks(scheduled),table.firstMonday)
     .filter(e=>e.date===today).sort((a,b)=>a.start-b.start);
-  const tasks = ranked.filter(t=>!t.overdue);
+  const tasks = ranked.filter(t=>!t.overdue && !(strategy==='graduate' && t.fallback && dateOf(t)));
   const events = [...ranked.filter(t=>!t.slot), ...scheduled].filter(t=>dateOf(t))
     .sort((a,b)=>dateOf(a).localeCompare(dateOf(b)));
   const overdue = events.filter(t=>t.overdue);
@@ -171,7 +171,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
             {overdue.length>0 && <p className="mt-3 text-xs text-danger">{overdue.length} 项已过期，请核对或更新</p>}
             {[...upcoming,...overdue.reverse()].map(t=><button key={t.id} className="mt-4 flex w-full items-baseline gap-3 text-left text-[13px] hover:text-accent-strong" onClick={()=>setEditor(t)}>
               <span className={cx('shrink-0 tabular-nums',t.overdue?'text-danger':'text-ink-soft')}>{dateOf(t).slice(5,16)}{beforeDate(t) && ' 前'}</span>
-              <span className="min-w-0 flex-1 break-words">{t.title}</span><ChevronRight size={12}/>
+              <span className="min-w-0 flex-1 break-words">{t.title}{strategy==='graduate' && t.fallback && <span className="ml-2 text-xs text-muted">有替代方案 · 仅提醒</span>}</span><ChevronRight size={12}/>
             </button>)}
           </section>
         </div>

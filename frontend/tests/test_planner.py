@@ -72,6 +72,18 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(plan['scheduled'][0]['deadline'], '2026-12-25 14:00')
         self.assertEqual(next(t['deadline'] for t in plan['tasks'] if t.get('slot') == moved), '2026-12-25 14:00')
 
+    def test_fallback_is_graduation_only(self):
+        task=self.call()['tasks'][0]
+        self.assertTrue(self.call('save-plan-task',**dict(task,fallback=True))['ok'])
+        self.call('save-strategy',strategy='graduate')
+        first,last=self.call()['tasks']
+        self.assertTrue(last['fallback'])
+        self.assertLess(last['score'],first['score'])
+        self.call('save-strategy',strategy='research')
+        a,b=self.call()['tasks']
+        self.assertEqual(a['score'],b['score'])
+        self.assertIn('code',self.call('save-plan-task',**dict(last,mandatory=True)))
+
     def test_login_prompt(self):
         import launcher
         from unittest.mock import Mock

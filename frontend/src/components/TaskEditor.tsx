@@ -13,6 +13,7 @@ export interface Task {
   kind: string;
   category: string;
   mandatory: boolean;
+  fallback?: boolean;
   overdue: boolean;
   dueSoon: boolean;
   minutes: number | null;
@@ -57,6 +58,7 @@ export function TaskEditor({ token, task, items, onSaved, onClose }: Props) {
   const [deadline, setDeadline] = useState(task.deadline);
   const [location, setLocation] = useState(task.location);
   const [category, setCategory] = useState(items.some(i=>i.name===task.category) ? task.category : '');
+  const [fallback, setFallback] = useState(Boolean(task.fallback));
   const [mandatory, setMandatory] = useState(task.mandatory);
   const [minutes, setMinutes] = useState(task.minutes === null ? '' : String(task.minutes));
   const [note, setNote] = useState(task.note);
@@ -118,7 +120,7 @@ export function TaskEditor({ token, task, items, onSaved, onClose }: Props) {
     setBusy('save');
     const result = await postAcademic(token, 'save-plan-task', {
       id: task.id, version: task.version, title: title.trim(), deadline: dl, location: location.trim(),
-      category, mandatory, minutes: mins, note: note.trim(), slot: payloadSlot,
+      category, mandatory, fallback, minutes: mins, note: note.trim(), slot: payloadSlot,
     });
     if (!result.ok) {
       setError(result.error);
@@ -162,8 +164,12 @@ export function TaskEditor({ token, task, items, onSaved, onClose }: Props) {
       </div>
 
       <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-ink">
-        <input type="checkbox" checked={mandatory} onChange={(e) => setMandatory(e.target.checked)} disabled={busy !== null} className="h-3.5 w-3.5 accent-[#6258e8]" />
+        <input type="checkbox" checked={mandatory} onChange={(e) => {setMandatory(e.target.checked); if(e.target.checked) setFallback(false);}} disabled={busy !== null} className="h-3.5 w-3.5 accent-[#6258e8]" />
         必须通过此项才能结课
+      </label>
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={fallback} disabled={mandatory || busy !== null} onChange={e=>setFallback(e.target.checked)}/>
+        本次有可接受的替代方案，毕业策略下仅提醒
       </label>
 
       {slot ? (
