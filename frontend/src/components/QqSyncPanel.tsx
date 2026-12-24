@@ -1,5 +1,5 @@
 import { Check, RefreshCw, Search, Users, WifiOff, X } from 'lucide-react';
-import type { QqAccountInfo, QqGroupInfo, QqSyncRecord } from '../data/qqSync';
+import type { QqAccountInfo, QqGroupInfo } from '../data/qqSync';
 import { cx } from '../lib/cx';
 import { formatLocalDateTime } from '../lib/format';
 
@@ -8,8 +8,8 @@ export interface QqSyncPanelProps {
   online: boolean;
   account: QqAccountInfo | null;
   groups: QqGroupInfo[];
-  synced: QqSyncRecord[];
-  selectedGroupId: string | null;
+  selected: string[];
+  progress: string;
   query: string;
   syncing: boolean;
   refreshing: boolean;
@@ -17,7 +17,7 @@ export interface QqSyncPanelProps {
   restoredCount: number;
   onQueryChange: (value: string) => void;
   onSelectGroup: (groupId: string) => void;
-  onSync: () => void;
+  onSync: () => Promise<boolean>;
   onRefresh: () => void;
 }
 
@@ -39,8 +39,7 @@ export function QqSyncPanel({
   online,
   account,
   groups,
-  synced,
-  selectedGroupId,
+  selected, progress,
   query,
   syncing,
   refreshing,
@@ -59,18 +58,10 @@ export function QqSyncPanel({
       group.groupId.toLowerCase().includes(keyword)
     );
   });
-  const selectedGroup = groups.find((group) => group.groupId === selectedGroupId) ?? null;
-  const selectedRecord =
-    selectedGroupId !== null && account !== null
-      ? synced.find(
-          (record) => record.accountId === account.id && record.groupId === selectedGroupId,
-        ) ?? null
-      : null;
-  const selectedSynced = selectedGroup?.synced === true || selectedRecord !== null;
   const canSync =
     phase === 'ready' &&
     online &&
-    selectedGroup !== null &&
+    selected.length > 0 &&
     !syncing &&
     !refreshing;
   const busy = syncing || refreshing;
@@ -162,11 +153,12 @@ export function QqSyncPanel({
         ) : (
           <div className="space-y-0.5 p-1">
             {filteredGroups.map((group) => {
-              const active = group.groupId === selectedGroupId;
+              const active = selected.includes(group.groupId);
               return (
                 <button
                   key={group.groupId}
                   type="button"
+                  disabled={busy}
                   onClick={() => onSelectGroup(group.groupId)}
                   aria-pressed={active}
                   title={`${group.groupName} · 群号 ${group.groupId}`}
@@ -186,7 +178,7 @@ export function QqSyncPanel({
                     )}
                     aria-hidden="true"
                   >
-                    <Users className="h-3 w-3" />
+                    {active ? <Check size={14}/> : <Users size={12}/>}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] font-medium">
@@ -208,13 +200,14 @@ export function QqSyncPanel({
         )}
       </div>
 
-      {selectedGroup ? (
-        <p className="mt-1.5 break-words text-[10px] leading-4 text-muted">
-          {selectedSynced && selectedGroup.lastSyncAt !== null
-            ? `已同步 ${selectedGroup.messageCount} 条 · 上次 ${formatLocalDateTime(selectedGroup.lastSyncAt)}`
-            : '尚未同步，仅拉取所选群最近 30 天消息'}
-        </p>
-      ) : null}
+      {selected.length > 0 && <div className="mt-2 flex max-h-20 flex-wrap gap-1 overflow-y-auto">
+        {groups.filter(g=>selected.includes(g.groupId)).map(g=><button type="button" key={g.groupId} disabled={busy}
+          aria-label={`移除 ${g.groupName}`} onClick={()=>onSelectGroup(g.groupId)}
+          className="flex max-w-full items-center gap-1 rounded-lg bg-accent-soft px-2 py-1 text-xs text-accent-strong">
+          <span className="truncate">{g.groupName}</span><X size={12}/>
+        </button>)}
+      </div>}
+      <p className="mt-2 text-xs text-ink-soft">已选 {selected.length} 个群 · 首次导入近 30 天，之后只同步新增</p>
 
       <button
         type="button"
@@ -229,17 +222,8 @@ export function QqSyncPanel({
         ) : (
           <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
         )}
-        {syncing
-          ? '正在同步所选群…'
-          : !online
-            ? '本机 QQ 未连接'
-            : selectedGroup === null
-              ? '请先选择 QQ 群'
-              : selectedSynced
-                ? selectedGroup.start && selectedGroup.start > Math.floor(Date.now() / 1000) - 30 * 86400
-                  ? '补齐近 30 天并更新'
-                  : '同步并分析新增消息'
-                : '同步近 30 天并分析'}
+        {syncing ? progress || '正在同步…' : !online ? '本机 QQ 未连接' : selected.length
+          ? `导入并分析 ${selected.length} 个群` : '请选择一个或多个群'}
       </button>
 
       {error ? (

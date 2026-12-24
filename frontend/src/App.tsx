@@ -46,7 +46,8 @@ interface SyncUiState {
   account: QqAccountInfo | null;
   groups: QqGroupInfo[];
   synced: QqSyncRecord[];
-  selectedGroupId: string | null;
+  selected: string[];
+  progress: string;
   query: string;
   syncing: boolean;
   refreshing: boolean;
@@ -55,14 +56,8 @@ interface SyncUiState {
 }
 
 export default function App() {
-  const [token] = useState(() => isTauriRuntime() ? null : readSnapshotTokenFromHash(window.location.hash));
   const [ready, setReady] = useState(false);
   const enter = useCallback(() => setReady(true), []);
-  if (token && !ready) return <Setup token={token} onReady={enter}/>;
-  return <Workspace/>;
-}
-
-function Workspace() {
   const isTauri = isTauriRuntime();
   const [workspace, setWorkspace] = useState(createEmptyWorkspace);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
@@ -75,7 +70,7 @@ function Workspace() {
     account: null,
     groups: [],
     synced: [],
-    selectedGroupId: null,
+    selected: [], progress: '',
     query: '',
     syncing: false,
     refreshing: false,
@@ -152,7 +147,7 @@ function Workspace() {
   // 启动器通过 URL 片段传入一次性随机令牌；仅恢复用户先前主动同步的群。
   useEffect(() => {
     const token = isTauri ? null : readSnapshotTokenFromHash(window.location.hash);
-    if (!token) {
+    if (!token || !ready) {
       return;
     }
     let cancelled = false;
@@ -220,7 +215,7 @@ function Workspace() {
     return () => {
       cancelled = true;
     };
-  }, [isTauri]);
+  }, [isTauri, ready]);
 
   const sourceDisplay = sync.online ? 'QQ 已连接' : syncAvailable ? '本机记录' : '离线浏览';
   const emptySourceNote = busy ? '正在加载…' : syncAvailable
@@ -230,7 +225,8 @@ function Workspace() {
   };
 
   const handleSelectGroup = (groupId: string) => {
-    setSync((previous) => ({ ...previous, selectedGroupId: groupId }));
+    setSync(prev => ({ ...prev, selected: prev.selected.includes(groupId)
+      ? prev.selected.filter(id => id !== groupId) : [...prev.selected, groupId] }));
   };
 
   const handleRefreshGroups = async () => {
@@ -248,11 +244,8 @@ function Workspace() {
         account: overview.account,
         groups: overview.groups,
         synced: overview.synced,
-        selectedGroupId:
-          previous.selectedGroupId &&
-          overview.groups.some((group) => group.groupId === previous.selectedGroupId)
-            ? previous.selectedGroupId
-            : null,
+        selected: previous.account?.id === overview.account?.id
+          ? previous.selected.filter(id => overview.groups.some(g => g.groupId === id)) : [],
         error: overview.online ? null : (overview.message ?? '本机 QQ 未连接'),
       }));
       if (!overview.online) {
@@ -280,96 +273,44 @@ function Workspace() {
 
   const handleSyncSelected = async () => {
     const token = launcherToken;
-    const groupId = sync.selectedGroupId;
-    if (
-      !token ||
-      !groupId ||
-      syncLockRef.current ||
-      sync.syncing ||
-      sync.refreshing ||
-      !sync.online
-    ) {
-      return;
-    }
+    if (!token || !sync.selected.length || syncLockRef.current || sync.refreshing || !sync.online) return false;
     syncLockRef.current = true;
-    setSync((previous) => ({ ...previous, syncing: true, error: null }));
+    const failed: string[] = [];
+    const errors: string[] = [];
+    let next = workspace, synced = sync.synced, added = 0, count = 0;
     try {
-      const result = await syncQqGroup(token, groupId);
-      if (result.status === 'error') {
-        setSync((previous) => ({
-          ...previous,
-          syncing: false,
-          error: result.message,
-          online: result.code.startsWith('onebot_') ? false : previous.online,
-        }));
-        setNotice({
-          tone: 'error',
-          title: 'QQ 群同步失败',
-          lines: [result.message, '已保留此前同步的数据。'],
-        });
-        return;
+      for (const [i, id] of sync.selected.entries()) {
+        const name = sync.groups.find(g => g.groupId === id)?.groupName || id;
+        setSync(prev => ({ ...prev, syncing: true, error: null, progress: `正在导入 ${i+1}/${sync.selected.length} · ${name}` }));
+        try {
+          const result = await syncQqGroup(token, id);
+          if (result.status === 'error') throw new Error(result.message);
+          const data = result.result;
+          next = importQQFiles(next, [{fileName:data.fileName, text:JSON.stringify(data.package)}]).state;
+          synced = upsertQqSyncRecord(synced, data.record);
+          added += data.summary.added;
+          count += data.record.messageCount;
+        } catch (e) {
+          failed.push(id);
+          errors.push(`${name}：${e instanceof Error ? e.message : '导入失败'}`);
+        }
       }
-      const data = result.result;
-      if (data.summary.added > 0) setSyncVersion(n => n + 1);
-      try {
-        const outcome = importQQFiles(workspace, [
-          { fileName: data.fileName, text: JSON.stringify(data.package) },
-        ]);
-        const nextSynced = upsertQqSyncRecord(sync.synced, data.record);
-        setWorkspace(outcome.state);
-        setGroupsOpen(false);
-        setMobilePane('messages');
-        setSync((previous) => ({
-          ...previous,
-          syncing: false,
-          error: null,
-          synced: nextSynced,
-          groups: previous.groups.map((group) =>
-            group.groupId === data.record.groupId &&
-            (previous.account === null || previous.account.id === data.record.accountId)
-              ? {
-                  ...group,
-                  synced: true,
-                  messageCount: data.record.messageCount,
-                  lastSyncAt: data.record.lastSyncAt,
-                  start: data.record.start,
-                  endExclusive: data.record.endExclusive,
-                }
-              : group,
-          ),
-        }));
-        setNotice({
-          tone: 'success',
-          title: `QQ 群同步完成 · ${data.record.groupName || data.record.groupId}`,
-          lines: [
-            `新增 ${data.summary.added} 条，去重 ${data.summary.duplicates} 条，累计 ${data.summary.totalMessages} 条。`,
-          ],
-        });
-      } catch (error) {
-        const message =
-          error instanceof ImportBatchError
-            ? error.issues.map((issue) => issue.message).join('；')
-            : error instanceof Error
-              ? error.message
-              : '同步结果导入失败';
-        setSync((previous) => ({ ...previous, syncing: false, error: message }));
-        setNotice({
-          tone: 'error',
-          title: '同步结果导入失败',
-          lines: [message, '本机同步数据已保存，刷新页面后可恢复。'],
-        });
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'QQ 群同步失败';
-      setSync((previous) => ({ ...previous, syncing: false, error: message }));
-      setNotice({
-        tone: 'error',
-        title: 'QQ 群同步失败',
-        lines: [message, '已保留此前同步的数据。'],
-      });
+      setWorkspace(next);
+      if (added || (!ready && count)) setSyncVersion(n => n + 1);
+      if (!ready && !count && !failed.length) errors.push('所选群近 30 天没有可导入的消息，请选择有记录的群。');
+      setSync(prev => ({...prev, synced, selected:failed, query:'', error:errors.join('；') || null,
+        groups:prev.groups.map(g => {
+          const record = synced.find(r => r.accountId === prev.account?.id && r.groupId === g.groupId);
+          return record ? {...g, synced:true, messageCount:record.messageCount,lastSyncAt:record.lastSyncAt} : g;
+        })}));
+      if (errors.length) return false;
+      setGroupsOpen(false);
+      if (ready) setMobilePane('messages');
+      setNotice({tone:'success',title:`已导入 ${sync.selected.length} 个群`,lines:[`新增 ${added} 条消息，已自动去重。`]});
+      return true;
     } finally {
       syncLockRef.current = false;
-      setSync((previous) => ({ ...previous, syncing: false }));
+      setSync(prev => ({...prev, syncing:false, progress:''}));
     }
   };
 
@@ -470,8 +411,7 @@ function Workspace() {
         online: sync.online,
         account: sync.account,
         groups: sortedGroups,
-        synced: sync.synced,
-        selectedGroupId: sync.selectedGroupId,
+        selected: sync.selected, progress: sync.progress,
         query: sync.query,
         syncing: sync.syncing,
         refreshing: sync.refreshing,
@@ -479,14 +419,14 @@ function Workspace() {
         restoredCount: sync.restoredCount,
         onQueryChange: handleSyncQueryChange,
         onSelectGroup: handleSelectGroup,
-        onSync: () => {
-          void handleSyncSelected();
-        },
+        onSync: handleSyncSelected,
         onRefresh: () => {
           void handleRefreshGroups();
         },
       }
     : null;
+
+  if (launcherToken && syncPanel && !ready) return <Setup token={launcherToken} onReady={enter} sync={syncPanel}/>;
 
   return (
     <div className="app-shell flex h-dvh w-full overflow-hidden lg:grid lg:grid-cols-[264px_382px_minmax(0,1fr)]">

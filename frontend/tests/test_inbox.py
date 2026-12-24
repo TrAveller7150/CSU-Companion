@@ -154,3 +154,83 @@ class InboxTest(unittest.TestCase):
         plan = planner.handle('plan',{},self.b.server)
         self.assertEqual(plan['scheduled'],[])
         self.assertEqual(plan['tasks'],[])
+
+    def test_exam_answer_and_reference(self):
+        exam = dict(self.event, title='体测补考',kind='exam',deadline='',facts={'condition':'体测不及格'})
+        inbox.apply(self.b, self.rows, [exam,dict(self.event,kind='change',title='安排待通知',deadline='')])
+        state = self.b.status()
+        self.assertEqual(len(state['reference']),1)
+        item, = state['pending']
+        self.assertTrue(item['quick'])
+        result = self.b.handle('answer', dict(key=item['key'],answer='我符合',action='reply'))
+        self.assertIn('task',result)
+        self.assertEqual(result['task']['deadline'],'')
+        self.assertFalse(self.b.status()['pending'])
+
+    def test_answer_date_and_ignore(self):
+        inbox.apply(self.b,self.rows,[dict(self.event,deadline=''),dict(self.event,title='问卷',deadline='')])
+        first,second=self.b.status()['pending']
+        result=self.b.handle('answer',dict(key=first['key'],action='reply',answer='2026年12月31日提交'))
+        self.assertEqual(result['task']['deadline'],'2026-12-31')
+        self.b.handle('answer',dict(key=second['key'],action='reply',answer='我已交了'))
+        self.assertFalse(self.b.status()['pending'])
+        self.assertEqual(len(academic._handle_list({},self.path)['tasks']),1)
+
+    def test_relative_date_auto_add_and_not_unknown(self):
+        from datetime import datetime
+        rows=[dict(self.rows[0],text='明天交报告',sentAt=int(datetime(2099,12,28,10,tzinfo=academic.BEIJING).timestamp()))]
+        inbox.apply(self.b,rows,[self.event,dict(self.event,title='冲突',deadline='2099-12-30')])
+        self.assertEqual(len(self.b.status()['added']),1)
+        self.assertEqual(len(self.b.status()['pending']),1)
+
+    def test_old_lab_notice_may_still_be_upcoming(self):
+        from datetime import datetime, timedelta
+        yesterday = datetime.now(academic.BEIJING) - timedelta(days=1)
+        for i,text in enumerate(['明天实验','2099年12月31日实验','第十九周实验','今天实验']):
+            rows=[dict(self.rows[0],id=str(i),text=text,sentAt=int(yesterday.timestamp()))]
+            inbox.apply(self.b,rows,[dict(self.event,title=text,kind='lab',deadline='')])
+        state = self.b.status()
+        self.assertEqual([r['draft']['title'] for r in state['reference']],['今天实验'])
+        self.assertEqual(len(state['pending']),3)
+
+    def test_ambiguous_answer_is_not_a_confirmation(self):
+        inbox.apply(self.b,self.rows,[dict(self.event,deadline='')])
+        item, = self.b.status()['pending']
+        for text in ['明天或后天交','明天不用提交','12月25日还是12月26日']:
+            self.assertEqual(self.b.handle('answer',dict(key=item['key'],action='reply',answer=text)).get('error'),'answer_unclear')
+        self.assertIn('task',self.b.handle('answer',dict(key=item['key'],action='reply',answer='是我负责的')))
+
+    def test_quick_deadline_change_preserves_task(self):
+        inbox.apply(self.b,self.rows,[self.event])
+        inbox.apply(self.b,[dict(self.rows[0],id='y',text='延期至12月30日')],
+                    [dict(self.event,kind='change',deadline='2099-12-30')])
+        item, = self.b.status()['pending']
+        self.assertTrue(item['updateDeadline'])
+        result=self.b.handle('answer',dict(key=item['key'],action='reply',answer='确认更新截止时间'))
+        self.assertEqual(result['task']['deadline'],'2099-12-30')
+        self.assertEqual(result['task']['kind'],'homework')
+
+    def test_class_range_does_not_look_like_a_future_date(self):
+        rows=[dict(self.rows[0],text='4-6班下周实验',sentAt=1700000000)]
+        inbox.apply(self.b, rows, [dict(self.event,kind='lab',deadline='')])
+        self.assertEqual(len(self.b.status()['reference']),1)
+
+    def test_change_can_be_a_separate_reminder(self):
+        inbox.apply(self.b,self.rows,[dict(self.event,course='',kind='change',deadline='')])
+        item, = self.b.status()['pending']
+        result=self.b.handle('answer',dict(key=item['key'],action='reply',answer='明天提醒我'))
+        self.assertEqual(result['task']['kind'],'other')
+        self.assertTrue(result['task']['deadline'])
+
+    def test_later_exam_detail_suppresses_duplicate_postponement(self):
+        import questions
+        earlier=dict(self.event,title='体测复测延期',kind='change')
+        later=dict(self.event,title='体测复测',kind='exam',deadline='2099-12-29 08:00',question='适用于你吗？')
+        inbox.apply(self.b,self.rows,[earlier])
+        inbox.apply(self.b,[dict(self.rows[0],id='y',groupAlias='other',sentAt=1797910501)],[later])
+        questions.organize(self.b)
+        state=self.b.status()
+        item, = state['pending']
+        self.assertEqual(state['reference'][0]['draft']['title'],'体测复测延期')
+        self.b.handle('answer',dict(key=item['key'],action='accept',answer='确认加入'))
+        self.assertFalse(self.b.status()['pending'])

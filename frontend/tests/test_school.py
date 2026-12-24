@@ -68,7 +68,9 @@ class SchoolTest(unittest.TestCase):
                 self.assertEqual(_wait_done(school)["phase"], "done")
             self.assertFalse(school.setup(False)["ready"])
             self.assertFalse(School(path).setup()["ready"])
-            self.assertTrue(school.setup(True)["ready"])
+            self.assertFalse(school.setup(True)["ready"])
+            self.assertFalse(school.setup(False, imported=True)["ready"])
+            self.assertTrue(school.setup(True, imported=True)["ready"])
             self.assertTrue(School(path).setup()["ready"])
 
     def test_onboarding_and_skip_persist(self):

@@ -9,6 +9,7 @@ import { cx } from '../lib/cx';
 import { formatLocalDateTime } from '../lib/format';
 import { QqSyncPanel, type QqSyncPanelProps } from './QqSyncPanel';
 import { AcademicPanel, academicErrorMessage, postAcademic, type Review } from './AcademicPanel';
+import { ReviewQuestion } from './ReviewQuestion';
 import { ModelSettings } from './ModelSettings';
 
 interface SidebarProps {
@@ -44,6 +45,7 @@ interface Status {
   failed?: number;
   problem?: string;
   pending: Review[];
+  reference?: Review[];
   added?: {id:number;course:string;title:string;deadline:string}[];
   baseUrl: string;
   model: string;
@@ -128,7 +130,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
     setStarting(false);
   }
 
-  async function resolve(action: 'save'|'undo-auto'|'study', body: unknown) {
+  async function resolve(action: 'undo-auto', body: unknown) {
     if (!token) return;
     const result = await postAcademic(token,action,body);
     if (!result.ok) { setError(result.error); return; }
@@ -137,11 +139,15 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
     onTaskSaved();
   }
 
-  async function ignore(key: number) {
-    if (!token) return;
-    const result = await postAcademic(token, 'ignore', { key });
-    if (!result.ok) setError(result.error);
-    else { setItem(null); await refresh(); }
+  function question(v: Review) {
+    return <ReviewQuestion key={v.key} item={v}
+      source={`${groupName(v.message)} · ${formatLocalDateTime(v.message.sentAt)}`}
+      onEdit={() => setItem(v)} onAnswer={async (answer, action) => {
+        if (!token) return;
+        const result = await postAcademic(token, 'answer', {key:v.key, answer, action});
+        if (!result.ok) throw new Error(result.error);
+        await refresh(); onTaskSaved();
+      }}/>;
   }
 
   const running = starting || status?.running;
@@ -245,18 +251,14 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
               if (!result.ok) throw new Error(academicErrorMessage(result.error));
               await refresh(); onTaskSaved();
             }}/>}
-            {!pending.length && !status?.study && <p className="py-4 text-center text-muted">暂无需要你回答的问题</p>}
-            {pending.map(v => <div className="flex items-center gap-3 py-2" key={v.key}>
-              <button className="min-w-0 flex-1 rounded-lg p-2 text-left hover:bg-canvas" onClick={() => setItem(v)}>
-                {v.question && <span className="mb-1 block text-xs text-accent-strong">{v.question}</span>}
-                <span className="block truncate font-medium">{v.draft.title || v.message.text}</span>
-                <span className="mt-1 block truncate text-xs text-muted">{v.draft.course || '课程待补充'} · {v.draft.deadline ? '截止或安排 '+v.draft.deadline : '时间待确认'}</span>
-                <span className="mt-1 block truncate text-xs text-muted">{groupName(v.message)} · 收到于 {formatLocalDateTime(v.message.sentAt)}</span>
-              </button>
-              {v.quick && <button className="rounded-lg bg-accent-soft p-2 text-xs text-accent-strong" onClick={()=>resolve('save', {message:v.message,draft:v.draft,facts:v.facts})}>加入待办</button>}
-              {status?.study && v.quick && v.draft.deadline && <button className="p-2 text-xs text-muted" onClick={()=>resolve('study',{answer:'delegate',key:v.key,course:v.draft.course,term:status.study?.term})}>这次由组员负责</button>}
-              <button className="p-2 text-xs text-muted hover:text-danger" onClick={() => ignore(v.key)}>{v.question?'无需处理':'忽略'}</button>
-            </div>)}
+            <section className="space-y-3 py-3">
+              {pending.length ? <><h3 className="text-sm font-semibold">需要你回答 · {pending.length}</h3>{pending.map(question)}</>
+                : <p className="text-center text-muted">没有需要确认的群消息</p>}
+            </section>
+            {!!status?.reference?.length && <details className="py-3">
+              <summary className="cursor-pointer text-ink-soft">历史安排与参考消息 · {status.reference.length}</summary>
+              <div className="mt-3 space-y-3">{status.reference.map(question)}</div>
+            </details>}
             {!!status?.added?.length && <section className="pt-4">
               <h3 className="mb-2 font-semibold">已自动加入 · {status.added.length}</h3>
               <p className="mb-2 text-xs text-muted">无需逐项确认。仅未编辑且未完成的事务可撤销。</p>

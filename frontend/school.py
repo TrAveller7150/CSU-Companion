@@ -74,12 +74,12 @@ class School:
                 "synced_at TEXT NOT NULL)"
             )
 
-    def setup(self, online=None):
+    def setup(self, online=None, imported=False):
         with self._lock:
             self._init_db()
             with closing(self._connect()) as db, db:
                 keys = {r[0] for r in db.execute("SELECT key FROM school_meta WHERE value='1'")}
-                if online and 'verified' in keys and not self._running and not self._pending:
+                if online and imported and 'verified' in keys and not self._running and not self._pending:
                     db.execute("INSERT OR REPLACE INTO school_meta VALUES('ready','1')")
                     keys.add('ready')
                 return dict(ready='ready' in keys, online=bool(online))

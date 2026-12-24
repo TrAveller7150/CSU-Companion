@@ -31,3 +31,22 @@ class ImageTest(unittest.TestCase):
                 qq_images.scan(b,'a','g',{'copy.jpg':1797838623},None)
             self.assertFalse(b.status()['pending'])
             self.assertEqual(len(academic._handle_list({},path)['tasks']),1)
+
+    def test_clear_report_auto_add_and_undo(self):
+        from datetime import datetime, timedelta
+        import questions
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/'db'
+            timetable._timetable(path,dict(firstMonday='2026-09-07',courses=[{'course':'甲课程'}]))
+            b = batch.Batch(SimpleNamespace(academic_db_path=path))
+            now = datetime.now(academic.BEIJING)
+            due = (now + timedelta(days=2)).date()
+            text = f'甲课程 {due.month}月{due.day}日前提交实验报告'
+            with patch('qq_images.read',return_value=text):
+                qq_images.scan(b,'a','g',{'a.jpg':int(now.timestamp())},None)
+            questions.organize(b)
+            task, = b.status()['added']
+            self.assertEqual(task['deadline'],due.isoformat())
+            b.handle('undo-auto',task)
+            questions.organize(b)
+            self.assertFalse(b.status()['added'])

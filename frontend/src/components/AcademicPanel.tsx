@@ -58,6 +58,8 @@ export interface Review {
   facts?: Record<string,string>;
   question?: string;
   quick?: boolean;
+  delegate?: boolean;
+  updateDeadline?: boolean;
   key: number;
   message: AcademicMessagePayload;
   draft: AcademicDraft;
@@ -120,6 +122,8 @@ const MAJOR_PERIOD_TIMES = [
 const INPUT_CLASS =
   'focus-ring w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-[11.5px] text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent-line';
 const ACADEMIC_ERROR_MESSAGES: Record<string, string> = {
+  answer_unclear: '还不能确定你的意思。可以回答“我符合”“不需要”，或补充日期和节次。未修改任何安排。',
+  review_conflict: '这条通知涉及变更，请通过手动修正确认要更新的安排。',
   invalid_message: '消息格式无效，无法提取或保存。',
   invalid_draft: '事务草稿格式无效。',
   invalid_deadline: '截止时间需为 YYYY-MM-DD 或 YYYY-MM-DD HH:MM。',

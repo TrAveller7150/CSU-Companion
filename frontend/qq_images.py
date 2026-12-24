@@ -93,4 +93,8 @@ def scan(batch,account,group,images,service):
 
 
 def start(batch, account, group, images):
-    threading.Thread(target=scan,args=(batch,account,group,images,batch.server.qq_service),daemon=True).start()
+    def process():
+        import questions
+        scan(batch,account,group,images,batch.server.qq_service)
+        questions.organize(batch)
+    threading.Thread(target=process,daemon=True).start()

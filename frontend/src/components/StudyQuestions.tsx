@@ -28,8 +28,7 @@ export function StudyQuestions({ context, submit }: { context: StudyContext; sub
 
   return (
     <section aria-busy={busy} className="space-y-3 text-ink">
-      <div className="rounded-xl border border-line bg-white p-3 sm:p-4">
-        {course ? <>
+      {course && <div className="rounded-xl border border-line bg-white p-3 sm:p-4">
           <p className="text-[11px] font-medium text-accent-strong">本学期 · 仅本门课</p>
           <h3 className="mt-0.5 break-words text-sm font-semibold leading-6">《{course}》需要单独交实验报告吗？</h3>
           <p className="mt-1 text-xs leading-5 text-muted">{context.hints?.[course] || '未找到明确截止时间，确认后将标记为时间待定'}</p>
@@ -41,11 +40,10 @@ export function StudyQuestions({ context, submit }: { context: StudyContext; sub
             <button type="button" disabled={busy} onClick={() => void send({ course, answer: 'later' })} className={btn}>稍后</button>
           </div>
           <p className="mt-2 text-[11px] leading-5 text-muted">回答仅适用于本学期这门课。选“稍后”会在明天再问。</p>
-        </> : <p className="text-xs text-muted">暂无待确认的课程问题。</p>}
-      </div>
+      </div>}
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}
 
-      <div className="rounded-xl border border-line bg-white p-3">
+      <div className="py-1">
         <button type="button" aria-expanded={open} onClick={() => setOpen(v => !v)} className="focus-ring flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-xs font-semibold text-ink-soft hover:bg-canvas">
           本学期的个人记忆<ChevronDown size={15} className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>

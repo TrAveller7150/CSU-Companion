@@ -185,11 +185,11 @@ class AcademicLauncherIntegrationTests(unittest.TestCase):
                 self.assertTrue(self.server.batch.lock.acquire(timeout=3))
                 self.server.batch.lock.release()
             self.assertEqual(post.call_count, 1)
-        item, = self.request("status", {})[1]["pending"]
+        item, = self.request("status", {})[1]["reference"]
         self.assertEqual(item["draft"]["deadline"], "2025-03-05")
         self.assertNotIn("23:59", item["draft"]["deadline"])
         self.assertTrue(self.request("ignore", {"key": item["key"]})[1]["ignored"])
-        self.assertEqual(self.request("status", {})[1]["pending"], [])
+        self.assertEqual(self.request("status", {})[1]["reference"], [])
 
     def test_extract_save_list_history_direct_objects_with_temp_db(self) -> None:
         reply = model_reply(draft())

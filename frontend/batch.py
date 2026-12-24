@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 import academic
 import llama_wrapper
 import inbox
+import questions
 import study
 
 
@@ -37,8 +38,6 @@ CREATE TABLE IF NOT EXISTS analysis (
     PRIMARY KEY(account, grp, mid));
 CREATE TABLE IF NOT EXISTS analysis_state (name TEXT PRIMARY KEY, value BLOB);
 '''
-UNSAVED = '''NOT EXISTS (SELECT 1 FROM history h WHERE h.account_alias=a.account
-    AND h.group_alias=a.grp AND h.message_id=a.mid)'''
 
 
 def identity(m):
@@ -98,7 +97,8 @@ class Batch:
                 "SELECT t.id,t.title,t.course,t.deadline FROM tasks t JOIN auto_added a ON a.task_id=t.id "
                 "LEFT JOIN placements p ON p.task_id=t.id WHERE version=1 AND COALESCE(p.done,0)=0 ORDER BY t.id DESC")]
             pending = [dict(json.loads(row[1]), key=row[0]) for row in db.execute(
-                f'SELECT rowid,result FROM analysis a WHERE result IS NOT NULL AND {UNSAVED} ORDER BY rowid')]
+                f'SELECT rowid,result FROM analysis a WHERE result IS NOT NULL AND {questions.UNSAVED} ORDER BY rowid')]
+            pending, reference = questions.classify(pending)
             context = study.context(db)
             if context:
                 reports = {p["draft"].get("course") for p in pending if "实验报告" in p["draft"].get("title","")}
@@ -111,13 +111,15 @@ class Batch:
             config = self.config()
         except academic._ApiError:
             config = dict(baseUrl='', model='', apiKey='')
-        return dict(self.progress, running=self.lock.locked(), pending=pending, added=added, study=context, images=self.images,
+        return dict(self.progress, running=self.lock.locked(), pending=pending, reference=reference, added=added, study=context, images=self.images,
                     baseUrl=config['baseUrl'], model=config['model'], hasKey=bool(config['apiKey']))
 
     def handle(self, action, body):
         try:
             if action == 'status':
                 return self.status()
+            if action == 'answer':
+                return questions.answer(self, body)
             if action == 'undo-auto':
                 with closing(self.connect()) as db, db:
                     removed = db.execute('DELETE FROM tasks WHERE id=? AND version=1 '
@@ -196,6 +198,7 @@ class Batch:
                                 self.progress.update(problem=exc.code, failed=self.progress['failed']+len(block))
                                 if exc.code == 'model_auth':
                                     return
+                    questions.organize(self)
                     return
                 for m in sorted(unique.values(), key=lambda x: float(x['sentAt'])):
                     if self.stop.is_set():
@@ -238,6 +241,10 @@ class Batch:
             self.lock.release()
 
     def schedule(self):
+        try:
+            questions.organize(self)
+        except Exception:
+            self.progress['problem'] = 'storage_error'
         while not self.stop.is_set():
             self.tick(datetime.now(academic.BEIJING))
             self.stop.wait(60)

@@ -42,7 +42,7 @@ MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
 API_ROUTE_PREFIX = "/api/"
 MAX_API_BODY_BYTES = 8192
 MAX_ACADEMIC_BODY_BYTES = 64 * 1024
-BATCH_ACTIONS = ("status", "run", "configure", "ignore", "undo-auto", "study")
+BATCH_ACTIONS = ("answer", "status", "run", "configure", "ignore", "undo-auto", "study")
 import planner
 
 ACADEMIC_ACTIONS = (
@@ -686,8 +686,16 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
             import screenshots
             result = screenshots.handle(action, body, server)
         elif action in ('setup-status', 'setup-finish'):
-            online = qq_login(server.qq_service, False)['online'] if action == 'setup-finish' else None
-            result = server.school.setup(online)
+            result = server.school.setup()
+            if action == 'setup-finish' and not result['ready']:
+                try:
+                    overview = server.qq_service.overview()
+                    account = (overview.get('account') or {}).get('id')
+                    imported = any(r['accountId'] == account and r['messageCount'] > 0
+                                   for r in overview['synced'])
+                    result = server.school.setup(overview['online'], imported)
+                except qq_sync.SyncError:
+                    result = dict(ready=False, online=False)
         elif action.startswith('school-'):
             result = server.school.handle(action, body)
         elif action in ('review-plan','accept-review'):
