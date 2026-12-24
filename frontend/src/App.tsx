@@ -1,3 +1,4 @@
+import { Setup } from './components/Setup';
 import { Dashboard } from './components/Dashboard';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
@@ -54,6 +55,14 @@ interface SyncUiState {
 }
 
 export default function App() {
+  const [token] = useState(() => isTauriRuntime() ? null : readSnapshotTokenFromHash(window.location.hash));
+  const [ready, setReady] = useState(false);
+  const enter = useCallback(() => setReady(true), []);
+  if (token && !ready) return <Setup token={token} onReady={enter}/>;
+  return <Workspace/>;
+}
+
+function Workspace() {
   const isTauri = isTauriRuntime();
   const [workspace, setWorkspace] = useState(createEmptyWorkspace);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
@@ -81,6 +90,7 @@ export default function App() {
   const [revision, setRevision] = useState(0);
   const refreshPlan = useCallback(() => setRevision(n => n + 1), []);
   const home = mobilePane === 'home' && launcherToken !== null;
+  const [syncVersion, setSyncVersion] = useState(0);
   const [pendingCount, setPendingCount] = useState(0);
   const calendar = mobilePane === 'calendar' && launcherToken !== null;
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -300,6 +310,7 @@ export default function App() {
         return;
       }
       const data = result.result;
+      if (data.summary.added > 0) setSyncVersion(n => n + 1);
       try {
         const outcome = importQQFiles(workspace, [
           { fileName: data.fileName, text: JSON.stringify(data.package) },
@@ -503,6 +514,7 @@ export default function App() {
           home={home} onHome={() => setMobilePane('home')} onPending={setPendingCount}
           calendar={calendar}
           onCalendar={() => setMobilePane('calendar')}
+          syncVersion={syncVersion}
           onTaskSaved={refreshPlan}
           stats={stats}
           sources={sources}

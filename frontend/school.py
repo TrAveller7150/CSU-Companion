@@ -54,6 +54,7 @@ class School:
         self._needs_confirm = False
         self._pending = None
         self._initialized = False
+        self._verified = False
         self._grade_note = ""
 
     def _connect(self):
@@ -72,6 +73,16 @@ class School:
                 "score TEXT NOT NULL, credits TEXT NOT NULL, "
                 "synced_at TEXT NOT NULL)"
             )
+
+    def setup(self, online=None):
+        with self._lock:
+            self._init_db()
+            with closing(self._connect()) as db, db:
+                keys = {r[0] for r in db.execute("SELECT key FROM school_meta WHERE value='1'")}
+                if online and 'verified' in keys and not self._running and not self._pending:
+                    db.execute("INSERT OR REPLACE INTO school_meta VALUES('ready','1')")
+                    keys.add('ready')
+                return dict(ready='ready' in keys, online=bool(online))
 
     def _onboarding(self):
         with closing(self._connect()) as db:
@@ -148,6 +159,7 @@ class School:
         }
         return {
             "onboarding": not raw and self._onboarding(),
+            "verified": self._verified,
             "running": self._running,
             "phase": self._phase,
             "message": self._message + self._grade_note,
@@ -163,6 +175,8 @@ class School:
         with self._lock:
             if not self._initialized:
                 self._init_db()
+                with closing(self._connect()) as db:
+                    self._verified = bool(db.execute("SELECT 1 FROM school_meta WHERE key='verified'").fetchone())
                 self._initialized = True
             if action == "school-skip":
                 if self._pending:
@@ -270,6 +284,9 @@ class School:
             self._message = "课表已更新。"
         self._pending = None
         self._needs_confirm = False
+        with closing(self._connect()) as db, db:
+            db.execute("INSERT OR REPLACE INTO school_meta VALUES('verified','1')")
+        self._verified = True
         self._phase = "done"
 
     def _apply(self, body):

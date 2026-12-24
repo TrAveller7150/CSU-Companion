@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Loader2, X } from 'lucide-react';
 import { postAcademic } from './AcademicPanel';
 interface Grade { semester: string; course: string; score: string; credits: string }
-interface Status { onboarding: boolean; running: boolean; phase: string; message: string; semester: string; courseCount: number; updated: string; grades: Grade[]; needsMonday?: boolean; needsConfirm?: boolean }
+interface Status { verified: boolean; running: boolean; phase: string; message: string; semester: string; courseCount: number; updated: string; grades: Grade[]; needsMonday?: boolean; needsConfirm?: boolean }
 const BTN = 'focus-ring inline-flex items-center justify-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1.5 text-[11px] font-medium text-ink-soft hover:bg-[#f5f5fa] disabled:opacity-50';
 const PRIMARY = 'primary-button focus-ring inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs text-white disabled:opacity-50';
 const INPUT = 'focus-ring w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs text-ink outline-none';
 const CELL = 'px-2 py-1.5';
-export function SchoolSync({ token, onSaved }: { token: string; onSaved: () => void }) {
+export function SchoolSync({ token, onSaved, required = false }: { token: string; required?: boolean; onSaved: () => void }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -16,7 +16,6 @@ export function SchoolSync({ token, onSaved }: { token: string; onSaved: () => v
   const [gradesOpen, setGradesOpen] = useState(false);
   const [term, setTerm] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
-  const autoShown = useRef(false);
   const refreshNeeded = useRef(false);
   useEffect(() => {
     let alive = true;
@@ -25,10 +24,10 @@ export function SchoolSync({ token, onSaved }: { token: string; onSaved: () => v
       if (!result.ok) { setError(result.error); return; }
       setStatus(result.data);
       if (result.data.running) refreshNeeded.current = true;
-      if (result.data.onboarding && !autoShown.current) { autoShown.current = true; setOpen(true); }
+      if (required && result.data.verified) refreshNeeded.current = true;
     });
     return () => { alive = false; };
-  }, [token]);
+  }, [token, required]);
   useEffect(() => {
     const el = dialog.current;
     if (open && el && !el.open) el.showModal?.();
@@ -48,8 +47,11 @@ export function SchoolSync({ token, onSaved }: { token: string; onSaved: () => v
   }, [token, status?.running, status?.needsMonday, status?.needsConfirm]);
   useEffect(() => {
     if (!status || !refreshNeeded.current) return;
-    if (!status.running && !status.needsMonday && !status.needsConfirm) { refreshNeeded.current = false; onSaved(); }
-  }, [status, onSaved]);
+    if (!status.running && !status.needsMonday && !status.needsConfirm) {
+      refreshNeeded.current = false;
+      if (!required || status.verified) onSaved();
+    }
+  }, [status, onSaved, required]);
   async function start() {
     if (busy || status?.running) return;
     setBusy(true); setError('');
@@ -69,7 +71,7 @@ export function SchoolSync({ token, onSaved }: { token: string; onSaved: () => v
   }
   function skip() {
     setOpen(false); setError(''); setGradesOpen(false); setFirstMonday('');
-    if (status?.running || !status?.onboarding && !status?.needsConfirm && !status?.needsMonday) return;
+    if (status?.running || !status?.needsConfirm && !status?.needsMonday) return;
     refreshNeeded.current = false;
     void postAcademic<Status>(token, 'school-skip', {}).then(result => {
       if (result.ok) setStatus(result.data);
@@ -83,31 +85,20 @@ export function SchoolSync({ token, onSaved }: { token: string; onSaved: () => v
   const summary = !status ? '正在读取导入记录…' : status.updated
     ? `上次导入 ${status.updated} · ${status.semester || '学期未定'} · ${status.courseCount} 门课`
     : status.courseCount > 0 ? `已导入 ${status.semester || '课表'} · ${status.courseCount} 门课` : '尚未导入教务课表';
-  return (
-    <>
-      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-[11px] text-muted">
-        {error && !open ? <span role="alert" className="text-danger">{error}</span> : null}
-        <span className="min-w-0 text-right">{status?.running ? '教务同步中…' : status?.needsConfirm || status?.needsMonday ? '课表等待确认' : summary}</span>
-        <button type="button" className={BTN} onClick={() => { setOpen(true); setError(''); setGradesOpen(false); }}>教务同步</button>
-      </div>
-      <dialog aria-label="教务同步" ref={dialog} onCancel={event => { event.preventDefault(); skip(); }} onClick={event => { if (event.target === dialog.current) skip(); }} className="m-auto max-h-[90dvh] w-[min(520px,94vw)] overflow-y-auto rounded-2xl border border-line bg-white p-5 text-sm text-ink shadow-xl backdrop:bg-slate-900/25">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="text-[15px] font-semibold">教务同步</h2>
-          <button type="button" aria-label="关闭" onClick={skip} className="focus-ring rounded-md p-1 text-muted hover:text-ink"><X size={18} /></button>
-        </div>
+  const content = <>
         {status?.message ? (
           <div role="status" className="mb-3 flex items-start gap-2 rounded-lg bg-canvas px-3 py-2 text-xs leading-5 text-ink-soft">
             {status.running ? <Loader2 size={14} className="mt-0.5 shrink-0 animate-spin" /> : null}
             <span className="break-words">{status.message}</span>
           </div>
         ) : null}
-        {!status ? <p className="text-xs leading-5 text-ink-soft">正在读取教务导入记录…</p> : status.needsMonday || status.needsConfirm ? (
+        {!status ? <p className="text-xs leading-5 text-ink-soft">{error || '正在读取教务导入记录…'}{error && <button className={BTN} onClick={()=>window.location.reload()}>重试</button>}</p> : status.needsMonday || status.needsConfirm ? (
           <>
             {status.needsMonday ? <label className="mb-3 block text-xs text-ink-soft"><span className="mb-1 block">第 1 周周一</span><input type="date" value={firstMonday} onChange={event => { setFirstMonday(event.target.value); setError(''); }} disabled={busy} className={INPUT} /></label> : null}
             {status.needsConfirm ? <p className="mb-3 rounded-lg border border-[#f1dfc7] bg-[#fffaf1] px-3 py-2 text-xs leading-5 text-warn">学校课表有变化。替换后，原来的单次调课和停课将不再生效。</p> : null}
             {error ? <p role="alert" className="mb-3 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">{error}</p> : null}
             <div className="flex flex-wrap items-center justify-end gap-2">
-              <button type="button" className={BTN} onClick={skip}>稍后</button>
+              {!required && <button type="button" className={BTN} onClick={skip}>稍后</button>}
               <button type="button" className={PRIMARY} onClick={() => void apply()} disabled={busy || (status.needsMonday && !firstMonday)}>{status.needsConfirm ? '替换现有课表' : '应用课表'}</button>
             </div>
           </>
@@ -117,8 +108,8 @@ export function SchoolSync({ token, onSaved }: { token: string; onSaved: () => v
             <p className="mt-2 text-xs leading-5 text-ink-soft">自动下载课表并查询成绩和学分后，登录窗口会关闭。成绩仅保存在本机，不发送给模型。</p>
             {error ? <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">{error}</p> : null}
             <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-              <button type="button" className={BTN} onClick={skip}>稍后</button>
-              <button type="button" className={PRIMARY} onClick={() => void start()} disabled={busy || status.running}>{status.running ? <Loader2 size={14} className="animate-spin" /> : null}登录中南大学教务</button>
+              {!required && <button type="button" className={BTN} onClick={skip}>稍后</button>}
+              <button type="button" className={PRIMARY + (required ? ' w-full min-h-11 text-sm' : '')} onClick={() => void start()} disabled={busy || status.running}>{status.running ? <Loader2 size={14} className="animate-spin" /> : null}{status.running ? '正在同步教务…' : '登录中南大学教务'}</button>
             </div>
           </>
         )}
@@ -146,6 +137,24 @@ export function SchoolSync({ token, onSaved }: { token: string; onSaved: () => v
             ) : null}
           </div>
         ) : null}
+  </>;
+  if (required && status?.verified && !status.running && !status.needsMonday && !status.needsConfirm) {
+    return <p className="text-sm text-good">已导入 {status.courseCount} 门课程，读取 {grades.length} 条成绩。</p>;
+  }
+  if (required) return content;
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white px-4 py-3 text-xs text-ink-soft">
+        {error && !open ? <span role="alert" className="text-danger">{error}</span> : null}
+        <span className="min-w-0 text-right">{status?.running ? '教务同步中…' : status?.needsConfirm || status?.needsMonday ? '课表等待确认' : summary}</span>
+        <button type="button" className={PRIMARY} onClick={() => { setOpen(true); setError(''); setGradesOpen(false); }}>登录教务 / 查看成绩</button>
+      </div>
+      <dialog aria-label="教务同步" ref={dialog} onCancel={event => { event.preventDefault(); skip(); }} onClick={event => { if (event.target === dialog.current) skip(); }} className="m-auto max-h-[90dvh] w-[min(520px,94vw)] overflow-y-auto rounded-2xl border border-line bg-white p-5 text-sm text-ink shadow-xl backdrop:bg-slate-900/25">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="text-[15px] font-semibold">教务同步</h2>
+          <button type="button" aria-label="关闭" onClick={skip} className="focus-ring rounded-md p-1 text-muted hover:text-ink"><X size={18} /></button>
+        </div>
+        {content}
       </dialog>
     </>
   );

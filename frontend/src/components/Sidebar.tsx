@@ -16,6 +16,7 @@ interface SidebarProps {
   setPanel: (panel: 'settings' | 'review' | 'screenshot' | null) => void;
   home: boolean;
   onHome: () => void;
+  syncVersion: number;
   onPending: (count: number) => void;
   calendar: boolean;
   onCalendar: () => void;
@@ -50,7 +51,7 @@ interface Status {
 }
 
 export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImport, busy,
-  sync, token, messages, groupsOpen, setGroupsOpen, groupName,
+  syncVersion, sync, token, messages, groupsOpen, setGroupsOpen, groupName,
   panel, setPanel, home, onHome, onPending, calendar, onCalendar, onTaskSaved }: SidebarProps) {
   const [status, setStatus] = useState<Status>();
   const [item, setItem] = useState<Review | null>(null);
@@ -60,6 +61,8 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
   const dialog = useRef<HTMLDialogElement>(null);
   const sequence = useRef(0);
   const wasRunning = useRef(false);
+  const processedSync = useRef(0);
+  const [outcome, setOutcome] = useState('');
   const refresh = useCallback(async () => {
     if (!token) return;
     const request = ++sequence.current;
@@ -68,7 +71,12 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
     if (result.ok) {
       setStatus(result.data);
       onPending(result.data.pending.length + (result.data.study?.questions.length ?? 0));
-      if (wasRunning.current && !result.data.running) onTaskSaved();
+      if (wasRunning.current && !result.data.running) {
+        onTaskSaved();
+        const {done, total, failed, problem} = result.data;
+        setOutcome(problem || failed ? `AI 分析未完成 · ${problem ? academicErrorMessage(problem) : `${failed} 条待重试`}`
+          : total ? `AI 分析完成 · 已处理 ${done} 条消息` : '没有待分析的新消息');
+      }
       wasRunning.current = result.data.running;
     }
     else setError(result.error);
@@ -90,16 +98,32 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
     setItem(null);
   }
 
-  async function run() {
+  useEffect(() => {
+    if (!outcome) return;
+    const timer = window.setTimeout(() => setOutcome(''), 7000);
+    return () => window.clearTimeout(timer);
+  }, [outcome]);
+
+  useEffect(() => {
+    if (!token || !status || starting || status.running || processedSync.current === syncVersion) return;
+    processedSync.current = syncVersion;
+    void run(true);
+  }, [syncVersion, token, status, starting]);
+
+  async function run(automatic = false) {
     if (!token || !status || starting || status.running) return;
-    if (messages.length && status.hasKey && !window.confirm(`同时将离线导入的新增消息正文与时间发送至 ${status.baseUrl}？`)) return;
+    if (!automatic && messages.length && status.hasKey && !window.confirm(`同时将离线导入的新增消息正文与时间发送至 ${status.baseUrl}？`)) return;
+    setOutcome('');
     setStarting(true);
     setError('');
     setFeedback('');
-    const result = await postAcademic(token, 'run', { messages: messages.map(({ id, text, accountAlias, groupAlias, sentAt }) =>
+    const result = await postAcademic(token, 'run', { messages: automatic ? [] : messages.map(({ id, text, accountAlias, groupAlias, sentAt }) =>
       ({ id, text, accountAlias, groupAlias, sentAt })) });
-    if (!result.ok) setError(result.error);
-    wasRunning.current = true;
+    if (!result.ok) {
+      if (automatic && result.error === academicErrorMessage('batch_busy')) processedSync.current = syncVersion - 1;
+      else { setError(result.error); setOutcome(result.error); }
+    }
+    wasRunning.current = result.ok;
     await refresh();
     setStarting(false);
   }
@@ -122,6 +146,18 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
 
   const running = starting || status?.running;
   const pending = status?.pending ?? [];
+  const activity = running || outcome ? (
+    <div role="status" aria-live="polite" className="flex items-center gap-3 rounded-xl border border-accent-line bg-accent-soft px-4 py-3 text-sm font-medium text-accent-strong shadow-lg">
+      <Sparkles size={19} className={running ? 'shrink-0 animate-pulse' : 'shrink-0'}/>
+      <div className="min-w-0 flex-1">
+        {running ? <>
+          <div>{starting ? '正在准备 AI 分析…' : 'AI 正在分析新增消息'}{!starting && !!status?.total && ` · ${status.done ?? 0} / ${status.total}`}</div>
+          <progress aria-label="分析进度" className="mt-2 block h-1.5 w-full accent-accent" max={status?.total || 1} value={!starting && status?.total ? (status.done ?? 0) + (status.failed ?? 0) : undefined}/>
+        </> : outcome}
+      </div>
+      {!running && <button aria-label="关闭分析提示" onClick={() => setOutcome('')}><X size={16}/></button>}
+    </div>
+  ) : null;
   const row = 'focus-ring flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left hover:bg-white/80';
   return (
     <aside className="sidebar-surface flex h-full min-h-0 w-full flex-col border-r border-line text-ink-soft">
@@ -147,10 +183,10 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           <button className={row} onClick={() => setPanel('review')}>
             <Inbox size={16} />分析结果<span className="ml-auto rounded-md bg-accent-soft px-2 text-accent-strong">{pending.length + (status?.study?.questions.length ?? 0)}</span>
           </button>
-          <button className={cx(row, 'disabled:opacity-60')} disabled={running || !status} onClick={run}>
+          <button className={cx(row, 'disabled:opacity-60')} disabled={running || !status} onClick={()=>void run()}>
             <Sparkles size={16} />{running ? `提取中 ${status?.done ?? 0} / ${status?.total ?? 0}` : '提取全部新增消息'}
           </button>
-          <p className="px-3 pt-1 text-xs leading-5 text-muted">运行时每天 20:00 提取已同步消息</p>
+          <p className="px-3 pt-1 text-xs leading-5 text-muted">同步后自动分析，每天 20:00 补查</p>
           {!running && status?.done !== undefined && <p role="status" className="px-3 text-xs leading-5 text-muted">
             {status.total ? `已处理 ${status.done} 条` : '没有新增消息'}{status.failed ? ` · ${status.failed} 条待重试` : ''}
           </p>}
@@ -171,6 +207,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           <Settings2 size={17} />模型与 API Key
         </button>
       </div>
+      {activity && !panel && !groupsOpen && createPortal(<div className="fixed inset-x-4 bottom-5 z-50 mx-auto max-w-md">{activity}</div>, document.body)}
       {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}
         className="m-auto max-h-[90dvh] w-[560px] max-w-[94vw] overflow-y-auto rounded-2xl border border-line bg-white text-ink shadow-xl backdrop:bg-slate-900/25">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white px-5 py-3">
@@ -181,7 +218,13 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           {panel === 'screenshot' && token && status && <ScreenshotImport token={token}
             destination={status.hasKey ? status.baseUrl : ''}
             onReview={review => { setItem(review); setPanel('review'); }} />}
-          {groupsOpen && sync && <QqSyncPanel {...sync} />}
+          {activity && (panel || groupsOpen) && <div className="mb-4">{activity}</div>}
+          {groupsOpen && sync && <>
+            <p className="mb-3 rounded-lg bg-canvas px-3 py-2 text-xs leading-5 text-ink-soft">
+              同步后自动分析所有已同步群的未处理消息。{status?.hasKey ? `正文和发送时间将发往 ${status.baseUrl}，可能产生费用。` : '使用本地模型。'}
+            </p>
+            {status ? <QqSyncPanel {...sync} /> : <p>{error || '正在检查模型配置…'}</p>}
+          </>}
           {panel === 'settings' && <>
             {token && status ? <ModelSettings token={token} status={status} onSaved={() => {
               void refresh(); setFeedback('模型设置已保存'); setError(''); close();

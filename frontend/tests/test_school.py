@@ -54,6 +54,23 @@ def _wait_done(school, timeout=2.0):
 
 
 class SchoolTest(unittest.TestCase):
+    def test_setup_requires_verified_school_and_online_qq(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "school.db"
+            school = School(path)
+            school.handle("school-skip", {})
+            self.assertFalse(school.setup(True)["ready"])
+            timetable._timetable(path, dict(_parsed(), firstMonday="2026-09-07"))
+            self.assertFalse(school.setup(True)["ready"])
+            with mock.patch.object(timetable, "parse_timetable_xls", return_value=_parsed()), \
+                    _fake_fetch((b"raw", None)):
+                school.handle("school-start", {})
+                self.assertEqual(_wait_done(school)["phase"], "done")
+            self.assertFalse(school.setup(False)["ready"])
+            self.assertFalse(School(path).setup()["ready"])
+            self.assertTrue(school.setup(True)["ready"])
+            self.assertTrue(School(path).setup()["ready"])
+
     def test_onboarding_and_skip_persist(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "school.db"
