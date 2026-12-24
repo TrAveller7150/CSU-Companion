@@ -168,6 +168,17 @@ class QqSyncServiceTests(unittest.TestCase):
         with mock.patch.object(client, "call", side_effect=qq_sync._onebot_protocol_error()):
             self.assertEqual(client.recent_group_times("test"), {})
 
+    def test_forward_timezone_upgrade(self):
+        old = message("a",999_800,"【转发 · 2026-12-18 04:30】上机通知")
+        new = message("a",999_800,"【转发 · 2026-12-18 20:30】上机通知")
+        bad = message("a",999_800,"【转发 · 2026-12-18 20:30】其他内容")
+        service = self.make_service(FakeBatchFactory([[old],[new],[bad]]),FakeOneBot(),[1_000_000])
+        service.sync_group("20001")
+        self.assertEqual(service.sync_group("20001")["summary"]["duplicates"],1)
+        self.assertEqual(service.bootstrap()["packages"][0]["package"]["messages"],[new])
+        with self.assertRaises(qq_sync.SyncError):
+            service.sync_group("20001")
+
     def test_sync_restart_incremental_and_bootstrap(self) -> None:
         now = [1_000_000]
         first = message("a", 999_800, "第一条")

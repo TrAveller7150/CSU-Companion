@@ -7,7 +7,7 @@ import re
 import sqlite3
 import sys
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/notice-hub"))
@@ -62,10 +62,10 @@ class HistoryClient(NapCatClient):
                     if not text:
                         continue
                     original = str(node.get("time") or "")
-                    stamp = datetime.fromtimestamp(int(original)).strftime("%Y-%m-%d %H:%M") if original.isdecimal() and len(original)==10 else ""
+                    stamp = datetime.fromtimestamp(int(original),timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M") if original.isdecimal() and len(original)==10 else ""
                     label = f"转发 · {stamp}" if stamp else "转发 · 原时间未知"
                     batch.insert_message(msg_id=f"forward:{parent.get('message_id')}:{resource}:{index}", group_id=batch.group,
-                                         ts=datetime.fromtimestamp(sent).isoformat(), content=f"【{label}】{text}")
+                                         ts=datetime.fromtimestamp(sent,timezone.utc).isoformat(), content=f"【{label}】{text}")
 
     def group_history(self, group_id, count, message_seq=None):
         payload = dict(group_id=str(group_id), count=min(count, 50), reverse_order=True)

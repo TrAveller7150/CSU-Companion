@@ -22,6 +22,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping
 
+_FORWARD_LABEL = re.compile(r"^【转发 · \d{4}-\d{2}-\d{2} \d{2}:\d{2}】")
 ONEBOT_HOST = "127.0.0.1"
 ONEBOT_PORT = 13001
 ONEBOT_TIMEOUT_SECONDS = 10
@@ -704,7 +705,14 @@ class QqSyncService:
                     pair = (int(message["sentAt"]), message["text"])
                     if message_id in existing_messages:
                         if existing_messages[message_id] != pair:
-                            raise _conflict_error()
+                            old_time,old_text = existing_messages[message_id]
+                            if (old_time != pair[0] or not _FORWARD_LABEL.match(old_text)
+                                    or not _FORWARD_LABEL.match(pair[1])
+                                    or _FORWARD_LABEL.sub('',old_text) != _FORWARD_LABEL.sub('',pair[1])):
+                                raise _conflict_error()
+                            connection.execute('UPDATE qq_sync_messages SET text=? WHERE account_id=? AND group_id=? AND message_id=?',
+                                               (pair[1],account_id,group_id,message_id))
+                            merged[message_id] = pair
                         duplicates += 1
                         continue
                     merged[message_id] = pair

@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -124,8 +125,37 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(self.b.handle('run', {'messages': [None]})['error'], 'invalid_message')
         self.assertFalse(self.b.lock.locked())
 
+    def test_configure_validates_and_keeps_old_config(self):
+        old = dict(baseUrl='https://api.deepseek.com', model='old-model', apiKey='old-key')
+        reply = {'choices': [{'message': {'content': '{"ok":true}'}}]}
+        with patch('batch.protect', side_effect=lambda data, *_: data), \
+                patch('academic._post_json', return_value=reply) as post:
+            self.assertTrue(self.b.handle('configure', dict(old, consent=True))['saved'])
+            url, payload, key = post.call_args.args
+            self.assertEqual((url, key), (old['baseUrl'] + '/chat/completions', old['apiKey']))
+            self.assertEqual(payload['model'], old['model'])
+            self.assertFalse(payload['stream'])
+            self.assertEqual(payload['response_format'], {'type': 'json_object'})
+            self.assertEqual(payload['thinking'], {'type': 'disabled'})
+            self.assertNotIn(old['apiKey'], json.dumps(payload))
+
+            post.side_effect = batch.academic._ApiError('model_auth')
+            result = self.b.handle('configure', dict(old, model='new-model', consent=True))
+            self.assertEqual(result['error'], 'model_auth')
+            self.assertEqual(post.call_args.args[2], old['apiKey'])
+            self.assertEqual(self.b.config(), old)
+
+            result = self.b.handle('configure', dict(old, apiKey='new-key', consent=True))
+            self.assertEqual(result['error'], 'model_auth')
+            self.assertEqual(self.b.config(), old)
+
+            calls = post.call_count
+            self.assertTrue(self.b.handle('configure', batch.LOCAL)['saved'])
+            self.assertEqual(post.call_count, calls)
+
     @unittest.skipUnless(os.name == 'nt', 'Windows DPAPI')
-    def test_secret(self):
+    @patch('academic._post_json', return_value={'choices': [{'message': {'content': '{"ok":true}'}}]})
+    def test_secret(self, post):
         cfg = dict(baseUrl='https://example.org', model='demo', apiKey='private-test-key')
         self.assertEqual(self.b.handle('configure', cfg)['error'], 'consent_required')
         self.assertTrue(self.b.handle('configure', dict(cfg, consent=True))['saved'])
@@ -134,4 +164,5 @@ class BatchTest(unittest.TestCase):
         self.assertNotIn(b'private-test-key', self.server.academic_db_path.read_bytes())
         self.assertEqual(self.b.handle('configure', dict(cfg, consent=True, baseUrl='https://another.org', apiKey=''))['error'], 'invalid_api_key')
         self.b.handle('configure', batch.LOCAL)
+        self.assertEqual(post.call_count, 1)
         self.assertEqual(self.b.config(), batch.LOCAL)

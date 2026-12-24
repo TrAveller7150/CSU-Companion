@@ -107,15 +107,14 @@ class Batch:
                 if config['baseUrl'] != current['baseUrl'] or not current['apiKey']:
                     return {'error': 'invalid_api_key'}
                 config['apiKey'] = current['apiKey']
-            if setup:
-                url,model,key = academic._model_target(config)
-                payload = dict(model=model,stream=False,response_format={'type':'json_object'},
-                               messages=[dict(role='user',content='仅返回 JSON 对象 {"ok":true}')])
-                if url.startswith('https://api.deepseek.com/'):
-                    payload['thinking'] = {'type':'disabled'}
-                reply = academic._parse_model_content(academic._post_json(url,payload,key))
-                if reply.get('ok') is not True:
-                    return {'error':'model_bad_response'}
+            url,model,key = academic._model_target(config)
+            payload = dict(model=model,stream=False,response_format={'type':'json_object'},
+                           messages=[dict(role='user',content='仅返回 JSON 对象 {"ok":true}')])
+            if url.startswith('https://api.deepseek.com/'):
+                payload['thinking'] = {'type':'disabled'}
+            reply = academic._parse_model_content(academic._post_json(url,payload,key))
+            if reply.get('ok') is not True:
+                return {'error':'model_bad_response'}
         with closing(self.connect()) as db, db:
             if setup:
                 db.execute("REPLACE INTO analysis_state VALUES('setup_model',?)",

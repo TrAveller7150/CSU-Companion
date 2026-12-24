@@ -867,6 +867,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-browser", action="store_true", help="不自动打开默认浏览器")
     args = parser.parse_args(argv)
 
+    if os.name != 'nt':
+        return serve(args)
+    import _winapi
+    import hashlib
+    name = hashlib.sha256(os.fsencode(str(default_academic_db_path()).casefold())).hexdigest()
+    event = _winapi.CreateEventW(0, False, False, 'Local\\CSUCompanion-'+name)
+    exists = _winapi.GetLastError() == 183  # ERROR_ALREADY_EXISTS
+    try:
+        if exists:
+            if not args.no_browser:
+                _winapi.SetEvent(event)
+            print("CSU Companion 已在运行，沿用已有服务。")
+            return 0
+        return serve(args,event)
+    finally:
+        _winapi.CloseHandle(event)
+
+
+def serve(args,event=None):
     frontend_dir = Path(__file__).resolve().parent
     dist_dir = frontend_dir / "dist"
     if not (dist_dir / "index.html").is_file():
@@ -906,6 +925,12 @@ def main(argv: list[str] | None = None) -> int:
         threading.Thread(target=server.batch.schedule, daemon=True).start()
         threading.Thread(target=reminders.run, args=(server.academic_db_path, server.batch.stop,
                          lambda: webbrowser.open(browser_url(port, token), new=2)), daemon=True).start()
+        if event is not None:
+            import _winapi
+            def reopen():
+                if _winapi.WaitForSingleObject(event, 0) == 0:
+                    webbrowser.open(browser_url(port, token), new=2)
+            server.service_actions = reopen
         server.serve_forever(poll_interval=0.25)
     except KeyboardInterrupt:
         pass

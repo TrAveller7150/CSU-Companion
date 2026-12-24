@@ -47,6 +47,23 @@ class ExportTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 b.chatlab(path)
 
+    def test_forward_beijing(self):
+        from unittest.mock import patch
+        from datetime import datetime, timezone
+        class UTCClock(datetime):
+            @classmethod
+            def fromtimestamp(cls, ts, tz=None):
+                return datetime.fromtimestamp(ts,tz or timezone.utc)
+        c = HistoryClient('http://127.0.0.1')
+        c.batch = batch()
+        child = dict(time=T-60,raw_message='上机通知')
+        segment = dict(type='forward',data=dict(id='abc',content=[child]))
+        with patch('notice_export.datetime',UTCClock):
+            c.expand_forwards([dict(time=T,message_id='p',group_id='g1',message=[segment])])
+        row, = c.batch.rows.values()
+        self.assertEqual(row['text'],'【转发 · 2026-12-18 07:59】上机通知')
+        self.assertEqual(row['sentAt'],T)
+
     def test_forwards(self):
         c = HistoryClient('http://127.0.0.1')
         c.batch = batch()
