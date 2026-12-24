@@ -17,6 +17,10 @@ export interface Task {
   overdue: boolean;
   dueSoon: boolean;
   minutes: number | null;
+  workload?: string;
+  workloadLabel?: string;
+  facts?: { reason?: string; condition?: string; alternative?: string; confidence?: string };
+  factors?: { time: number; workload: number; grade: number; risk: number; credits: number };
   note: string;
   score: number;
   reasons: string[];
@@ -33,6 +37,15 @@ interface Props {
 
 const INPUT =
   'focus-ring w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent-line disabled:opacity-60';
+
+const WORKLOAD_OPTIONS = [
+  { value: '', label: '自动估算' },
+  { value: '极小', label: '极小' },
+  { value: '较小', label: '较小' },
+  { value: '一般', label: '一般' },
+  { value: '较大', label: '较大' },
+  { value: '极大', label: '极大' },
+];
 
 function validDate(value: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -60,7 +73,7 @@ export function TaskEditor({ token, task, items, onSaved, onClose }: Props) {
   const [category, setCategory] = useState(items.some(i=>i.name===task.category) ? task.category : '');
   const [fallback, setFallback] = useState(Boolean(task.fallback));
   const [mandatory, setMandatory] = useState(task.mandatory);
-  const [minutes, setMinutes] = useState(task.minutes === null ? '' : String(task.minutes));
+  const [workload, setWorkload] = useState(task.workload ?? '');
   const [note, setNote] = useState(task.note);
   const [slot, setSlot] = useState(task.slot ? { date: task.slot.date, start: String(task.slot.start), end: String(task.slot.end), replaces: task.slot.replaces } : null);
   const [slotEdited, setSlotEdited] = useState(false);
@@ -83,12 +96,12 @@ export function TaskEditor({ token, task, items, onSaved, onClose }: Props) {
       return;
     }
     setBusy('ai');
-    const result = await postAcademic<{ minutes: number; deadline: string; location: string; reason: string; slot?:Task['slot'] }>(
+    const result = await postAcademic<{ workload: string; deadline: string; location: string; reason: string; slot?:Task['slot'] }>(
       token, 'suggest-task', { id: task.id, version: task.version, note: note.trim(), deadline: dl, location: location.trim(),
         slot:slot && {date:slot.date,start:Number(slot.start),end:Number(slot.end)} },
     );
     if (result.ok) {
-      setMinutes(String(result.data.minutes));
+      setWorkload(result.data.workload || '');
       const next = result.data.slot;
       if (slot && next && (next.date !== slot.date || String(next.start) !== slot.start || String(next.end) !== slot.end)) {
         editSlot({date:next.date,start:String(next.start),end:String(next.end)});
@@ -107,8 +120,6 @@ export function TaskEditor({ token, task, items, onSaved, onClose }: Props) {
     const dl = deadline.trim();
     if (!title.trim()) return setError('标题不能为空。');
     if (!validDeadline(dl)) return setError('截止时间需为空、YYYY-MM-DD 或 YYYY-MM-DD HH:MM。');
-    const mins = intIn(minutes, 1, 60000);
-    if (minutes && mins === null) return setError('剩余分钟需为 1–60000 的整数。');
     let payloadSlot: Task['slot'] = null;
     if (slot) {
       const start = intIn(slot.start, 1, 12);
@@ -120,7 +131,7 @@ export function TaskEditor({ token, task, items, onSaved, onClose }: Props) {
     setBusy('save');
     const result = await postAcademic(token, 'save-plan-task', {
       id: task.id, version: task.version, title: title.trim(), deadline: dl, location: location.trim(),
-      category, mandatory, fallback, minutes: mins, note: note.trim(), slot: payloadSlot,
+      category, mandatory, fallback, workload, minutes: workload ? null : task.minutes, note: note.trim(), slot: payloadSlot,
     });
     if (!result.ok) {
       setError(result.error);
@@ -154,8 +165,10 @@ export function TaskEditor({ token, task, items, onSaved, onClose }: Props) {
           </select>
         </label>
         <label className="block text-xs text-muted">
-          剩余时间（分钟）
-          <input className={INPUT} type="number" min={1} max={60000} step={1} value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="暂未估算" disabled={busy !== null} />
+          剩余工作量
+          <select className={INPUT} value={workload} onChange={(e) => setWorkload(e.target.value)} disabled={busy !== null}>
+            {WORKLOAD_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
         </label>
         <label className="block text-xs text-muted sm:col-span-2">
           补充说明
@@ -200,10 +213,10 @@ export function TaskEditor({ token, task, items, onSaved, onClose }: Props) {
       <div className="rounded-lg border border-accent-line bg-accent-soft/60 p-2.5">
         <button type="button" onClick={() => void suggest()} disabled={busy !== null} className="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-accent-line bg-white px-2.5 py-1.5 text-[11.5px] font-medium text-accent-strong hover:bg-accent-soft disabled:opacity-50">
           {busy === 'ai' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />}
-          AI 估时与修正
+          AI 估算与修正
         </button>
-        <p className="mt-1.5 text-xs leading-4 text-muted">点击此按钮会将当前任务信息与说明发送至已配置模型，用于估时和修正安排。</p>
-        {reason ? <p className="mt-1.5 whitespace-pre-wrap text-xs leading-4 text-ink-soft">模型原因：{reason}（已预填估时、截止时间和地点，请检查修改后再保存。）</p> : null}
+        <p className="mt-1.5 text-xs leading-4 text-muted">点击此按钮会将当前任务信息与说明发送至已配置模型，用于估算工作量和修正安排。</p>
+        {reason ? <p className="mt-1.5 whitespace-pre-wrap text-xs leading-4 text-ink-soft">模型原因：{reason}（已预填工作量档位、截止时间和地点，请检查修改后再保存。）</p> : null}
       </div>
 
       {error ? <p role="alert" className="rounded-lg bg-danger-soft px-2.5 py-2 text-[11.5px] text-danger">{error}</p> : null}

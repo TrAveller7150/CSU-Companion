@@ -14,6 +14,7 @@ import timetable
 
 ACTIONS = ('plan', 'save-strategy', 'save-weights', 'suggest-weights', 'save-plan-task',
            'suggest-task', 'suggest-lesson', 'save-lesson')
+WORKLOADS = academic.FACTS_ENUMS['workload']
 BEIJING = timezone(timedelta(hours=8))
 
 
@@ -35,7 +36,12 @@ def items(raw, complete):
         name, weight = clean(item.get('name')), item.get('weight')
         check(name and type(weight) in (int, float) and 0 < weight <= 100)
         check(all(i['name'] != name for i in result))
-        result.append(dict(name=name, weight=weight))
+        entry = dict(name=name, weight=weight)
+        if 'count' in item or 'equal' in item:
+            count = item.get('count')
+            check(type(count) is int and count > 0 and item.get('equal') is True)
+            entry.update(count=count, equal=True)
+        result.append(entry)
     if complete:
         check(abs(sum(i['weight'] for i in result) - 100) < 1e-6)
     return result
@@ -57,8 +63,10 @@ def model(server, prompt, data):
 def suggest(server, action, body, now):
     if action == 'suggest-weights':
         raw = model(server, '提取考核叶子项 {"items":[{"name":"名称","weight":百分数数字}]}。'
-                    '百分制分数按百分比。若平时分已细分只计子项，禁止重复计父项。'
-                    '忽略人数、分数门槛和交付清单。不猜未知比例。', clean(body['text'], 16000))
+                    '只有明确等权次数时才填正整数count和equal:true（单项也填count为1），'
+                    '否则不要填count或equal。百分制分数按百分比。若平时分已细分只计子项，'
+                    '禁止重复计父项。忽略人数、分数门槛和交付清单。严格无依据不填，不猜未知比例。',
+                    clean(body['text'], 16000))
         return dict(items=items(raw.get('items'), False))
     note = clean(body['note'], 3000)
     data = dict(today=now.date().isoformat(), note=note)
@@ -76,16 +84,17 @@ def suggest(server, action, body, now):
         data['slot'] = body.get('slot') or task['slot']
     raw = model(server, '若输入有slot则同时返回slot对象，按明确调课信息修正date、start、end，'
                 '其余保留原节次。五大节依次对应1-2、3-4、5-6、7-8、9-10小节。'
-                '按用户补充调整当前任务，返回 minutes(剩余工作分钟正整数，考虑开卷等条件)，'
+                '按用户补充调整当前任务，返回 workload(极小/较小/一般/较大/极大，替代minutes)，'
                 'reason(一句中文理由)，deadline(YYYY-MM-DD 或 YYYY-MM-DD HH:MM)，location。'
                 '无明确更正时原样保留日期和地点，包括空串。', data)
-    check(type(raw['minutes']) is int and 1 <= raw['minutes'] <= 60000)
+    workload = clean(raw['workload'])
+    check(workload in WORKLOADS)
     slot = None
     if task.get('slot'):
         proposed = raw.get('slot') or data['slot']
         parsed = timetable.lesson_fields(dict(proposed, location='', cancel=False))
         slot = {k: parsed[k] for k in ('date','start','end')}
-    return dict(slot=slot, minutes=raw['minutes'], reason=clean(raw['reason'], 1000),
+    return dict(slot=slot, workload=workload, reason=clean(raw['reason'], 1000),
                 deadline=academic._normalize_deadline(raw.get('deadline', data['deadline'])),
                 location=clean(raw.get('location', data['location'])))
 
@@ -96,11 +105,17 @@ def save_task(db, body, weights):
         raise academic._ApiError('version_conflict')
     title, location = clean(body['title']), clean(body['location'])
     deadline = academic._normalize_deadline(body['deadline'])
-    category, minutes, mandatory = clean(body['category']), body['minutes'], body['mandatory']
+    category, mandatory = clean(body['category']), body['mandatory']
+    old_pref = db.execute('SELECT minutes FROM preferences WHERE task=?', (row['id'],)).fetchone()
+    minutes = body['minutes'] if 'minutes' in body else (old_pref['minutes'] if old_pref else None)
+    old_level = db.execute('SELECT level FROM task_workload WHERE task_id=?', (row['id'],)).fetchone()
+    old_workload = old_level['level'] if old_level else ''
+    workload = body['workload'] if 'workload' in body else old_workload
     note = clean(body['note'], 3000)
     fallback = body.get('fallback', False)
     check(title and type(mandatory) is bool and type(fallback) is bool and not (mandatory and fallback))
     check(minutes is None or (type(minutes) is int and 1 <= minutes <= 60000))
+    check(isinstance(workload, str) and (workload == '' or workload in WORKLOADS))
     check(not category or any(i['name'] == category for i in weights.get(row['course'], [])))
     extra = db.execute('SELECT * FROM placements WHERE task_id=?', (row['id'],)).fetchone()
     old = json.loads(extra['slot']) if extra and extra['slot'] else None
@@ -122,6 +137,8 @@ def save_task(db, body, weights):
                (title, location, deadline, stamp, row['id']))
     db.execute('INSERT OR REPLACE INTO preferences VALUES(?,?,?,?,?)',
                (row['id'], category, mandatory, minutes, note))
+    db.execute('INSERT OR REPLACE INTO task_workload(task_id,level) VALUES(?,?)',
+               (row['id'], workload))
     if fallback:
         db.execute('INSERT OR IGNORE INTO fallback_tasks VALUES(?)',(row['id'],))
     else:
@@ -146,6 +163,8 @@ def handle(action, body, server):
         with closing(academic._connect(path)) as db, db:
             db.execute('CREATE TABLE IF NOT EXISTS preferences(task INTEGER PRIMARY KEY, category TEXT, '
                        'mandatory INTEGER, minutes INTEGER, note TEXT)')
+            db.execute('CREATE TABLE IF NOT EXISTS task_workload(task_id INTEGER PRIMARY KEY '
+                       'REFERENCES tasks(id) ON DELETE CASCADE, level TEXT)')
             db.execute('CREATE TABLE IF NOT EXISTS fallback_tasks(task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE)')
             db.execute('CREATE TABLE IF NOT EXISTS assessment(course TEXT PRIMARY KEY, items TEXT)')
             db.execute('CREATE TABLE IF NOT EXISTS goal(id INTEGER PRIMARY KEY, strategy TEXT)')
@@ -165,6 +184,7 @@ def handle(action, body, server):
             elif action == 'plan':
                 strategy = (db.execute('SELECT strategy FROM goal').fetchone() or ['balanced'])[0]
                 prefs = {r['task']: r for r in db.execute('SELECT * FROM preferences')}
+                workloads = {r['task_id']: r['level'] for r in db.execute('SELECT * FROM task_workload')}
                 fallbacks = {r[0] for r in db.execute('SELECT task FROM fallback_tasks')}
                 tasks = academic._handle_list({}, path)['tasks']
                 for t in tasks:
@@ -172,8 +192,10 @@ def handle(action, body, server):
                     t['overdue'] = bool(due and due <= now)
                     t['dueSoon'] = bool(due and now < due <= now + timedelta(hours=24))
                     p = prefs.get(t['id'])
+                    level = workloads.get(t['id'], '')
                     t.update(fallback=t['id'] in fallbacks,category=p['category'] if p else '', mandatory=bool(p and p['mandatory']),
-                             minutes=p['minutes'] if p else None, note=p['note'] if p else '')
+                             minutes=p['minutes'] if p else None, note=p['note'] if p else '',
+                             workload=level if level in WORKLOADS else '')
                 table = timetable._timetable(path)
                 if table['importedAt']:
                     table['original'] = json.loads(db.execute('SELECT content FROM timetable WHERE id=1').fetchone()[0])['courses']
