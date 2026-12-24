@@ -54,7 +54,7 @@ ACADEMIC_ACTIONS = (
     "complete", "unschedule", "ocr", "screenshot",
     "timetable",
     "import-timetable",
-    *BATCH_ACTIONS, "qq-login",
+    *BATCH_ACTIONS, "qq-login", "review-plan", "accept-review",
 )
 
 STATIC_CSP = (
@@ -683,6 +683,9 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         if action in ("ocr", "screenshot"):
             import screenshots
             result = screenshots.handle(action, body, server)
+        elif action in ('review-plan','accept-review'):
+            import review
+            result = review.handle(action,body,server)
         elif action == 'qq-login':
             result = qq_login(server.qq_service, body.get('launch') is True)
         elif action in planner.ACTIONS:

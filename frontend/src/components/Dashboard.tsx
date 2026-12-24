@@ -1,3 +1,4 @@
+import { ReviewPlan } from './ReviewPlan';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, CalendarDays, Check, ChevronRight, ListChecks, Menu, SlidersHorizontal, X } from 'lucide-react';
 import { postAcademic } from './AcademicPanel';
@@ -150,6 +151,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
               </article>;
             })}
             {tasks.length>3 && <button className={link} onClick={()=>setAll(!all)}>{all?'收起':'全部 '+tasks.length+' 项'}</button>}
+            <ReviewPlan key={strategy} token={token} onSaved={reload} onCheck={id=>setEditor(tasks.find(t=>t.id===id) ?? null)}/>
           </section>
           <section className={card}><h2 className={heading}>近期考试</h2>
             {!exams.length && <p className="mt-4 text-xs text-muted">暂无已确认的考试安排</p>}

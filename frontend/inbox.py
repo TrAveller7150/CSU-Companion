@@ -23,6 +23,40 @@ facts为可选辅助对象，不得据此决定必过、降权、分数或个人
 ids必须来自输入且确实支撑该事件。延期或取消用change。无事务返回空数组。"""
 
 
+def _condition_question(condition):
+    condition = (condition or '').strip()
+    if not condition:
+        return ''
+    head, tail = '本次要求', '，你符合吗？'
+    room = 100 - len(head) - len(tail)
+    if len(condition) > room:
+        condition = condition[:room - 1] + '…'
+    return f'{head}{condition}{tail}'
+
+
+def _pending_question_key(data):
+    draft = data.get('draft') if isinstance(data.get('draft'), dict) else {}
+    facts = data.get('facts') if isinstance(data.get('facts'), dict) else {}
+    condition = data.get('condition')
+    if not isinstance(condition, str):
+        condition = facts.get('condition') if isinstance(facts.get('condition'), str) else ''
+    return (draft.get('course', ''), draft.get('title', ''),
+            draft.get('deadline', ''), condition.strip())
+
+
+def _seen_pending_questions(db, account, group):
+    seen = set()
+    for raw, in db.execute('SELECT result FROM analysis WHERE account=? AND grp=? AND result IS NOT NULL',
+                           (account, group)):
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(data, dict) and data.get('question'):
+            seen.add(_pending_question_key(data))
+    return seen
+
+
 def extract(messages, config, course, first_monday):
     endpoint, model, key = academic._model_target(config)
     rows = []
@@ -53,6 +87,7 @@ def apply(batch, messages, events, *, audited=False):
     path = batch.server.academic_db_path
     now = datetime.now(academic.BEIJING).replace(tzinfo=None)
     pending = []
+    seen_by_group = {}
     with closing(batch.connect()) as db:
         aliases = study.aliases(db)
         scope = db.execute('SELECT account,grp,course,day,label FROM study_scope WHERE term=?',(study.term(db),)).fetchall()
@@ -78,10 +113,13 @@ def apply(batch, messages, events, *, audited=False):
             key = (message['accountAlias'], message['groupAlias'], mid)
             if db.execute('SELECT 1 FROM analysis WHERE account=? AND grp=? AND mid=?', key).fetchone():
                 continue
-            facts = event.get('facts') if isinstance(event.get('facts'), dict) else {}
-            condition = facts.get('condition')
-            facts = academic._clean_facts(facts)
-            conditional = isinstance(condition, str) and bool(condition.strip())
+            raw_facts = event.get('facts') if isinstance(event.get('facts'), dict) else {}
+            raw_condition = raw_facts.get('condition')
+            condition = raw_condition.strip()[:300] if isinstance(raw_condition, str) else ''
+            facts = academic._clean_facts(raw_facts)
+            risk = facts.get('risk')
+            conditional = bool(condition)
+            restricted_or_risk = conditional or risk in ('critical', 'serious')
             slot = event.get('slot') if audited else None
             if draft['kind'] in ('exam', 'lab') and not slot and not audited and draft['deadline']:
                 slot = schedule.suggest(text, draft['deadline'], path)
@@ -89,13 +127,19 @@ def apply(batch, messages, events, *, audited=False):
                     slot = None
             due = reminders.effective_deadline(dict(draft, slot=slot))
             historical_lab = draft['kind'] == 'lab' and due and due <= now
+            same_existing = bool(draft['deadline']) and identity in known and known[identity] == draft['deadline']
             if due and due <= now and not historical_lab and (draft['kind'] != 'change' or identity not in known):
                 continue
             question = str(event.get('question') or '')[:100]
-            if not question and draft['kind']=='homework' and not draft['deadline'] and not audited:
-                question = '这项任务还需要你处理吗？'
+            if not question:
+                if conditional:
+                    question = _condition_question(condition)
+                elif same_existing and restricted_or_risk:
+                    question = '新通知可能影响通过条件，请核对已有任务。'
+                elif draft['kind']=='homework' and not draft['deadline'] and not audited:
+                    question = '这项任务还需要你处理吗？'
             change = draft['kind'] == 'change'
-            if identity in known and not change and known[identity] == draft['deadline'] and draft['deadline']:
+            if same_existing and not change and not restricted_or_risk:
                 continue
             date = draft['deadline'][:10]
             delegated = False
@@ -131,9 +175,20 @@ def apply(batch, messages, events, *, audited=False):
                     if exc.code != 'duplicate_task':
                         raise
             if not added:
+                group_key = key[:2]
+                group_questions = seen_by_group.get(group_key)
+                if group_questions is None:
+                    group_questions = _seen_pending_questions(db, *group_key)
+                    seen_by_group[group_key] = group_questions
+                question_key = (draft['course'], draft['title'], draft['deadline'], condition)
+                if question and question_key in group_questions:
+                    continue
                 data.update(matches=academic._find_matches(path, key[1], key[0], draft),
                             question=question, quick=bool(question and not change and draft['course']
-                            and identity not in known and draft['kind']=='homework'))
+                            and identity not in known and draft['kind']=='homework'),
+                            condition=condition)
+                if question:
+                    group_questions.add(question_key)
             pending.append((*key, None if added else json.dumps(data)))
         with db:
             db.executemany('INSERT OR IGNORE INTO analysis VALUES(?,?,?,?)', pending)
