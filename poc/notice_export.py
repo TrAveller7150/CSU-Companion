@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import sys
+import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -160,6 +161,21 @@ class Batch:
                 (self.group, *sources)):
                 self.insert_message(msg_id=mid, group_id=self.group, ts=ts, content=text)
 
+    def refresh_wechat(self, path):
+        """Read committed app records only. Rebuild from the selected range on restart."""
+        if self.platform != "wechat":
+            raise ValueError("Expected WeChat")
+        before = len(self.rows)
+        cursor = getattr(self, "_hub_cursor", 0)
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            for row, mid, ts, text in db.execute(
+                "SELECT rowid,msg_id,ts,content FROM messages WHERE group_id=? AND source='wechat' "
+                "AND rowid>? ORDER BY rowid", (self.group, cursor)):
+                self.insert_message(msg_id=mid, group_id=self.group, ts=ts, content=text)
+                cursor = row
+        self._hub_cursor = cursor
+        return len(self.rows) - before
+
     def fetch(self, port):
         if self.platform != "qq" or not 1 <= port <= 65535:
             raise ValueError("OneBot requires QQ and a local HTTP port")
@@ -191,9 +207,14 @@ if __name__ == "__main__":
     source.add_argument("--chatlab", type=Path)
     source.add_argument("--port", type=int)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--watch", action="store_true", help="Follow one append-only Notice Hub WeChat store until --end")
     a = p.parse_args()
+    if a.watch and (not a.snapshot or a.platform != "wechat"):
+        p.error("--watch requires wechat --snapshot")
     batch = Batch(a.platform, a.account, a.group, epoch(a.start), epoch(a.end))
-    if a.chatlab:
+    if a.watch:
+        batch.refresh_wechat(a.snapshot)
+    elif a.chatlab:
         batch.chatlab(a.chatlab)
     elif a.snapshot:
         batch.snapshot(a.snapshot)
@@ -203,3 +224,12 @@ if __name__ == "__main__":
     with a.out.open("x", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     print("exported", len(batch.rows), "coverage unverified")
+
+    while a.watch and time.time() < batch.end:
+        time.sleep(min(5, max(0, batch.end-time.time())))
+        if batch.refresh_wechat(a.snapshot):
+            tmp = a.out.with_suffix(a.out.suffix + ".part")
+            with tmp.open("x", encoding="utf-8") as f:
+                json.dump(batch.package(a.alias), f, ensure_ascii=False, indent=2)
+            tmp.replace(a.out)
+            print("exported", len(batch.rows), flush=True)
