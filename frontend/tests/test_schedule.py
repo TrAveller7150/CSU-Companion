@@ -60,9 +60,10 @@ class ScheduleTests(unittest.TestCase):
     def test_screenshot_missing_date_and_empty_input(self):
         server = Mock(academic_db_path=self.db)
         server.batch.config.return_value = dict(baseUrl="https://example.invalid")
-        with patch.object(academic, "_extract_with_model", return_value=dict(self.draft,kind="exam")):
+        with patch.object(academic, "_extract_with_model", return_value=(dict(self.draft,kind="exam"), {"workload":"较大"})):
             r = screenshots.handle("screenshot", dict(text="上午10点考试，7-8节"), server)
             self.assertNotIn("slot", r)
             self.assertEqual(r["draft"]["deadline"], "")
+            self.assertEqual(r["facts"]["workload"], "较大")
         self.assertEqual(screenshots.handle("screenshot", dict(text="  "), server)["error"], "empty_text")
         self.assertEqual(screenshots.recognize("not-valid-image")["error"], "ocr_failed")

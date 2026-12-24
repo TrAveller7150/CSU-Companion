@@ -5,14 +5,14 @@ import { postAcademic } from './AcademicPanel';
 import { AssessmentEditor } from './AssessmentEditor';
 import { TaskEditor, type Task } from './TaskEditor';
 import { LessonEditor, type PlanTable } from './LessonEditor';
-import { beforeDate, beijingTodayIso, mondayOfWeekIso, normalizeAcademicTasks, weekDatesFromMonday } from './CalendarView';
+import { addDaysIso, beforeDate, beijingTodayIso, mondayOfWeekIso, normalizeAcademicTasks, weekDatesFromMonday } from './CalendarView';
 import { BLOCK_TIMES, buildWeekGridEntries } from './WeekGrid';
 import { cx } from '../lib/cx';
 
 const goals = {balanced:'均衡', research:'保研', graduate:'毕业'};
 interface Plan {
   strategy: keyof typeof goals;
-  weights: Record<string, {name:string; weight:number}[]>;
+  weights: Record<string, {name:string; weight:number; count?:number; equal?:true}[]>;
   courses: string[];
   tasks: Task[];
   scheduled: Task[];
@@ -98,6 +98,11 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
   const exams = upcoming.filter(t=>t.kind==='exam');
   const week = table.firstMonday ? 1 + Math.floor((Date.parse(today)-Date.parse(table.firstMonday))/604800000) : 0;
   const controls = {token, onSaved:reload, onClose:close};
+  const weekEnd = addDaysIso(today,7);
+  const stressTasks = tasks.filter(t=>{
+    const date = dateOf(t).slice(0,10);
+    return date >= today && date < weekEnd && ['较大','极大'].includes(t.workloadLabel || '');
+  });
 
   return <div className="h-full overflow-y-auto bg-[#f8f9fc] text-sm text-ink">
     <div className="mx-auto max-w-[1180px] space-y-5 p-4 sm:p-7 xl:p-9">
@@ -127,12 +132,34 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
                   className={cx('rounded-md px-3 py-1.5',strategy===key?'bg-white text-accent-strong shadow-sm':'text-ink-soft')}>{label}</button>)}
               </div>
             </div>
-            <p className="mb-3 mt-2 text-xs leading-5 text-ink-soft">{strategy==='research'?'侧重占比较高的考核类别':strategy==='graduate'?'侧重必须通过的考核项目':'兼顾考核占比和必过要求'}，同时考虑截止时间和剩余工作量。</p>
+            <p className="mb-3 mt-2 text-xs leading-5 text-ink-soft">{strategy==='research'?'侧重单项成绩影响':strategy==='graduate'?'优先降低未通过风险':'兼顾考核占比和必过要求'}，同时考虑截止时间和剩余工作量。</p>
+            {stressTasks.length>=2 && <p className="mb-3 rounded-lg bg-warn-soft px-3 py-2 text-xs leading-5 text-warn">未来 7 天有 {stressTasks.length} 项工作量较大或极大的任务，建议提前安排。</p>}
             {!tasks.length && <div className="rounded-xl bg-canvas p-6 text-center text-ink-soft">
               <p className="mb-2">暂无需要优先处理的任务</p><button className={link} onClick={onReview}>查看分析结果 <ArrowUpRight size={14}/></button>
             </div>}
             {tasks.slice(0,all?undefined:3).map((t,i)=>{
               const item = weights[t.course]?.find(w=>w.name===t.category);
+              const tier = t.workloadLabel || t.workload || '';
+              const facts = t.facts;
+              const brief = facts?.condition || (t.workload ? '已按你的修正计算工作量' :
+                facts?.reason || t.reasons.find(r=>r.includes('暂估')) || (t.mandatory?'这项任务必须通过':''));
+
+              const seen = new Set<string>();
+              const details: {label:string;value:string}[] = [];
+              const pushDetail = (label:string,value?:string) => {
+                const v = value?.trim();
+                if (!v || v===brief || seen.has(v)) return;
+                seen.add(v);
+                details.push({label,value:v});
+              };
+              pushDetail('AI 初始估计', facts?.reason);
+              pushDetail('条件', facts?.condition);
+              pushDetail('替代方案', facts?.alternative);
+              pushDetail('AI 置信度', ({high:'高',medium:'中',low:'低'} as Record<string,string>)[facts?.confidence || '']);
+              t.reasons.forEach(r=>pushDetail('', r));
+              const factorItems: [string,number][] = t.factors ? [
+                ['时间',t.factors.time],['工作量',t.factors.workload],['考核',t.factors.grade],['风险',t.factors.risk],['学分',t.factors.credits],
+              ] : [];
               return <article key={t.id} className="flex items-start gap-3 border-t border-line-soft py-4">
                 <button aria-label={'完成'+t.title} title="标记完成" onClick={()=>update('complete',{taskId:t.id,done:true})}
                   className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border border-accent-line text-transparent hover:bg-accent hover:text-white"><Check size={13}/></button>
@@ -141,11 +168,26 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
                   <p className="mt-1 text-xs leading-5 text-ink-soft">{t.course} · <span className={dateOf(t) && dateOf(t).slice(0,10)<=today?'text-danger':''}>{dateOf(t) || '时间待定'}{beforeDate(t) && ' 前提交'}</span></p>
                   <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
                     {t.mandatory && <span className="rounded bg-warn-soft px-2 py-1 text-warn">必过</span>}
-                    {item && <span className="rounded bg-accent-soft px-2 py-1 text-accent-strong">{item.name}占 {item.weight}%</span>}
-                    <span className="rounded bg-canvas px-2 py-1 text-ink-soft">{t.minutes?'剩余 '+t.minutes+' 分钟':'待估时'}</span>
+                    {item && <span className="rounded bg-accent-soft px-2 py-1 text-accent-strong">{item.name}{item.count && item.equal ? ' · 单项约 '+Number((item.weight/item.count).toFixed(2))+'%' : ' · 类别共 '+item.weight+'%'}</span>}
+                    <span className="rounded bg-canvas px-2 py-1 text-ink-soft">工作量 · {tier || '待估'}</span>
                   </div>
+                  {brief && <p className="mt-2 break-words text-xs leading-5 text-ink-soft">{brief}</p>}
                   {t.note && <p className="mt-2 whitespace-pre-wrap text-xs text-ink-soft">{t.note}</p>}
-                  <details className="mt-2 text-xs leading-5 text-ink-soft"><summary className="cursor-pointer text-muted">为什么排第 {i+1} 位</summary>{t.reasons.map(r=><p key={r}>{r}</p>)}</details>
+                  <details className="mt-2 text-xs leading-5 text-ink-soft">
+                    <summary className="cursor-pointer text-muted">为什么排第 {i+1} 位</summary>
+                    <div className="mt-1.5 space-y-2">
+                      {t.requirements && <div className="break-words"><p className="font-medium text-ink-soft">任务要求</p><p className="whitespace-pre-wrap">{t.requirements}</p></div>}
+                      {details.length>0 && <div><p className="font-medium text-ink-soft">排序依据</p>{details.map((d,idx)=><p key={idx} className="break-words">{d.label && d.label+' · '}{d.value}</p>)}</div>}
+                      {factorItems.length>0 && <div>
+                        <p className="font-medium text-ink-soft">五维得分</p>
+                        <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                          {factorItems.map(([label,value])=><div key={label} className="rounded bg-canvas px-2 py-1.5">
+                            <span className="block text-[11px] text-muted">{label}</span><span className="tabular-nums text-ink">{Math.round(value)}</span>
+                          </div>)}
+                        </div>
+                      </div>}
+                    </div>
+                  </details>
                 </div>
                 <button className={cx(link,'shrink-0')} onClick={()=>setEditor(t)}>补充 / 修正</button>
               </article>;

@@ -186,6 +186,11 @@ def _workload_info(task: Mapping[str, Any]) -> tuple[float, str, str]:
             f"旧工时字段预计剩余{minutes_text}分钟，工作负荷按{_fmt(score)}分计",
         )
 
+    title = str(task.get("title") or "")
+    if task.get("kind") == "exam" and "期末" in title:
+        return 75, "较大", "按期末考试暂估，复习范围和难度尚未核实"
+    if "实验报告" in title and re.search(r"(?:几|多|[二三四五六七八九两2-9])份实验报告", str(task.get("requirements"))):
+        return 75, "较大", "按多份实验报告暂估，若仅剩提交可修正工作量"
     return (
         50.0,
         "待估",

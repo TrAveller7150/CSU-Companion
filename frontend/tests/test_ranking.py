@@ -650,6 +650,14 @@ class RankingTests(unittest.TestCase):
         self.assertLess(floored[3]["score"], 90.0)
         self.assertNotIn("保底90", reason_text(floored[3]))
 
+    def test_legacy_estimate_is_labelled_and_manual_wins(self):
+        tasks = [make_task(1,minutes=None,title="提交实验报告",requirements="几份实验报告合并成一个 PDF"),
+                 make_task(2,minutes=None,title="期末考试",kind="exam"),
+                 make_task(3,minutes=None,title="期末考试",kind="exam",workload="较小")]
+        items=by_id(ranking.rank(tasks, {}, "graduate", NOW))
+        self.assertEqual([items[i]["workloadLabel"] for i in (1,2,3)], ["较大","较大","较小"])
+        self.assertIn("暂估",reason_text(items[1]))
+
     def test_graduate_fallback_only_reminder_zero(self) -> None:
         fallback = make_task(1, fallback=True, mandatory=False)
         normal = make_task(2)
