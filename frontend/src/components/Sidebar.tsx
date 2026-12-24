@@ -210,7 +210,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
                 <span className="mt-1 block truncate text-xs text-muted">{v.draft.course || '课程待补充'} · {v.draft.deadline ? '截止或安排 '+v.draft.deadline : '时间待确认'}</span>
                 <span className="mt-1 block truncate text-xs text-muted">{groupName(v.message)} · 收到于 {formatLocalDateTime(v.message.sentAt)}</span>
               </button>
-              {v.quick && <button className="rounded-lg bg-accent-soft p-2 text-xs text-accent-strong" onClick={()=>resolve('save', {message:v.message,draft:v.draft})}>加入待办</button>}
+              {v.quick && <button className="rounded-lg bg-accent-soft p-2 text-xs text-accent-strong" onClick={()=>resolve('save', {message:v.message,draft:v.draft,facts:v.facts})}>加入待办</button>}
               {status?.study && v.quick && v.draft.deadline && <button className="p-2 text-xs text-muted" onClick={()=>resolve('study',{answer:'delegate',key:v.key,course:v.draft.course,term:status.study?.term})}>这次由组员负责</button>}
               <button className="p-2 text-xs text-muted hover:text-danger" onClick={() => ignore(v.key)}>{v.question?'无需处理':'忽略'}</button>
             </div>)}

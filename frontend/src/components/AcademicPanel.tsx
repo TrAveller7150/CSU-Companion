@@ -45,6 +45,7 @@ interface AcademicMessagePayload {
 }
 
 interface SaveBody {
+  facts?: Record<string,string>;
   message: AcademicMessagePayload;
   draft: AcademicDraft;
   taskId?: string;
@@ -54,6 +55,7 @@ interface SaveBody {
 }
 
 export interface Review {
+  facts?: Record<string,string>;
   question?: string;
   quick?: boolean;
   key: number;
@@ -951,6 +953,7 @@ export function AcademicPanel({ item, token, onSaved }: {
       slot = { date: slotDate.trim(), start, end, replaces: slotReplaces };
     }
     const body: SaveBody = {
+      facts: item.facts,
       message,
       draft,
       fields,
