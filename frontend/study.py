@@ -1,5 +1,7 @@
 """Course facts for the local student's imported semester. Never included in model prompts."""
 import json
+import re
+import qq_sync
 import time
 from contextlib import closing
 from datetime import date, datetime, timedelta
@@ -24,6 +26,79 @@ def term(db):
 
 def aliases(db):
     return dict(db.execute('SELECT alias,course FROM study_aliases WHERE term=?', (term(db),)))
+
+
+def report_date(text, sent):
+    text = re.sub(r'\s+', '', text)
+    if not re.search(r'实验(?:报告|作业|提交|[0-9一二三四五六七八九、&~-]+.{0,8}提交)',text):
+        return ''
+    if re.search('取消|另行通知|待通知|待定|[？?]',text):
+        return ''
+    ref = datetime.fromtimestamp(sent,academic.BEIJING).date()
+    matches = list(re.finditer(r'(?:(\d{1,2})月)?(\d{1,2})[日号]|明晚|明天|今晚|今天',text))
+    if len(matches)!=1:
+        return ''
+    m = matches[0]
+    if not (re.search(r'(?:截止|提交|上交|延迟|延期)(?:时间)?[为是到至:：]?$',text[:m.start()])
+            or re.match(r'[^，。；]{0,14}(?:截止|提交|上交|交齐)',text[m.end():])):
+        return ''
+    try:
+        if m[2]:
+            month = int(m[1] or ref.month)
+            due = date(ref.year + (ref.month==12 and month==1),month,int(m[2]))
+        else:
+            due = ref + timedelta(days=int(m[0].startswith('明')))
+        if not 0 <= (due-ref).days <= 180:
+            return ''
+        clock = re.match(r'(?:下午|晚上|上午)?(\d{1,2})[:：](\d{2})',text[m.end():])
+        suffix = ''
+        if clock:
+            hour = int(clock[1])
+            if hour<12 and ('晚' in m[0]+clock[0] or '下午' in clock[0]):
+                hour += 12
+            suffix = f' {hour:02d}:{clock[2]}'
+        return academic._normalize_deadline(due.isoformat()+suffix)
+    except (ValueError,OverflowError):
+        return ''
+
+
+def report_hints(db, service, courses, start):
+    if not service or not courses:
+        return {}
+    sources = {}
+    for course,account,group in db.execute("SELECT DISTINCT course,account_alias,group_alias FROM tasks WHERE kind='lab' AND deadline>=?",(start,)):
+        if course in courses:
+            sources.setdefault((account,group),set()).add(course)
+    names = aliases(db)
+    found = {}
+    try:
+        packages = service.bootstrap()['packages']
+    except qq_sync.SyncError:
+        return {}
+    for entry in packages:
+        pack = entry['package']
+        group = entry.get('record',{}).get('groupName','')
+        for course in sources.get((pack['accountAlias'],pack['groupAlias']),()):
+            labels = [course]+[a for a,c in names.items() if c==course]
+            code = re.match('[A-Za-z]{2,}',course)
+            dedicated = course in group or (code and group.startswith(code[0]+'-'))
+            for msg in pack['messages']:
+                text,sent = msg['text'],int(msg['sentAt'])
+                if not dedicated and not any(label in text for label in labels):
+                    continue
+                day = datetime.fromtimestamp(sent,academic.BEIJING).date().isoformat()
+                if day < start or text.startswith(('[文件]','【转发')):
+                    continue
+                deadline = report_date(text,sent)
+                if not deadline and re.search('实验(?:报告|提交|作业|[0-9一二三四五六七八九、&~-]+)',text) and re.search('取消|另行通知|延期|延迟|更改',text):
+                    if course not in found or sent>found[course][0]:
+                        found[course] = (sent,'',day+' 群通知提到变更，截止待核实')
+                if deadline and (course not in found or sent>found[course][0]):
+                    period = ' 晚上' if len(deadline)==10 and '晚上' in text else ''
+                    if len(deadline)==10 and re.search(r'日[）)]?前提交',text):
+                        period = f'（{int(deadline[5:7])}月{int(deadline[8:])}日前提交）'
+                    found[course] = (sent,deadline,day+' 群通知，实验提交截止 '+deadline+period)
+    return found
 
 
 def context(db):
@@ -82,10 +157,18 @@ def answer(batch, body):
             db.execute('DELETE FROM study_answers WHERE term=? AND course=?',(start,course))
         elif choice in ('needed','team','no','later') and course in state['questions']:
             if choice=='needed':
-                draft = dict(course=course,title='提交实验报告',kind='homework',deadline=body.get('deadline',''))
+                if 'deadline' in body:
+                    return {'error':'invalid_request'}
+                evidence = report_hints(db,getattr(batch.server,'qq_service',None),[course],start).get(course)
+                deadline, detail = evidence[1:] if evidence else ('','未找到明确截止时间')
+                draft = dict(course=course,title='提交实验报告',kind='homework',deadline=deadline,requirements=detail)
                 msg = dict(id='report-'+start+'-'+course, text='本人确认本学期需要单独交实验报告',
                            accountAlias='personal',groupAlias='个人补充',sentAt=int(time.time()))
-                academic._handle_save(dict(message=msg,draft=draft),batch.server.academic_db_path)
+                if deadline and deadline[:10] < datetime.now(academic.BEIJING).date().isoformat():
+                    choice = '历史提交 · '+detail
+                else:
+                    msg['text'] += '。'+detail
+                    academic._handle_save(dict(message=msg,draft=draft),batch.server.academic_db_path)
             db.execute('REPLACE INTO study_answers VALUES(?,?,?,?)',(start,course,choice,datetime.now(academic.BEIJING).date().isoformat()))
         else:
             return {'error':'invalid_request'}

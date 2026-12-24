@@ -103,6 +103,10 @@ class Batch:
             if context:
                 reports = {p["draft"].get("course") for p in pending if "实验报告" in p["draft"].get("title","")}
                 context["questions"] = [c for c in context["questions"] if c not in reports]
+                hints = study.report_hints(db,getattr(self.server,'qq_service',None),context['questions'],context['term'])
+                today = datetime.now(academic.BEIJING).date().isoformat()
+                context['hints'] = {course:detail+('，已过期，确认后仅归档' if due[:10]<today else '，确认后自动填入') if due else detail
+                                    for course,(_,due,detail) in hints.items()}
         try:
             config = self.config()
         except academic._ApiError:

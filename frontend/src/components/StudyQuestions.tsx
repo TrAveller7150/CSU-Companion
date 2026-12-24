@@ -1,13 +1,12 @@
 import { useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
-export type StudyContext = { term: string; scope: {id:number;course:string;day:string;label:string}[]; questions: string[]; answers: { course: string; answer: string }[]; aliases: { course: string; alias: string }[] };
+export type StudyContext = { term: string; scope: {id:number;course:string;day:string;label:string}[]; questions: string[]; answers: { course: string; answer: string }[]; aliases: { course: string; alias: string }[]; hints?: Record<string, string> };
 
 const LABELS: Record<string, string> = { needed: '需单独交实验报告', no: '无需单独交实验报告', team: '组员负责', later: '稍后（明天再问）' };
 
 export function StudyQuestions({ context, submit }: { context: StudyContext; submit: (body: Record<string, string>) => Promise<void> }) {
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  const [needOpen, setNeedOpen] = useState(false); const [deadline, setDeadline] = useState('');
   const [open, setOpen] = useState(false); const [courseName, setCourseName] = useState('');
   const [aliasName, setAliasName] = useState(''); const lock = useRef(false);
   const course = context.questions[0] ?? '';
@@ -16,10 +15,6 @@ export function StudyQuestions({ context, submit }: { context: StudyContext; sub
     if (lock.current) return false;
     lock.current = true; setBusy(true); setError('');
     try { await submit(body); return true; } catch (err) { setError(err instanceof Error && err.message ? err.message : '提交失败，请稍后重试'); return false; } finally { lock.current = false; setBusy(false); }
-  }
-
-  async function confirmNeeded() {
-    if (course && (await send({ course, answer: 'needed', deadline }))) { setNeedOpen(false); setDeadline(''); }
   }
 
   async function addAlias() {
@@ -37,20 +32,15 @@ export function StudyQuestions({ context, submit }: { context: StudyContext; sub
         {course ? <>
           <p className="text-[11px] font-medium text-accent-strong">本学期 · 仅本门课</p>
           <h3 className="mt-0.5 break-words text-sm font-semibold leading-6">《{course}》需要单独交实验报告吗？</h3>
+          <p className="mt-1 text-xs leading-5 text-muted">{context.hints?.[course] || '未找到明确截止时间，确认后将标记为时间待定'}</p>
           <p className="mt-1 text-xs text-muted">剩余 {Math.max(0, context.questions.length - 1)} 个问题</p>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <button type="button" disabled={busy} aria-expanded={needOpen} onClick={() => setNeedOpen(v => !v)} className={`${btn} ${needOpen ? 'border-accent-line bg-accent-soft text-accent-strong' : ''}`}>需要交</button>
-            <button type="button" disabled={busy} onClick={() => { setNeedOpen(false); setDeadline(''); void send({ course, answer: 'no' }); }} className={btn}>无需单交</button>
-            <button type="button" disabled={busy} onClick={() => { setNeedOpen(false); setDeadline(''); void send({ course, answer: 'team' }); }} className={btn}>组员负责</button>
-            <button type="button" disabled={busy} onClick={() => { setNeedOpen(false); setDeadline(''); void send({ course, answer: 'later' }); }} className={btn}>稍后</button>
+            <button type="button" disabled={busy} onClick={() => void send({ course, answer: 'needed' })} className={btn}>需要交</button>
+            <button type="button" disabled={busy} onClick={() => void send({ course, answer: 'no' })} className={btn}>无需单交</button>
+            <button type="button" disabled={busy} onClick={() => void send({ course, answer: 'team' })} className={btn}>组员负责</button>
+            <button type="button" disabled={busy} onClick={() => void send({ course, answer: 'later' })} className={btn}>稍后</button>
           </div>
           <p className="mt-2 text-[11px] leading-5 text-muted">回答仅适用于本学期这门课。选“稍后”会在明天再问。</p>
-          {needOpen && <div className="mt-2 flex flex-col gap-2 rounded-lg border border-line bg-canvas p-3 sm:flex-row sm:items-end">
-            <label className="min-w-0 flex-1 text-xs text-muted">截止日期（可选）
-              <input type="date" value={deadline} disabled={busy} onChange={e => setDeadline(e.target.value)} className={input} />
-            </label>
-            <button type="button" disabled={busy} onClick={() => void confirmNeeded()} className="primary-button focus-ring shrink-0 rounded-lg px-4 py-2.5 text-xs font-medium text-white disabled:opacity-60">确认</button>
-          </div>}
         </> : <p className="text-xs text-muted">暂无待确认的课程问题。</p>}
       </div>
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}

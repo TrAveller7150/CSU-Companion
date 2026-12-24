@@ -65,3 +65,25 @@ class StudyTest(unittest.TestCase):
         inbox.apply(self.b,[dict(self.msg,id='other',groupAlias='g2')],[event])
         inbox.apply(self.b,[dict(self.msg,id='later')],[dict(event,deadline='2099-12-20')])
         self.assertEqual(len(self.b.status()['pending']),2)
+
+    def test_report_from_group(self):
+        from unittest.mock import Mock
+        self.b.server.qq_service=Mock()
+        now = datetime.now(academic.BEIJING)
+        sent = int(now.timestamp())
+        messages = [dict(id='d',sentAt=sent,text='甲实验报告明晚21:00截止，请提交'),
+                    dict(id='x',sentAt=sent,text='乙实验报告12月31日截止')]
+        self.b.server.qq_service.bootstrap.return_value={'packages':[dict(record={'groupName':'班群'},package=dict(accountAlias='a',groupAlias='g',messages=messages))]}
+        deadline=(now+timedelta(days=1)).date().isoformat()+' 21:00'
+        self.assertIn(deadline,self.b.status()['study']['hints']['甲'])
+        self.assertTrue(self.answer('needed')['ok'])
+        self.assertEqual(academic._handle_list({},self.path)['tasks'][-1]['deadline'],deadline)
+
+    def test_extension(self):
+        import study
+        sent=int(datetime(2026,12,16,tzinfo=academic.BEIJING).timestamp())
+        self.assertEqual(study.report_date('实验3-4提交接口已发布，延迟到20号本周日晚上截止',sent),'2026-12-20')
+        self.assertFalse(study.report_date('实验课12月21日，论文报告另行提交',sent))
+        self.assertFalse(study.report_date('实验报告今天发布，提交时间待通知',sent))
+        self.assertFalse(study.report_date('实验报告12月20日提交，12月21日截止',sent))
+        self.assertEqual(study.report_date('实验报告截止时间是明晚21:00',sent),'2026-12-17 21:00')
