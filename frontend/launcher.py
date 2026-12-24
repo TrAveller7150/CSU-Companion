@@ -54,7 +54,7 @@ ACADEMIC_ACTIONS = (
     "complete", "unschedule", "ocr", "screenshot",
     "timetable",
     "import-timetable",
-    *BATCH_ACTIONS,
+    *BATCH_ACTIONS, "qq-login",
 )
 
 STATIC_CSP = (
@@ -683,6 +683,8 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         if action in ("ocr", "screenshot"):
             import screenshots
             result = screenshots.handle(action, body, server)
+        elif action == 'qq-login':
+            result = qq_login(server.qq_service, body.get('launch') is True)
         elif action in planner.ACTIONS:
             result = planner.handle(action, body, server)
         elif action in BATCH_ACTIONS:
@@ -812,6 +814,22 @@ def create_server(
         llama_supervisor=llama_supervisor,
     )
     return server, token
+
+
+def qq_login(service, launch):
+    try:
+        qq_sync.OneBotClient(service.onebot_port,timeout=2).get_login_info(service._resolve_token())
+        return dict(online=True)
+    except (qq_sync.SyncError, OSError):
+        pass
+    path = qq_sync.default_config_path().parent.parent / 'launcher-user.bat'
+    if launch and path.is_file():
+        try:
+            os.startfile(str(path))
+            return dict(online=False,started=True)
+        except OSError:
+            pass
+    return dict(online=False,installed=path.is_file())
 
 
 def main(argv: list[str] | None = None) -> int:

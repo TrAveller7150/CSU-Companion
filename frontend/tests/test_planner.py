@@ -71,3 +71,17 @@ class PlanTest(unittest.TestCase):
         plan = self.call()
         self.assertEqual(plan['scheduled'][0]['deadline'], '2026-12-25 14:00')
         self.assertEqual(next(t['deadline'] for t in plan['tasks'] if t.get('slot') == moved), '2026-12-25 14:00')
+
+    def test_login_prompt(self):
+        import launcher
+        from unittest.mock import Mock
+        service=Mock(onebot_port=13001)
+        with patch('qq_sync.OneBotClient') as client, patch('os.startfile') as start:
+            self.assertTrue(launcher.qq_login(service,True)['online'])
+            start.assert_not_called()
+            client.return_value.get_login_info.side_effect=OSError()
+            self.assertFalse(launcher.qq_login(service,False)['online'])
+            start.assert_not_called()
+            with patch('pathlib.Path.is_file',return_value=True):
+                self.assertTrue(launcher.qq_login(service,True)['started'])
+                start.assert_called_once()

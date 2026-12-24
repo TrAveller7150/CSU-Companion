@@ -35,6 +35,23 @@ function dateOf(t:Task) {
   return t.slot.date + (clock ? ' '+clock : '');
 }
 
+function QqLogin({token}:{token:string}) {
+  const [state,setState] = useState('checking');
+  async function check(launch=false) {
+    setState('checking');
+    const r = await postAcademic<{online:boolean;started?:boolean;installed?:boolean}>(token,'qq-login',{launch});
+    setState(!r.ok ? 'error' : r.data.online ? 'online' : r.data.started ? 'started' : !r.data.installed ? 'missing' : launch ? 'error' : 'offline');
+  }
+  useEffect(()=>{ void check(); },[token]);
+  if (state==='online'||state==='skip'||state==='checking') return null;
+  return <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white px-4 py-3 text-xs">
+    <span className="min-w-0 flex-1 leading-5">{state==='started' ? '请在 NapCat 窗口登录 QQ，完成后检查连接。' : state==='missing' ? '未找到 NapCat。安装并登录后可同步群消息。' : state==='error' ? '连接失败，请检查本机 NapCat。' : '登录 QQ 后可同步群消息。同一账号已在普通 QQ 登录时，请先退出电脑端账号。'}</span>
+    {state==='offline' && <button className="primary-button rounded-lg px-3 py-2 text-white" onClick={()=>void check(true)}>启动 NapCat 登录</button>}
+    <button className={link} onClick={()=>void check()}>检查连接</button>
+    <button onClick={()=>setState('skip')}>暂时离线</button>
+  </div>;
+}
+
 export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: Props) {
   const [plan,setPlan] = useState<Plan>();
   const [error,setError] = useState('');
@@ -96,6 +113,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
         </div>
       </header>
       {error && <p role="alert" className="text-danger">{error}</p>}
+      <QqLogin token={token}/>
       {pending>0 && <button onClick={onReview} className="flex w-full items-center gap-3 rounded-xl border border-accent-line bg-accent-soft px-4 py-3 text-left text-[13px] text-accent-strong">
         <ListChecks size={18}/>{pending} 个问题需要你判断，其他事项已整理<ChevronRight className="ml-auto" size={16}/></button>}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(290px,1fr)]">
