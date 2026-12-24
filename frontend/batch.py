@@ -106,7 +106,7 @@ class Batch:
                 "LEFT JOIN placements p ON p.task_id=t.id WHERE version=1 AND COALESCE(p.done,0)=0 ORDER BY t.id DESC")]
             pending = [dict(json.loads(row[1]), key=row[0]) for row in db.execute(
                 f'SELECT rowid,result FROM analysis a WHERE result IS NOT NULL AND {questions.UNSAVED} ORDER BY rowid')]
-            pending, reference = questions.classify(pending)
+            pending, reference = questions.classify(pending,study.term(db))
             context = study.context(db)
             if context:
                 reports = {p["draft"].get("course") for p in pending if "实验报告" in p["draft"].get("title","")}
@@ -258,8 +258,8 @@ class Batch:
         try:
             questions.organize(self)
             service = getattr(self.server,'qq_service',None)
-            if service:
-                self.remember_groups(service.bootstrap().get('synced',[]))
+            if hasattr(service,'_load_synced_records'):
+                self.remember_groups(service._load_synced_records())
         except Exception:
             self.progress['problem'] = 'storage_error'
         while not self.stop.is_set():

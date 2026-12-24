@@ -50,7 +50,7 @@ def automatic(item, table, db):
                 return False
             if not re.search(rf'(?<!\d)0?{due.month}月0?{due.day}[日号]',text):
                 return False
-        elif not matched and not re.search('待定|另行|待通知|稍后|后续|请提交|务必|需要提交|请完成',text):
+        elif not matched and not re.search('待定|另行|待通知|稍后|后续|请提交|务必|需要提交|请完成|全班|全体|所有同学|下学期|开学',text):
             return False
         if matched:
             item['facts'].pop('condition',None)
@@ -72,6 +72,12 @@ def automatic(item, table, db):
         item['question'] = f'{day} 晚上与已有安排冲突，实验课是否替代原安排？请手动修正。'
         item['conflict'] = True
         return False
+    existing = db.execute('SELECT kind,deadline FROM tasks WHERE course=? AND title=? AND account_alias=?',
+                          (d['course'],d['title'],m['accountAlias'])).fetchall()
+    if existing:
+        if not all(kind=='lab' and due and due[:10]!=day.isoformat() for kind,due in existing):
+            return False
+        d['title'] += ' · '+day.isoformat()
     d['deadline'] = day.isoformat()
     d['requirements'] = (d.get('requirements','')+'\n根据消息发送日期和学校唯一晚间大节推断为第9–10节，可修正。').strip()
     item['slot'] = dict(date=day.isoformat(),start=9,end=10,replaces='')
@@ -99,12 +105,12 @@ def organize(batch):
                     with db:
                         db.execute('UPDATE analysis SET result=? WHERE rowid=? AND result=?',
                                    (json.dumps(dict(item,superseded=True)),key,raw))
-            if item.get('matches') or not automatic(item,table,db):
+            if (item.get('matches') and d['kind']!='lab') or not automatic(item,table,db):
                 if item.get('conflict') or item.get('roleQuestion'):
                     with db:
                         db.execute('UPDATE analysis SET result=? WHERE rowid=? AND result=?',(json.dumps(item),key,raw))
                 continue
-            if db.execute('SELECT 1 FROM tasks WHERE course=? AND title=?',(d['course'],d['title'])).fetchone():
+            if db.execute('SELECT 1 FROM tasks WHERE course=? AND title=? AND account_alias=?',(d['course'],d['title'],message['accountAlias'])).fetchone():
                 continue
             try:
                 academic._handle_save(item, batch.server.academic_db_path, automatic=True)
@@ -114,16 +120,31 @@ def organize(batch):
                 db.execute('UPDATE analysis SET result=NULL WHERE rowid=? AND result=?',(key,raw))
 
 
-def expired_notice(text, sent, today):
+def expired_notice(text, sent, today, first_monday):
     if not sent:
         return False
     day = datetime.fromtimestamp(sent, academic.BEIJING).date()
-    text = re.sub(day.isoformat()+r'\s*\d{1,2}:\d{2}', '', text).replace(day.isoformat(), '')
+    stamps = re.findall(r'(\d{4}-\d{2}-\d{2})\s+\d{1,2}:\d{2}', text)
+    if stamps and max(stamps)<=day.isoformat():
+        text = re.sub(r'\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}', '', text)
+    weeks = re.findall(r'第([一二三四五六七八九十\d]+)周',text)
+    if first_monday and weeks:
+        digits = '零一二三四五六七八九'
+        labels = {str(i):i for i in range(1,27)}
+        for i in range(1,27):
+            tens,units = divmod(i,10)
+            labels[('','十','二十')[tens]+(digits[units] if units else '')] = i
+        current = (today-datetime.fromisoformat(first_monday).date()).days//7+1
+        if not 1<=current<=26 or any(labels.get(w,99)>=current for w in weeks):
+            return False
+        text = re.sub(r'第[一二三四五六七八九十\d]+周','',text)
     if re.search(r'第[一二三四五六七八九十\d]+周|\d+[月./]\d+|\d{4}-\d+-\d+|\d+-\d+日|下学期|以后|今后|下月|延期|截止|提交|另行|下下周', text):
         return False
     if re.search('本周|这周|下周', text):
         end = day + timedelta(days=6-day.weekday() + (7 if '下周' in text else 0))
         return end < today and not re.search('明天|后天', text)
+    if first_monday and weeks and not re.search('明天|后天|下星期|下礼拜',text):
+        return True
     if '一会' in text and day + timedelta(days=7) < today and not re.search('下周|每周|下星期|下礼拜|明年',text):
         return True
     if re.search('周|星期|礼拜',text):
@@ -139,7 +160,7 @@ def deadline_change(item):
             and not item.get('question') and not item.get('condition') and not re.search('取消|作废',item['message']['text']))
 
 
-def classify(rows):
+def classify(rows, first_monday=''):
     now = datetime.now(academic.BEIJING).replace(tzinfo=None)
     pending, reference = [], []
     for item in rows:
@@ -169,7 +190,7 @@ def classify(rows):
             (due and due < now) or
             (not due and (re.search('待通知|等待通知|题型复习',title) or
                           ('知晓' in title and '已完成' in msg['text'] and not re.search('提交|截止|填写|请于|必须',msg['text'])) or
-                          (kind in ('change','lab') and expired_notice(msg['text'],sent,now.date()))))))
+                          (kind in ('change','lab') and expired_notice(msg['text'],sent,now.date(),first_monday))))))
         (reference if background else pending).append(item)
     pending.sort(key=lambda item: item['draft']['deadline'] or '9999')
     return pending, reference

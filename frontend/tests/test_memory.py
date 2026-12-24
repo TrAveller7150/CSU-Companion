@@ -123,3 +123,74 @@ class MemoryTest(unittest.TestCase):
         day=self.today+timedelta(days=2)
         state=self.apply(f'项目计划书请于{day.month}月{day.day}日前提交',mid='2',deadline=day.isoformat())
         self.assertEqual(academic._handle_list({},self.path)['tasks'][0]['deadline'],'')
+
+    def test_second_deliverable_retains_its_own_timing(self):
+        day=self.today+timedelta(days=6)
+        text=f'24级软工同学全部参加，请完成课程设计。组队表于{day.month}月{day.day}日提交，设计报告于下学期开学提交。'
+        msg=dict(id='m',accountAlias='a',groupAlias='g',sentAt=self.sent,text=text)
+        event=dict(ids=[0],course='软件测试',kind='homework',title='组队表',deadline=day.isoformat(),high=True)
+        with patch('academic._post_json'),patch('academic._parse_model_content',return_value={'events':[event]}):
+            events=inbox.extract([msg],batch.LOCAL,'',self.start,{'student':self.table['profile']})
+        inbox.apply(self.b,[msg],events)
+        questions.organize(self.b)
+        tasks=academic._handle_list({},self.path)['tasks']
+        self.assertEqual(len(tasks),2)
+        report,=[t for t in tasks if '设计报告' in t['title']]
+        self.assertEqual(report['deadline'],'')
+        self.assertIn('下学期开学',report['requirements'])
+
+    def test_labs_on_different_nights(self):
+        self.apply('今晚软件测试实验课','lab')
+        state=self.apply('明晚软件测试实验课','lab',mid='2')
+        self.assertEqual(len(state['added']),2)
+
+    def test_variations(self):
+        import memory
+        for scope in ['所有软件工程学生','24级软工同学全部参加','软工24级全体同学参加','软件工程2405班全体同学']:
+            self.assertTrue(memory.everyone(self.table['profile'],scope),scope)
+        for scope in ['全体未交作业的学生','24级软工全体组长','软件工程2404班全体同学']:
+            self.assertFalse(memory.everyone(self.table['profile'],scope))
+
+    def test_group_override(self):
+        record=dict(accountAlias='a',groupAlias='g',groupName='课程讨论')
+        self.b.remember_groups([record])
+        result=self.b.handle('study',dict(term=self.start,course='软件测试',answer='group',account='a',group='g'))
+        self.assertIn('ok',result)
+        self.b.remember_groups([record])
+        self.assertEqual(self.b.status()['study']['groups'][0]['course'],'软件测试')
+
+    def test_history_in_same_group_for_implicit_change(self):
+        import memory
+        self.apply('今晚软件测试实验课','lab')
+        with closing(self.b.connect()) as db:
+            related=memory.relevant(db,('a','g'),self.table,'班群','',[dict(text='原定实验改到下周，地点不变')])
+            self.assertEqual(related['related'][0][0],'软件测试')
+            self.assertNotIn('student',related)
+            other=memory.relevant(db,('other','g'),self.table,'班群','',[dict(text='原定实验课改到下周')])
+            self.assertNotIn('related',other)
+
+    def test_past_notices_use_teaching_week_and_original_time(self):
+        with closing(self.b.connect()) as db:
+            for i,txt in enumerate(['下周（第二周）周五实验课','第十八周实验课','2020-01-02 12:30 今天实验课']):
+                item=dict(message=dict(id=str(i),accountAlias='a',groupAlias='g',text=txt,sentAt=self.sent-14*86400),draft=dict(kind='lab',course='测试',title='实验课'))
+                with db:
+                    db.execute('INSERT INTO analysis VALUES(?,?,?,?)',('a','g',str(i),json.dumps(item)))
+        state=self.b.status()
+        self.assertEqual(len(state['reference']),2)
+        self.assertEqual(len(state['pending']),1)
+
+    def test_repeated_nights_in_one_batch(self):
+        messages=[dict(id=str(i),accountAlias='a',groupAlias='g',sentAt=self.sent+86400*i,text='今晚软件测试实验课') for i in range(2)]
+        inbox.apply(self.b,messages,[dict(ids=[i],kind='lab',title='实验课',course='软件测试') for i in range(2)])
+        questions.organize(self.b)
+        self.assertEqual(len(self.b.status()['added']),2)
+
+    def test_no_deadline_does_not_require_a_date_question(self):
+        state=self.apply('全班同学提交项目计划书。')
+        self.assertEqual(len(state['added']),1)
+
+    def test_mixed_dates_do_not_fill_existing(self):
+        self.apply('请完成项目计划书，时间待定')
+        d=self.today+timedelta(days=4)
+        state=self.apply(f'任务表{d.month}月{d.day}日提交，项目计划书下学期交',mid='2',deadline=d.isoformat())
+        self.assertEqual(academic._handle_list({},self.path)['tasks'][0]['deadline'],'')

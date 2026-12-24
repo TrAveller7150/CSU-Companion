@@ -123,9 +123,10 @@ def context(db):
                 skip.add(course)
     questions = sorted(labs.keys()-skip,key=lambda c:(labs[c],c),reverse=True) if today < end else []
     scope = [dict(r) for r in db.execute('SELECT rowid AS id,course,day,label FROM study_scope WHERE term=?',(start,))]
-    profile = json.loads(db.execute('SELECT content FROM timetable WHERE id=1').fetchone()[0]).get('profile')
-    groups = [dict(r) for r in db.execute('SELECT account AS accountAlias,grp AS groupAlias,kind,course FROM study_groups WHERE term=?',(start,))]
-    return dict(term=start,profile=profile,groups=groups,scope=scope,questions=questions,answers=answers,aliases=[dict(alias=a,course=c) for a,c in names.items()])
+    table = json.loads(db.execute('SELECT content FROM timetable WHERE id=1').fetchone()[0])
+    courses = sorted({c['course'] for c in table['courses']})
+    groups = [dict(r) for r in db.execute("SELECT account AS accountAlias,grp AS groupAlias,replace(kind,'指定','') AS kind,course FROM study_groups WHERE term=?",(start,))]
+    return dict(term=start,profile=table.get('profile'),courses=courses,groups=groups,scope=scope,questions=questions,answers=answers,aliases=[dict(alias=a,course=c) for a,c in names.items()])
 
 
 def answer(batch, body):
@@ -137,7 +138,13 @@ def answer(batch, body):
         if not state or body.get('term',state['term'])!=state['term']:
             return {'error':'version_conflict'}
         start = state['term']
-        if choice=='clear':
+        if choice=='group' and course in state['courses']+['班群','年级群','其他群']:
+            kind, name = ('指定课程群',course) if course in state['courses'] else ('指定'+course,'')
+            changed = db.execute('UPDATE study_groups SET kind=?,course=? WHERE term=? AND account=? AND grp=?',
+                                 (kind,name,start,body.get('account'),body.get('group')))
+            if not changed.rowcount:
+                return {'error':'version_conflict'}
+        elif choice=='clear':
             db.execute('DELETE FROM study_scope WHERE rowid=? AND term=? AND course=?',(body['id'],start,course))
         elif choice=='delegate':
             row = db.execute('SELECT account,grp,result FROM analysis WHERE rowid=?',(body['key'],)).fetchone()

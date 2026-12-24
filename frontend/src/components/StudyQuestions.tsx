@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 
 export type StudyContext = {
   profile?: {major:string;year:number;number:number};
+  courses?: string[];
   groups?: {accountAlias:string;groupAlias:string;kind:string;course:string}[];
   term: string; scope: {id:number;course:string;day:string;label:string}[]; questions: string[]; answers: { course: string; answer: string }[]; aliases: { course: string; alias: string }[]; hints?: Record<string, string> };
 
@@ -56,7 +57,10 @@ export function StudyQuestions({ context, submit, groupName }: { groupName:(g:{a
             <p>来自教务课表，已匹配的全员通知无需再次确认身份。</p>
           </div>}
           {context.groups?.map(g=><div key={`${g.accountAlias}/${g.groupAlias}`} className="flex justify-between gap-3 text-xs">
-            <span className="truncate text-ink-soft">{groupName(g)}</span><span className="shrink-0">{g.course || g.kind}</span>
+            <span className="truncate text-ink-soft">{groupName(g)}</span><select aria-label={`${groupName(g)} 的课程关联`} className="max-w-[55%] rounded border border-line bg-white px-1 py-1" disabled={busy}
+              value={g.course || g.kind} onChange={e=>void send({answer:'group',course:e.target.value,account:g.accountAlias,group:g.groupAlias})}>
+              {['班群','年级群','其他群',...(context.courses ?? [])].map(c=><option key={c} value={c}>{c}</option>)}
+            </select>
           </div>)}
           <div>
             <p className="text-[11px] font-medium text-ink">已记住的答案</p>

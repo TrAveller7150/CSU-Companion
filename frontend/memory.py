@@ -13,12 +13,18 @@ def table(db):
 
 def group(db, pair, name, semester):
     term = semester.get('firstMonday','')
+    saved = db.execute("SELECT kind,course FROM study_groups WHERE term=? AND account=? AND grp=? AND kind LIKE '指定%'",
+                       (term,*pair)).fetchone()
+    if saved:
+        return saved[0][2:],saved[1]
     courses = {c['course'] for c in semester.get('courses',[])}
     names = {c:c for c in courses}
     for c in courses:
         code = re.match('[A-Za-z]{2,}',c)
         if code:
             names[code[0]] = c
+    if '可视化技术' in courses:
+        names['VIS'] = '可视化技术'
     names.update(study.aliases(db))
     matches = {c for label,c in names.items() if label and label.lower() in name.lower()}
     course = matches.pop() if len(matches)==1 else ''
@@ -48,7 +54,7 @@ def blocks(messages):
 def relevant(db, pair, semester, kind, course, messages):
     text = '\n'.join(m['text'] for m in messages)
     info = dict(groupType=kind)
-    if re.search(r'班|级|全体|所有|专业|年级',text) and semester.get('profile'):
+    if re.search(r'班|级|全体|所有|专业|年级|软工|软件工程',text) and semester.get('profile'):
         info['student'] = semester['profile']
     if re.search('节|上机|实验课|今晚|晚上|明晚',text):
         info['periods'] = '1-2/3-4/5-6/7-8/9-10节分别于8/10/14/16/19点开始，每大节100分钟'
@@ -66,11 +72,14 @@ def relevant(db, pair, semester, kind, course, messages):
         return info
     # Only model-safe summaries, never raw history, grades, freeform replies or group identifiers.
     history = []
+    changes = set()
+    if re.search('改到|原定|改为|变更|不变|调整|延期|取消',text):
+        changes = {k for k,pattern in [('lab','实验|上机'),('exam','考试|补考'),('homework','提交|作业|报告')] if re.search(pattern,text)}
     for row in db.execute('SELECT course,title,kind,deadline,group_alias FROM tasks WHERE account_alias=? '
                           'AND (deadline>=? OR (deadline="" AND created_at>=?)) ORDER BY id DESC LIMIT 120',
                           (pair[0],term,term)):
         c,title,k,due,g = row
-        if (c in courses or (g==pair[1] and (title in text or c in text))) and not re.search(r'\d{7,}|@|https?://',title+c):
+        if (c in courses or (g==pair[1] and (title in text or c in text or k in changes))) and not re.search(r'\d{7,}|@|https?://',title+c):
             history.append([c[:32],title[:40],k,due])
             if len(history)==4:
                 break
@@ -83,17 +92,41 @@ def relevant(db, pair, semester, kind, course, messages):
     return info
 
 
-def everyone(profile, condition):
-    """Only resolve an exact audience, never a role or personal qualification."""
-    if not profile or not condition:
-        return False
-    major = profile['major']
-    names = {major,'软工'} if major=='软件工程' else {major}
+def audience(profile):
+    major = re.escape(profile['major'])
+    if major=='软件工程':
+        major = '(?:软件工程|软工)'
     year = str(profile['year'])
-    labels = {name+suffix for name in names for suffix in ('',f"{year[-2:]}{profile['number']:02d}班")}
-    for name in names:
-        for y in (year,year[-2:]):
-            labels.update([name+y+'级',y+'级'+name])
-    text = re.sub(r'[\s，。]', '', condition)
-    return any(re.fullmatch(re.escape(label)+r'(?:专业)?(?:全体|所有|全部)(?:同学|学生)?(?:参加|参与)?',text)
-               for label in labels)
+    grade = f'(?:{year}|{year[-2:]})级'
+    number = f"{year[-2:]}{profile['number']:02d}班"
+    label = rf'(?:{grade}{major}|{major}(?:{grade}|{number})?)(?:专业)?'
+    return rf'(?:{label}(?:全体|所有|全部)(?:同学|学生)?|(?:所有|全体){label}(?:同学|学生)|{label}(?:同学|学生)全部)(?:参加|参与)?'
+
+
+def everyone(profile, condition):
+    return bool(profile and condition and re.fullmatch(audience(profile),re.sub(r'[\s，。]', '', condition)))
+
+
+def separate_submissions(text, events, index, profile):
+    """Recover a named deliverable with its own non-calendar submission window."""
+    if not profile or not re.search('提交|上交',text):
+        return
+    scope = re.search(r'(?<![级\d])'+audience(profile),text)
+    if not scope:
+        return
+    tasks = [e for e in events if index in e['ids'] and e.get('kind')=='homework']
+    courses = {e.get('course') for e in tasks if e.get('course')}
+    if len(courses)!=1:
+        return
+    for match in re.finditer(r'(?:^|[，。；\n])([\u4e00-\u9fff]{2,14}(?:报告|计划书|方案|论文|清单|表格))于((?:下学期|开学|假期|寒假|暑假).{0,4}?(?:提交|上交))',text):
+        name,when = match.groups()
+        if re.search('组长|委员|负责人|无需|不必|取消|延期|如果|仅限|自愿',name+when):
+            continue
+        matching = [e for e in tasks if name in str(e.get('title',''))]
+        if matching:
+            for e in matching:
+                if not e.get('deadline') and when not in str(e.get('requirements','')):
+                    e['requirements'] = str(e.get('requirements') or '')+' '+when
+        else:
+            events.append(dict(ids=[index],kind='homework',title=name+'提交',course=next(iter(courses)),
+                               deadline='',requirements=name+'于'+when,high=True,facts=dict(condition=scope[0])))
