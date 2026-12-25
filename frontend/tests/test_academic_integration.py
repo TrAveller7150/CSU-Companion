@@ -190,6 +190,50 @@ class AcademicLauncherIntegrationTests(unittest.TestCase):
                 self.assertNotIn('error',self.request('setup-finish',{})[1])
             self.assertNotIn(cfg['apiKey'],str(post.call_args.args[1]))
 
+    def test_wechat_plaintext_requires_selection_and_persists(self):
+        folder = self.db_path.parent / "wechat-local-poc" / "final"
+        folder.mkdir(parents=True)
+        path = folder / "snapshot-test.json"
+        item = dict(message_id="1", timestamp="2026-10-01T10:00:00+08:00",
+                    message_type="text", content="合成通知正文", conversation_id="123@chatroom")
+        payload = dict(schema="csu.wechat.local.snapshot.v1", platform="wechat", account_alias="wechat-local",
+                       conversation=dict(id="123@chatroom", name="测试群"),
+                       range=dict(start_epoch=1790000000, end_epoch_exclusive=1799000000),
+                       messages=[item, dict(item, message_type="system", message_id="2")])
+        path.write_text(json.dumps(payload), encoding="utf8")
+        shorter = dict(payload, range=dict(start_epoch=1790010000, end_epoch_exclusive=1799000001),
+                       messages=[item])
+        (folder / "snapshot-short.json").write_text(json.dumps(shorter), encoding="utf8")
+        preview = self.request("wechat-sources", {})[1]
+        self.assertNotIn(item["content"], str(preview))
+        self.assertEqual(preview["imported"], [])
+        group, = preview["groups"]
+        self.assertEqual(group["count"], 1)
+        self.server.school.setup()
+        with self.server.school._connect() as db:
+            db.execute("INSERT INTO school_meta VALUES ('verified','1')")
+        db.close()
+        online = dict(online=True, account={"id":"a"}, synced=[dict(accountId="a", messageCount=2)])
+        with mock.patch.object(self.server.batch, "model_selected", return_value=True), \
+             mock.patch.object(self.server.qq_service, "overview", return_value=online):
+            def finish(ids):
+                return self.request("setup-finish", {"wechatIds":ids})[1]
+            self.assertEqual(finish(["../x"])["code"], "snapshot_changed")
+            item["content"] = "更改内容"
+            path.write_text(json.dumps(payload), encoding="utf8")
+            self.assertEqual(finish([group["id"]])["code"], "snapshot_changed")
+            self.assertFalse(self.server.school.setup()["ready"])
+            self.assertEqual(self.request("wechat-sources", {})[1]["imported"], [])
+            item["content"] = "合成通知正文"
+            path.write_text(json.dumps(payload), encoding="utf8")
+            for _ in range(2):
+                self.assertTrue(finish([group["id"]])["ready"])
+        self.assertEqual(self.request("wechat-sources", {})[1]["imported"], ["测试群"])
+        from contextlib import closing
+        with closing(self.server.batch.connect()) as db:
+            _, messages = self.server.batch.synced_notices(db, {})
+            self.assertEqual([m["text"] for m in messages], ["合成通知正文"])
+
     def test_setup_requires_api(self):
         with mock.patch.object(launcher.academic,'_post_json') as post:
             self.assertEqual(self.request('setup-model',launcher.batch.LOCAL)[1]['error'],'model_required')

@@ -57,7 +57,10 @@ interface SyncUiState {
 
 export default function App() {
   const [ready, setReady] = useState(false);
-  const enter = useCallback(() => setReady(true), []);
+  const enter = useCallback((imported = false) => {
+    if (imported) setSyncVersion(n => n + 1);
+    setReady(true);
+  }, []);
   const isTauri = isTauriRuntime();
   const [workspace, setWorkspace] = useState(createEmptyWorkspace);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
@@ -296,7 +299,7 @@ export default function App() {
         }
       }
       setWorkspace(next);
-      if (added || (!ready && count)) setSyncVersion(n => n + 1);
+      if (ready && added) setSyncVersion(n => n + 1);
       if (!ready && !count && !failed.length) errors.push('所选群近 30 天没有可导入的消息，请选择有记录的群。');
       setSync(prev => ({...prev, synced, selected:failed, query:'', error:errors.join('；') || null,
         groups:prev.groups.map(g => {

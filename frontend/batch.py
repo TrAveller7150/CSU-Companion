@@ -211,6 +211,11 @@ class Batch:
             labels[pair] = entry.get('record',{}).get('groupName','')
             messages.extend(academic._message_from(dict(m,accountAlias=pair[0],groupAlias=pair[1]))
                             for m in pack['messages'])
+        import wechat_import
+        for record in wechat_import.saved(db):
+            first = record['messages'][0]
+            labels[(first['accountAlias'],first['groupAlias'])] = record['name']
+            messages.extend(academic._message_from(m) for m in record['messages'])
         groups = {pair:memory.group(db,pair,name,table) for pair,name in labels.items()}
         adjustments.reconcile(self,db,table,groups,labels,messages)
         return groups,messages

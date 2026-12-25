@@ -820,6 +820,8 @@ export function CalendarView({
           g?.name && g.name !== g.id ? [g.name] : []));
       }
     } catch { /* The optional WeChat plugin may be offline. */ }
+    const saved = await postAcademic<{imported: string[]}>(token, 'wechat-sources', { importedOnly: true });
+    if (saved.ok) wx = cleanNames([...wx, ...saved.data.imported]);
     setTransfer({ wx, qq: cleanNames(qqNames) });
     setPreparing(false);
   }

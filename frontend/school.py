@@ -74,12 +74,14 @@ class School:
                 "synced_at TEXT NOT NULL)"
             )
 
-    def setup(self, online=None, imported=False):
+    def setup(self, online=None, imported=False, wechat=None):
         with self._lock:
             self._init_db()
             with closing(self._connect()) as db, db:
                 keys = {r[0] for r in db.execute("SELECT key FROM school_meta WHERE value='1'")}
                 if online and imported and 'verified' in keys and not self._running and not self._pending:
+                    if wechat and 'ready' not in keys:
+                        db.execute("REPLACE INTO analysis_state(name,value) VALUES('wechat_import',?)", (wechat,))
                     db.execute("INSERT OR REPLACE INTO school_meta VALUES('ready','1')")
                     keys.add('ready')
                 return dict(ready='ready' in keys, online=bool(online))

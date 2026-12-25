@@ -54,7 +54,7 @@ ACADEMIC_ACTIONS = (
     "complete", "unschedule", "ocr", "screenshot",
     "timetable",
     "import-timetable",
-    "setup-status", "setup-finish",
+    "setup-status", "setup-finish", "wechat-sources",
     "school-status", "school-start", "school-skip", "school-apply",
     *BATCH_ACTIONS, "qq-login", "review-plan", "accept-review",
 )
@@ -690,6 +690,9 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         if action in ("ocr", "screenshot"):
             import screenshots
             result = screenshots.handle(action, body, server)
+        elif action == 'wechat-sources':
+            import wechat_import
+            result = wechat_import.preview(server.batch, body.get('importedOnly') is True)
         elif action in ('setup-status', 'setup-finish'):
             result = server.school.setup()
             if action == 'setup-finish' and not result['ready']:
@@ -701,7 +704,13 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
                     account = (overview.get('account') or {}).get('id')
                     imported = any(r['accountId'] == account and r['messageCount'] > 0
                                    for r in overview['synced'])
-                    result = server.school.setup(overview['online'], imported)
+                    import wechat_import
+                    try:
+                        records = wechat_import.selection(server.academic_db_path, body.get('wechatIds', []))
+                    except (ValueError, academic._ApiError):
+                        self._send_json(200, {'code':'snapshot_changed','message':'微信记录已变化，请重新查找并选择。'})
+                        return
+                    result = server.school.setup(overview['online'], imported, records)
                 except qq_sync.SyncError:
                     result = dict(ready=False, online=False)
         elif action.startswith('school-'):
