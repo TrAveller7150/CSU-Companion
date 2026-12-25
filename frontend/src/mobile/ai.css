@@ -21,5 +21,8 @@
 .ai-view button svg { vertical-align: middle; }
 .ai-view [role=alert] { color: #b22b41; }
 .ai-view [role=status] { color: var(--accent-strong); }
+.ai-thread { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.ai-thread p { padding: 10px 12px; border-radius: 12px; background: #f3f4fa; }
+.ai-thread p:nth-child(odd) { margin-left: 24px; background: #e8eaff; }
 .ai-evidence { white-space: pre-wrap; font-size: 13px; }
 .probe-sample { user-select: text; -webkit-user-select: text; }

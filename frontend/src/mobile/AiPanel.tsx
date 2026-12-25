@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Sparkles, Settings2 } from 'lucide-react';
 import { formatLocalDateTime, localDayKey } from '../lib/format';
-import { reconcile, applyLessons, contextFor, interpret, recoverEarlyLab, type Analysis, type Decision } from './phoneAi';
+import { reconcile, contextFor, interpret, recoverEarlyLab, type Analysis, type Decision } from './phoneAi';
 import { includeAiTask, loadSnapshot, removePhoneTask, type Snapshot } from './store';
-import { execute, type Command } from './mobileAgent';
+import { converse, describe, project, type Dialog, type Command } from './mobileAgent';
 import './ai.css';
 
 type Status = {
@@ -17,7 +17,7 @@ const native = registerPlugin<{
   status():Promise<Status>;
   control(data:{action:Action;id?:string}):Promise<void>;
   configure(data:{key:string;model:string}):Promise<void>;
-  analyze(data:{text:string;time:number;command:true}):Promise<Command>;
+  analyze(data:{text:string;time:number;command:true;history:string}):Promise<Command>;
   analyze(data:{text:string;time:number}):Promise<Analysis>;
 }>('PhoneAnalysis');
 
@@ -41,6 +41,7 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
   const [busy,setBusy]=useState('');
   const [feedback,setFeedback]=useState('');
   const [error,setError]=useState('');
+  const [dialog,setDialog]=useState<Dialog>();
   const [text,setText]=useState('');
   const [date,setDate]=useState(()=>localDayKey(Date.now()/1000));
   const [config,setConfig]=useState(false);
@@ -57,7 +58,7 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
   },[term,onDecisions]);
 
   const saveTask=useCallback((d:Decision)=>{
-    if (d.slots.length) return;
+    if (d.edit || d.slots.length) return;
     const saved=includeAiTask({id:taskId(d),kind:d.kind,course:d.course,title:d.title,deadline:d.deadline,done:false});
     onSave(saved);
   },[onSave]);
@@ -67,7 +68,7 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
     if (!current || !active.current || term!=='csu:ai:'+current.semester+':'+current.firstMonday) return;
     const next=[...latest.current];
     let count=0;
-    for (const d of interpret(batch,{...current,lessons:applyLessons(current,next)},memory)) {
+    for (const d of interpret(batch,project(current,next),memory)) {
       if (next.some(old=>old.id===d.id || (old.course===d.course && old.title===d.title &&
         old.deadline===d.deadline && old.kind===d.kind && JSON.stringify(old.slots)===JSON.stringify(d.slots) &&
         (old.status==='accepted'||old.evidence===d.evidence)))) continue;
@@ -105,11 +106,11 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
     if(!Capacitor.isNativePlatform()) return;
     let cancelled=false;
     const check=()=>{ if (!document.hidden && !cancelled) void refresh().catch(e=>setError(failure(e))); };
-    void native.context({info:contextFor(snapshot,memory)}).then(check).catch(e=>setError(failure(e)));
+    void native.context({info:contextFor(project(snapshot,items),memory)}).then(check).catch(e=>setError(failure(e)));
     const interval=window.setInterval(check,visible?4000:15000);
     document.addEventListener('visibilitychange',check);
     return ()=>{cancelled=true;clearInterval(interval);document.removeEventListener('visibilitychange',check);};
-  },[snapshot,memory,refresh,visible]);
+  },[snapshot,items,memory,refresh,visible]);
 
   async function run(label:string, action:()=>Promise<string>) {
     if(busy) return;
@@ -136,6 +137,23 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
 
   function decide(d:Decision,accept:boolean) {
     try {
+      if(d.edit) {
+        const next=latest.current.map(v=>v.id===d.id?{...v,status:accept?'accepted' as const:'ignored' as const}:v);
+        const view=project(snapshot,next);
+        const before=d.edit.before;
+        const completed='id' in before && current.tasks.some(t=>t.id===before.id && t.done);
+        if(accept && (view.stale.includes(d.id) || completed)) throw new Error('原安排已变化或时间冲突，请重新查询。');
+        if(!accept && view.stale.some(id=>!current.stale.includes(id))) throw new Error('请先撤销对此安排的后续调整。');
+        commit(next);
+        setError('');
+        setFeedback(accept?'已在手机更新，可在下方撤销。':'已撤回本次操作。');
+        const after=d.edit.after;
+        if (accept && after && dialog?.proposalId===d.id) {
+          setDialog({...dialog,proposalId:undefined,seen:{R1:after},
+            turns:['本人 已确认改期','助手 当前目标 R1 '+describe(after)]});
+        } else setDialog(undefined);
+        return;
+      }
       if(accept) saveTask(d);
       else if(snapshot.tasks.some(t=>t.id===taskId(d))) onSave(removePhoneTask(taskId(d)));
       commit(latest.current.map(v=>v.id===d.id?{...v,status:accept?'accepted':'ignored'}:v));
@@ -145,7 +163,7 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
   if (!visible) return null;
   const configured=status?.configured;
   const pending=items.filter(d=>d.status==='pending');
-  const current={...snapshot,lessons:applyLessons(snapshot,items)};
+  const current=project(snapshot,items);
   const accepted=items.filter(d=>d.status==='accepted');
   return <main className="notice-test ai-view">
     <header><Sparkles size={21}/><h1>学业助手</h1>
@@ -170,26 +188,29 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
     {busy && <p role="status">{busy}…</p>}
     {(error||feedback) && <p className="ai-evidence" role={error?'alert':'status'}>{error||feedback}</p>}
     {configured && <section className="probe-card">
-      <h2>查询、补充或分析通知</h2>
-      <textarea rows={4} maxLength={4000} value={text} placeholder="粘贴连续对话，或写下老师口头通知的安排" onChange={e=>setText(e.target.value)}/>
-      <label>原消息日期<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
-      <p>会将这段文字、北京时间日期、课表课程名、个人记忆和相关待办摘要发给 DeepSeek。课程变更需要核实。</p>
+      <h2>日程对话</h2>
+      {dialog && <>
+        <div className="ai-thread">{dialog.turns.map((line,i)=><p className="ai-evidence" key={i}>{line}</p>)}</div>
+        <button disabled={!!busy} onClick={()=>{setDialog(undefined);setFeedback('');setError('');setText('');}}>新对话</button>
+      </>}
+      <textarea rows={4} maxLength={4000} value={text} disabled={!!busy} placeholder={dialog?"继续回答，或补充时间、地点":"例如，明早的数学实验推迟两天"} onChange={e=>setText(e.target.value)}/>
+      <label>原消息日期<input type="date" disabled={!!busy||!!dialog} value={date} onChange={e=>setDate(e.target.value)}/></label>
+      <p>会将这段文字、北京时间日期、课表课程名、个人记忆、近期对话和相关查询结果发给 DeepSeek。对话保留 15 分钟。修改仅在手机生效。</p>
       <button disabled={!!busy||!date||!text.trim()} onClick={()=>void run('正在理解指令',async()=>{
-        const call=await native.analyze({text,time:Date.parse(date+'T12:00:00+08:00'),command:true});
-        const saved=loadSnapshot();
-        if(!active.current || !saved || saved.exportedAt!==snapshot.exportedAt) return '课表已经更新，请重新查询';
-        const result=execute(call,{...saved,lessons:applyLessons(saved,latest.current)},text);
-        if(typeof result==='string') return result;
-        commit([result,...latest.current]);
+        const result=await converse(current,text,dialog,history=>native.analyze({
+          text,time:Date.parse(date+'T12:00:00+08:00'),command:true,history}));
+        if(!active.current || loadSnapshot()?.exportedAt!==snapshot.exportedAt) return '课表已更新，请重新查询';
+        if(result.proposal) commit([result.proposal,...latest.current]);
+        setDialog(result.dialog);
         setText('');
-        return '请在下方核实新增安排';
-      })}>查询或新增一项</button>
+        return '';
+      })}>{dialog?'继续对话':'发送指令'}</button>
       <button className="probe-start" disabled={!!busy||!date||!text.trim()} onClick={()=>void run('正在分析通知',async()=>{
         const batch=await native.analyze({text,time:Date.parse(date+'T12:00:00+08:00')});
         const count=receive(batch);
         if(count) setText('');
         return count?'已整理 '+count+' 项，请查看下方结果':'没有新的明确事务，原文已保留在输入框';
-      })}>发送并分析</button>
+      })}>单独分析通知</button>
     </section>}
     <section className="probe-card">
       <h2>群通知自动分析 · {status?.enabled?'已开启':'已关闭'}</h2>
@@ -218,7 +239,11 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
       {i===pending.length && <h2>已加入 · {accepted.length}</h2>}
       <section className="probe-card">
         <small>{d.source} · {d.course}</small><h2>{d.title}</h2>
-        <strong>{d.slots.length?d.slots.map(s=>s.date+' 第'+s.start+'–'+s.end+'节').join('、'):d.deadline||'未设时间'} {d.location}</strong>
+        {d.edit ? <>
+          <p>原安排 · {describe(d.edit.before)}</p>
+          <strong>{d.edit.after?'调整为 · '+describe(d.edit.after):'仅取消这一次'}</strong>
+          {current.stale.includes(d.id) && <p role="alert">原安排已变化或冲突，修改未应用。</p>}
+        </> : <strong>{d.slots.length?d.slots.map(s=>s.date+' 第'+s.start+'–'+s.end+'节').join('、'):d.deadline||'未设时间'} {d.location}</strong>}
         {d.question && <p>{d.question}</p>}
         <details><summary>查看原文</summary><p className="ai-evidence">{d.evidence}</p></details>
         <div className="probe-actions">
@@ -229,8 +254,8 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
               setFeedback('已加入 '+lab.slots[0].date+' 第 1–2 节');
             } catch(e) {setError(failure(e));}
           }}>转入课表 · {lab.slots[0].date} 第 1–2 节</button>}
-          {!lab && d.status==='pending' && <button onClick={()=>decide(d,true)}>{d.slots.length?'加入课表':d.kind==='change'?'记为变更提醒':'加入待办'}</button>}
-          <button onClick={()=>decide(d,false)}>{d.status==='pending'?'忽略':'撤销加入'}</button>
+          {!lab && d.status==='pending' && <button onClick={()=>decide(d,true)}>{d.edit?'确认'+(d.edit.after?'调整':'取消本次安排'):d.slots.length?'加入课表':d.kind==='change'?'记为变更提醒':'加入待办'}</button>}
+          <button onClick={()=>decide(d,false)}>{d.status==='pending'?'忽略':d.edit?'撤销修改':'撤销加入'}</button>
         </div>
       </section>
     </div>;})}

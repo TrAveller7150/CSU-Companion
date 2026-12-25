@@ -27,7 +27,8 @@ import type { Snapshot } from './store';
 import { WeekTable } from './WeekTable';
 import { QrScan } from './QrScan';
 import { AiPanel } from './AiPanel';
-import { applyLessons, type Decision } from './phoneAi';
+import { project } from './mobileAgent';
+import { type Decision } from './phoneAi';
 import { NoticeTest } from './NoticeTest';
 import './mobile.css';
 
@@ -725,7 +726,8 @@ export function App() {
   }, [toast]);
 
   const [decisions,setDecisions] = useState<Decision[]>([]);
-  const lessons = useMemo(()=>snapshot ? applyLessons(snapshot,decisions) : [],[snapshot,decisions]);
+  const view=useMemo(()=>snapshot ? project(snapshot,decisions) : null,[snapshot,decisions]);
+  const lessons=view?.lessons??[];
   const reviewCount = decisions.filter(d=>d.status==='pending').length;
   const lessonsByDate = useMemo(() => {
     const map = new Map<string, Lesson[]>();
@@ -753,12 +755,12 @@ export function App() {
     [lessonsByDate],
   );
   const pendingTasks = useMemo(
-    () => sortByDeadline((snapshot?.tasks ?? []).filter((task) => !task.done)),
-    [snapshot],
+    () => sortByDeadline((view?.tasks ?? []).filter((task) => !task.done)),
+    [view],
   );
   const doneTasks = useMemo(
-    () => (snapshot?.tasks ?? []).filter((task) => task.done),
-    [snapshot],
+    () => (view?.tasks ?? []).filter((task) => task.done),
+    [view],
   );
 
   const today = clock.date;
@@ -1071,7 +1073,7 @@ export function App() {
               <>
                 <p className="preview-hint">电脑导出于 {formatLocalDateTime(snapshot.exportedAt)}{Date.now() - Date.parse(snapshot.exportedAt) > 86400000 ? ' · 建议扫码补充最新安排' : ''}</p>
                 <QuickTask key={snapshot.semester} snapshot={snapshot} onSave={setSnapshot} />
-                {snapshot.tasks.length === 0 ? (
+                {!view?.tasks.length ? (
                   <div className="empty-card">
                     <div className="empty-icon">
                       <ClipboardList size={26} aria-hidden="true" />

@@ -118,7 +118,8 @@ public class AnalysisPlugin extends Plugin {
                     throw new PhoneModel.ModelError("请提供 1 至 45 行有效通知");
                 if (call.getBoolean("command",false)) {
                     JSONObject fn=PhoneModel.command(getContext(),PhoneModel.open(p.getString("token","")),
-                        p.getString("model",""),PhoneModel.input(info,"",rows));
+                        p.getString("model",""),PhoneModel.input(info,"",rows)
+                            .put("history",PhoneModel.clean(call.getString("history",""))));
                     JSObject command=new JSObject();
                     command.put("id",UUID.randomUUID().toString());
                     command.put("name",fn.getString("name"));

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { execute } from '../src/mobile/mobileAgent';
+import { converse, execute, project, type Targets } from '../src/mobile/mobileAgent';
 import type { Snapshot } from '../src/mobile/store';
 
 const lab={kind:'lab',course:'数学',date:'2026-12-28',title:'实验',start:1,end:2} as const;
@@ -7,6 +7,59 @@ const snapshot:Snapshot={semester:'秋',firstMonday:'2026-09-07',exportedAt:'',v
   lessons:[{...lab,kind:'course',location:'302'}],tasks:[]};
 const run=(name:string,args:Record<string,unknown>)=>execute({name,args,id:'1'},snapshot,'下周一早八数学实验');
 
+it('只允许修改查过的单次课，冲突、旧快照和无效节次不写入',()=>{
+  const seen:Targets={};
+  const change=(args:object)=>execute({id:'x',name:'update_event',args:{id:'R1',...args}},snapshot,'改期',seen);
+  expect(()=>change({shiftDays:1})).toThrow();
+  execute({id:'q',name:'get_schedule',args:{date:lab.date}},snapshot,'查询',seen);
+  const d=change({shiftDays:1,location:'503'});
+  if(typeof d==='string') throw Error(d);
+  expect(project(snapshot,[d]).lessons).toEqual(snapshot.lessons);
+  const edits=[{...d,status:'accepted' as const}];
+  const moved=project(snapshot,edits);
+  expect(moved.lessons[0]).toMatchObject({date:'2026-12-29',start:1,end:2,location:'503'});
+  expect(project({...snapshot,lessons:[...snapshot.lessons,{...moved.lessons[0],course:'英语'}]},edits).stale).toEqual(['x']);
+  expect(project({...snapshot,lessons:[]},edits).stale).toEqual(['x']);
+  expect(project(snapshot,[]).lessons).toEqual(snapshot.lessons);
+  for(const bad of [{shiftDays:61},{date:'2026-12-29',shiftDays:1},{start:10},{time:'08:01'},{start:2,time:'08:00'}])
+    expect(()=>change(bad)).toThrow();
+});
+it('待办改期保留时刻，取消可撤销，重复目标禁止修改',()=>{
+  const task={id:'t1',kind:'homework' as const,title:'报告',course:'数学',deadline:'2026-12-28 17:00',done:false};
+  const s={...snapshot,tasks:[task]};
+  const seen:Targets={};
+  execute({id:'q',name:'get_tasks',args:{}},s,'查询',seen);
+  const command=(name:string,args:object)=>execute({id:'d',name,args:{id:'R1',...args}},s,'操作',seen);
+  const moved=command('update_event',{shiftDays:2});
+  const cancel=command('cancel_event',{});
+  if(typeof moved==='string'||typeof cancel==='string') throw Error();
+  expect(project(s,[{...moved,status:'accepted'}]).tasks[0].deadline).toBe('2026-12-30 17:00');
+  expect(project(s,[{...cancel,status:'accepted'}]).tasks).toHaveLength(0);
+  expect(project(s,[{...cancel,status:'ignored'}]).tasks).toEqual([task]);
+  expect(()=>command('cancel_event',{id:'R9'})).toThrow();
+  expect(()=>command('update_event',{start:1})).toThrow();
+  expect(()=>execute({id:'d',name:'cancel_event',args:{id:'R1'}},{...s,tasks:[]},'取消',seen)).toThrow();
+});
+it('同名课连续追问只改第二节，过期后原编号不可用',async()=>{
+  const s={...snapshot,lessons:[...snapshot.lessons,{...snapshot.lessons[0],start:5,end:6}]};
+  const calls=[
+    {name:'get_schedule',args:{date:lab.date}},
+    {name:'ask_user',args:{question:'上午还是下午？'}},
+    {name:'update_event',args:{id:'R2',shiftDays:2}},
+  ];
+  const ask=async (history:string)=>{
+    const command=calls.shift()!;
+    if(command.name==='update_event') {
+      expect(history).toContain('上午还是下午');
+      expect(history).toContain('R2 2026-12-28 第5–6节');
+    }
+    return {id:'x',...command};
+  };
+  const first=await converse(s,'数学推迟两天',undefined,ask);
+  const next=await converse(s,'下午那个',first.dialog,ask);
+  expect(next.proposal?.edit?.after).toMatchObject({date:'2026-12-30',start:5});
+  await expect(converse(s,'下午那个',{...first.dialog,expires:0},ask)).rejects.toThrow();
+});
 it('本机查询后只生成一次待确认的新增建议',()=>{
   expect(execute({name:'get_tasks',id:'2',args:{}},{...snapshot,tasks:[
     {id:'1',kind:'other',course:'体育',deadline:'',title:'下学期体测补考',done:false}]},'有哪些待办？')).toContain('补考');

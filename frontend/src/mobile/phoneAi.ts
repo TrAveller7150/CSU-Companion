@@ -10,10 +10,12 @@ type Event = {
 export type Analysis = {
   id: string; group: string; platform: string; localOnly?:boolean; rows: Row[]; nearby?: Row[]; events: Event[];
 };
+export type Entry = Snapshot['lessons'][number] | Snapshot['tasks'][number];
 type Slot = { date:string; start:number; end:number };
 export type Decision = {
   id:string; title:string; course:string; kind:Snapshot['tasks'][number]['kind'];
   deadline:string; location:string; slots:Slot[]; auto:boolean; question:string;
+  edit?: {before:Entry; after?:Entry};
   replacedWeeks?:string[];
   evidence:string; source:string; status:'pending'|'accepted'|'ignored';
 };

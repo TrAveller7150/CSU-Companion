@@ -29,9 +29,9 @@ public class PhoneAiTest {
         try (java.io.InputStream stream=c.getAssets().open("agent-tools.json");
              java.util.Scanner scan=new java.util.Scanner(stream,"UTF-8")) {
             JSONObject tools=new JSONObject(scan.useDelimiter("\\A").next());
-            assertEquals(4,tools.toJSONArray(tools.names()).length());
+            assertEquals(7,tools.toJSONArray(tools.names()).length());
             assertEquals("create_event",tools.getJSONObject("create_event").getJSONObject("function").getString("name"));
-            assertFalse(tools.has("cancel_event"));
+            assertTrue(tools.has("cancel_event") && tools.has("update_event"));
         }
     }
 

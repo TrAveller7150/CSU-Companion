@@ -113,5 +113,80 @@
         "additionalProperties": false
       }
     }
+  },
+  "update_event": {
+    "type": "function",
+    "function": {
+      "name": "update_event",
+      "description": "只修改一项，先查询。顺延用 shiftDays 天数，原时间地点不变时省略。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "shiftDays": {
+            "type": "integer"
+          },
+          "time": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "end": {
+            "type": "integer"
+          },
+          "location": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "cancel_event": {
+    "type": "function",
+    "function": {
+      "name": "cancel_event",
+      "description": "仅取消查询到的一次具体安排。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "answer": {
+    "type": "function",
+    "function": {
+      "name": "answer",
+      "description": "回答查询，不能声称已执行更改。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    }
   }
 }
