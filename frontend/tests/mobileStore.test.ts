@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  addPhoneTask, removePhoneTask,
   loadSnapshot,
   parseSnapshot,
   saveSnapshot,
@@ -471,5 +472,30 @@ describe('异常处理', () => {
     vi.stubGlobal('localStorage', undefined);
     expectChineseError(() => loadSnapshot());
     expectChineseError(() => saveSnapshot(snapshot()));
+  });
+});
+
+describe('手机单向补偿', () => {
+  it('分学期保留手动补充，电脑补齐相同任务后继承完成状态', () => {
+    const initial = snapshot({tasks:[]});
+    saveSnapshot(initial);
+    const [manual] = addPhoneTask('作业1','高数','2024-09-08 23:59').tasks;
+    setDone(manual.id, true);
+    expect(saveSnapshot(snapshot({semester:'other',tasks:[]})).tasks).toEqual([]);
+    expect(saveSnapshot(initial).tasks[0]).toMatchObject({done:true,id:manual.id});
+    expect(saveSnapshot(snapshot()).tasks).toEqual([{...snapshot().tasks[0],done:true}]);
+    expect(saveSnapshot(snapshot()).tasks).toHaveLength(1);
+    expect(saveSnapshot(snapshot()).tasks[0].done).toBe(true);
+  });
+  it('不同截止时间保留两项，拒绝重复、空内容、非法日期和删除电脑任务', () => {
+    saveSnapshot(snapshot());
+    expect(() => addPhoneTask('  ','','')).toThrow();
+    expect(() => addPhoneTask('作业1','高数','2026-02-30')).toThrow();
+    expect(() => addPhoneTask('作业1','高数','2024-09-08 23:59')).toThrow();
+    addPhoneTask('作业1','高数','2024-09-10');
+    const result = saveSnapshot(snapshot());
+    expect(result.tasks).toHaveLength(2);
+    expect(() => removePhoneTask('t1')).toThrow();
+    expect(removePhoneTask(result.tasks[1].id).tasks).toEqual(snapshot().tasks);
   });
 });

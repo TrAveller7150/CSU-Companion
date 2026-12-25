@@ -20,7 +20,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { loadSnapshot, parseSnapshot, saveSnapshot, setDone } from './store';
+import { formatLocalDateTime } from '../lib/format';
+import { addPhoneTask, removePhoneTask, isPhoneTask, loadSnapshot, parseSnapshot, saveSnapshot, setDone } from './store';
 import type { Snapshot } from './store';
 import { WeekTable } from './WeekTable';
 import { QrScan } from './QrScan';
@@ -401,13 +402,45 @@ function LessonCard({ lesson }: { lesson: Lesson }) {
   );
 }
 
+function QuickTask({ snapshot, onSave }: {snapshot: Snapshot; onSave: (next: Snapshot) => void}) {
+  const [error, setError] = useState('');
+  return <details className="quick-task">
+    <summary>＋ 手动补充待办</summary>
+    <form onSubmit={event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const data = new FormData(form);
+      const value = (key: string) => String(data.get(key) ?? '');
+      try {
+        const date = value('date');
+        const time = value('time');
+        if (time && !date) throw new Error('请先选择截止日期');
+        onSave(addPhoneTask(value('title'), value('course'), date + (time ? ' ' + time : '')));
+        setError('');
+        form.reset();
+        form.closest('details')?.removeAttribute('open');
+      } catch (e) { setError(toErrorMessage(e, '保存失败')); }
+    }}>
+      <textarea name="title" required rows={3} maxLength={2000} placeholder="粘贴群通知，或写下要做的事" aria-label="待办内容"/>
+      <input name="course" list="courses" placeholder="课程（选填）" aria-label="课程"/>
+      <datalist id="courses">{[...new Set(snapshot.lessons.map(l => l.course))].map(c => <option key={c} value={c}/>)}</datalist>
+      <div><label>截止日期（可选）<input type="date" name="date"/></label>
+        <label>时间（可选）<input type="time" name="time"/></label></div>
+      {error && <p role="alert">{error}</p>}
+      <button type="submit" className="primary-button">保存到本机</button>
+    </form>
+  </details>;
+}
+
 function TaskItem({
+  onRemove,
   task,
   now,
   onToggle,
 }: {
   task: Task;
   now: Clock;
+  onRemove: (task: Task) => void;
   onToggle: (task: Task) => void;
 }) {
   const title = task.title.trim() || task.course.trim() || '未命名待办';
@@ -429,9 +462,10 @@ function TaskItem({
       </button>
       <div className="task-content">
         <div className="task-meta">
-          <span className={`kind-pill task-kind-${task.kind}`}>{TASK_KIND_LABEL[task.kind]}</span>
+          <span className={`kind-pill task-kind-${task.kind}`}>{isPhoneTask(task) ? '手机补录' : TASK_KIND_LABEL[task.kind]}</span>
           <span className={`deadline-state tone-${state.tone}`}>{state.relative}</span>
         </div>
+        {isPhoneTask(task) && <button className="remove-phone" onClick={() => onRemove(task)}>删除补录</button>}
         <p className="task-title">{title}</p>
         {course && course !== title ? <p className="task-course">{course}</p> : null}
         <p className="task-deadline">
@@ -605,7 +639,7 @@ function PreviewSheet({
             </div>
           </div>
 
-          <p className="preview-hint">{snapshot.groups && `含微信 ${snapshot.groups.wx.length} 个、QQ ${snapshot.groups.qq.length} 个群名，导入后可在「群通知」勾选。`}仅保存在本机。</p>
+          <p className="preview-hint">{snapshot.groups && `含微信 ${snapshot.groups.wx.length} 个、QQ ${snapshot.groups.qq.length} 个群名，导入后可在「群通知」勾选。`}同学期会保留手机补录和已标记的完成状态。</p>
 
           {error ? (
             <div className="inline-error" role="alert">
@@ -810,6 +844,12 @@ export function App() {
   function handleCancelImport(): void {
     setPreview(null);
     setPreviewError(null);
+  }
+
+  function handleRemove(task: Task) {
+    if (!window.confirm('删除这条手机补录的待办？')) return;
+    try { setSnapshot(removePhoneTask(task.id)); }
+    catch (e) { showToast(toErrorMessage(e, '删除失败'), {tone:'error'}); }
   }
 
   function handleToggleTask(task: Task): void {
@@ -1019,6 +1059,8 @@ export function App() {
               </>
             ) : (
               <>
+                <p className="preview-hint">电脑导出于 {formatLocalDateTime(snapshot.exportedAt)}{Date.now() - Date.parse(snapshot.exportedAt) > 86400000 ? ' · 建议扫码补充最新安排' : ''}</p>
+                <QuickTask key={snapshot.semester} snapshot={snapshot} onSave={setSnapshot} />
                 {snapshot.tasks.length === 0 ? (
                   <div className="empty-card">
                     <div className="empty-icon">
@@ -1041,6 +1083,7 @@ export function App() {
                               key={task.id}
                               task={task}
                               now={clock}
+                              onRemove={handleRemove}
                               onToggle={handleToggleTask}
                             />
                           ))}
@@ -1059,6 +1102,7 @@ export function App() {
                               key={task.id}
                               task={task}
                               now={clock}
+                              onRemove={handleRemove}
                               onToggle={handleToggleTask}
                             />
                           ))}

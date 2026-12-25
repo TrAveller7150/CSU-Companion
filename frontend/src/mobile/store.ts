@@ -207,16 +207,58 @@ export function loadSnapshot(): Snapshot | null {
   if (!entry) throw new Error('本地存储数据损坏：活动学期不存在');
   return entry.snapshot;
 }
+export function isPhoneTask(task: Task) {
+  return task.id.startsWith('phone:');
+}
+
+function sameTask(a: Task, b: Task) {
+  return a.course.trim() === b.course.trim() && a.title.trim() === b.title.trim() && a.deadline === b.deadline;
+}
+
+function changePhoneTasks(change: (tasks: Task[]) => Task[]): Snapshot {
+  const envelope = readEnvelope();
+  const entry = envelope?.semesters.find(item => item.snapshot.semester === envelope.active);
+  if (!envelope || !entry) throw new Error('请先导入课表');
+  const tasks = change(entry.snapshot.tasks);
+  entry.snapshot = validateSnapshot({ ...entry.snapshot, tasks });
+  entry.done = entry.done.filter(d => tasks.some(t => t.id === d.id));
+  writeEnvelope(envelope);
+  return entry.snapshot;
+}
+
+export function addPhoneTask(title: string, course: string, deadline: string) {
+  if (!title.trim()) throw new Error('请填写待办内容');
+  const task: Task = { title:title.trim(), course:course.trim(), deadline, done:false, id:'phone:' + Date.now(), kind:'other' };
+  return changePhoneTasks(tasks => {
+    if (tasks.some(t => sameTask(t, task))) throw new Error('已存在相同待办');
+    return [...tasks, task];
+  });
+}
+
+export function removePhoneTask(id: string) {
+  return changePhoneTasks(tasks => {
+    if (!tasks.some(t => isPhoneTask(t) && t.id === id)) throw new Error('仅可删除手动补充的待办');
+    return tasks.filter(t => t.id !== id);
+  });
+}
+
 export function saveSnapshot(next: Snapshot): Snapshot {
   const incoming = validateSnapshot(next);
+  if (incoming.tasks.some(isPhoneTask)) throw new Error('导入任务不能使用手机专用编号');
   const envelope = readEnvelope();
   const existing = envelope?.semesters.find((item) => item.snapshot.semester === incoming.semester);
   if (existing && isoUtcMillis(incoming.exportedAt, 'exportedAt') < isoUtcMillis(existing.snapshot.exportedAt, 'exportedAt')) {
     throw new Error('旧快照不能覆盖较新的数据');
   }
   const overrides = new Map<string, boolean>((existing?.done ?? []).map((d): [string, boolean] => [d.id, d.done]));
+  const retained = (existing?.snapshot.tasks ?? []).filter(isPhoneTask).filter(local => {
+    const matches = incoming.tasks.filter(t => sameTask(t, local));
+    if (matches.length !== 1) return true;
+    if (overrides.has(local.id)) overrides.set(matches[0].id, local.done);
+    return false;
+  });
   const done: StoredEntry['done'] = [];
-  const tasks = incoming.tasks.map((task): Task => {
+  const tasks = [...incoming.tasks, ...retained].map((task): Task => {
     const overridden = overrides.has(task.id);
     const doneValue = overridden ? overrides.get(task.id)! : task.done;
     if (overridden) done.push({ id: task.id, done: doneValue });

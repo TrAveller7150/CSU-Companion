@@ -1,3 +1,4 @@
+import { noticeBatches } from './noticeBatches';
 import { useEffect, useState } from 'react';
 import { registerPlugin } from '@capacitor/core';
 import { ArrowLeft, Bell, CheckCircle2 } from 'lucide-react';
@@ -82,6 +83,16 @@ function Results({ name, report: r, open }: { name: string; report: Report; open
         </div>;
       })}
       {r.samples.length > 0 && <details>
+        <summary>查看通知分组（本机预览）</summary>
+        <p>按群和日期整理，紧急通知优先列出，普通消息等待两分钟。当前仅预览，不发送给模型。</p>
+        {noticeBatches(r.samples).map(({messages, status}) => (
+          <div className="probe-sample" key={messages[0].group + String(messages[0].time)}>
+            <strong>{messages[0].group} · {status === 'urgent' ? '优先查看' : status === 'waiting' ? '等待后续消息' : '可批量分析'}</strong>
+            {messages.map((m,i) => <p key={i}>{time(m.time)} · {m.text}</p>)}
+          </div>
+        ))}
+      </details>}
+      {r.samples.length > 0 && <details>
         <summary>查看本机样本（{r.samples.length}）</summary>
         {r.samples.slice().reverse().map((s, i) => (
           <div className="probe-sample" key={i}><small>{s.group} · {time(s.time)}</small><div>{s.text}</div></div>
@@ -151,13 +162,14 @@ export function NoticeTest({ onBack, groups }: { onBack: () => void; groups?: Gr
   return (
     <main className="notice-test">
       <header><button aria-label="返回" onClick={onBack}><ArrowLeft size={20} /></button>
-        <h1>群通知测试</h1><span>v1.2.1</span>
+        <h1>群通知测试</h1><span>v1.3.0</span>
       </header>
       <section className="probe-card">
         <h2>{connected ? <CheckCircle2 size={18} /> : <Bell size={18} />}
           {!state ? '正在检查' : !state.allowed ? '未授权通知使用权' : !connected ? (state.running ? '测试已排队，尚未接收通知' : '已授权，等待系统连接')
             : state.running ? '正在后台监听' : '已连接，监听已暂停'}
         </h2>
+        <p>系统未发通知时会漏收。无法单独静音的群可以保持免打扰，定期扫码补充，紧急事务请在「待办」手动添加。</p>
         <p>系统授权允许访问全部通知。开始后仅统计选定应用的通知，只保存群名匹配的最近 20 条预览，每条最多 240 字。不上传，不调用模型。</p>
         <button className="probe-link" disabled={busy} onClick={() => run('settings')}>
           {state?.allowed ? '管理系统授权' : '打开通知使用权设置'}
