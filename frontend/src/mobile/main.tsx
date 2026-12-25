@@ -14,6 +14,7 @@ import {
   GraduationCap,
   ListChecks,
   MapPin,
+  ScanLine,
   RefreshCw,
   Upload,
   X,
@@ -21,6 +22,7 @@ import {
 import { loadSnapshot, parseSnapshot, saveSnapshot, setDone } from './store';
 import type { Snapshot } from './store';
 import { WeekTable } from './WeekTable';
+import { QrScan } from './QrScan';
 import './mobile.css';
 
 type Lesson = Snapshot['lessons'][number];
@@ -443,10 +445,12 @@ function Onboarding({
   importing,
   error,
   onPick,
+  onScan,
 }: {
   importing: boolean;
   error: string | null;
   onPick: () => void;
+  onScan: () => void;
 }) {
   return (
     <div className="onboarding-inner">
@@ -464,7 +468,7 @@ function Onboarding({
 
       <section className="onboarding-hero">
         <h1>把课表装进口袋</h1>
-        <p>在桌面端课表与待办页点击「导出到手机」，将文件发送到手机后选择文件导入。</p>
+        <p>在电脑的「课表与待办」中点击「导出到手机」，用此处的扫码功能导入。</p>
         <ul className="feature-list">
           <li>
             <CalendarDays size={17} aria-hidden="true" />
@@ -482,26 +486,17 @@ function Onboarding({
       </section>
 
       <section className="upload-panel" aria-label="导入课表快照">
-        <label
-          htmlFor="snapshot-file-input"
-          role="button"
-          tabIndex={0}
-          aria-disabled={importing}
-          className={`upload-zone ${importing ? 'is-loading' : ''}`}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault();
-              onPick();
-            }
-          }}
-        >
+        <button type="button" className="upload-zone" disabled={importing} onClick={onScan}>
           <span className="upload-icon">
-            <Upload size={24} aria-hidden="true" />
+            <ScanLine size={24} aria-hidden="true" />
           </span>
-          <strong>{importing ? '正在读取快照…' : '选择文件导入'}</strong>
-          <span className="upload-desc">选择桌面端导出的 .json 文件，最大 2 MiB</span>
-          <span className="upload-cta">{importing ? '解析中…' : '选择文件'}</span>
-        </label>
+          <strong>对准电脑上的二维码</strong>
+          <span className="upload-desc">无需连接同一网络，也不用开热点</span>
+          <span className="upload-cta">扫码导入</span>
+        </button>
+        <button type="button" className="text-button qr-file" disabled={importing} onClick={onPick}>
+          {importing ? '正在读取…' : '从 JSON 文件导入'}
+        </button>
 
         {error ? (
           <div className="inline-error" role="alert">
@@ -649,6 +644,7 @@ export function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(initial.snapshot);
   const [importError, setImportError] = useState<string | null>(initial.error);
   const [preview, setPreview] = useState<PreviewState | null>(null);
+  const [scanning, setScanning] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [clock, setClock] = useState<Clock>(getBeijingNow);
@@ -760,6 +756,13 @@ export function App() {
     fileInputRef.current?.click();
   }
 
+  function openScanner() {
+    setToast(null);
+    setImportError(null);
+    setPreviewError(null);
+    setScanning(true);
+  }
+
   async function handleFileChange(event: ChangeEvent<HTMLInputElement>): Promise<void> {
     const input = event.currentTarget;
     const file = input.files?.[0];
@@ -858,6 +861,9 @@ export function App() {
           <header className="topbar">
             <div className="topbar-inner">
               <h1 className="topbar-title">{tab === 'schedule' ? '课表' : '待办'}</h1>
+              <button className="reimport-button scan-action" type="button" onClick={openScanner} disabled={importing}>
+                <ScanLine size={15} aria-hidden="true" />扫码导入
+              </button>
               <button
                 type="button"
                 className="reimport-button"
@@ -865,7 +871,7 @@ export function App() {
                 disabled={importing}
               >
                 <RefreshCw size={13} aria-hidden="true" />
-                <span>{importing ? '读取中…' : '重新导入'}</span>
+                <span>{importing ? '读取中…' : '文件导入'}</span>
               </button>
             </div>
           </header>
@@ -1092,7 +1098,16 @@ export function App() {
           </nav>
         </>
       ) : (
-        <Onboarding importing={importing} error={importError} onPick={openFilePicker} />
+        <Onboarding importing={importing} error={importError} onPick={openFilePicker} onScan={openScanner} />
+      )}
+
+      {scanning && (
+        <QrScan onClose={() => setScanning(false)}
+          onFile={() => { setScanning(false); openFilePicker(); }}
+          onReceive={snapshot => {
+            setScanning(false);
+            setPreview({ snapshot, fileName: '电脑扫码 · 离线传输' });
+          }} />
       )}
 
       <input

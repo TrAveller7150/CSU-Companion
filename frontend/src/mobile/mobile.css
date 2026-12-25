@@ -916,6 +916,7 @@ label:focus-visible {
 }
 
 .upload-zone {
+  width: 100%;
   position: relative;
   overflow: hidden;
   display: flex;
@@ -938,7 +939,7 @@ label:focus-visible {
   transform: scale(0.99);
 }
 
-.upload-zone.is-loading {
+.upload-zone:disabled {
   opacity: 0.7;
   pointer-events: none;
 }

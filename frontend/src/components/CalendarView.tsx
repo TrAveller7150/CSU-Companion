@@ -11,7 +11,7 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
-  Download,
+  QrCode,
   Loader2,
   MapPin,
   RefreshCw,
@@ -22,6 +22,7 @@ import { postAcademic } from './AcademicPanel';
 import { cx } from '../lib/cx';
 import { formatLocalDateTime } from '../lib/format';
 import { downloadMobileExport, mobileExportError } from '../lib/mobileExport';
+import { TransferQr } from './TransferQr';
 import {
   MAX_PERIOD_COUNT,
   buildWeekGridEntries,
@@ -800,6 +801,7 @@ export function CalendarView({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showTransfer, setShowTransfer] = useState(false);
   const [monday, setMonday] = useState<string>(() =>
     mondayOfWeekIso(beijingTodayIso()),
   );
@@ -1187,11 +1189,11 @@ export function CalendarView({
             </button>
             <button
               type="button"
-              onClick={handleExportMobile}
+              onClick={() => setShowTransfer(true)}
               disabled={loading || Boolean(loadError)}
               className="focus-ring inline-flex items-center gap-1 rounded-lg border border-accent-line bg-accent-soft px-2.5 py-1.5 text-xs font-medium text-accent-strong hover:bg-accent-soft/70 disabled:opacity-50"
             >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
               导出到手机
             </button>
             {hasTimetable && <button type="button" className="focus-ring rounded-lg border border-line px-3 py-1.5 text-xs hover:bg-canvas"
@@ -1201,8 +1203,12 @@ export function CalendarView({
           </div>
         </div>
         <p className="mt-2 text-[11px] text-muted">
-          使用提示：点击「导出到手机」下载整学期课表与全部待办的 JSON 文件，在手机端导入即可离线查看。
+          在手机端扫码即可离线导入课表与待办，也可下载 JSON 文件。
         </p>
+        {showTransfer && (
+          <TransferQr timetable={timetable} tasks={tasks} onClose={() => setShowTransfer(false)}
+            onDownload={() => { setShowTransfer(false); handleExportMobile(); }} />
+        )}
 
         {(!hasTimetable || showImport) && <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl bg-canvas px-3 py-2">
           <label className="block text-[11.5px] text-muted">

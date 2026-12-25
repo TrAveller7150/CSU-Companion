@@ -1,0 +1,26 @@
+.scan-action { margin-left: auto; }
+.text-button.qr-file { display: block; margin: 12px auto 0; padding: 8px; color: var(--accent-strong); }
+.qr-scan {
+  width: min(94vw, 520px);
+  margin: auto;
+  padding: 16px;
+  border: none;
+  border-radius: 22px;
+  background: white;
+  color: var(--ink);
+  text-align: center;
+}
+.qr-scan::backdrop { background: rgb(16 20 44 / 80%); }
+.qr-scan header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.qr-scan h2 { font-size: 18px; margin: 0; }
+.qr-scan header button { padding: 8px; display: flex; border-radius: 12px; color: var(--ink-soft); background: var(--canvas); }
+.qr-scan video {
+  width: min(100%, 55vh);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border: 2px solid var(--accent);
+  border-radius: 14px;
+  background: #10142c;
+}
+.qr-scan p { margin: 14px 0; font-size: 14px; color: var(--ink-soft); }
+.qr-scan .primary-button { padding: 10px 22px; border-radius: 12px; }
