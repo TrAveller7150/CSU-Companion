@@ -43,6 +43,7 @@ interface SidebarProps {
 
 interface Status {
   study?: StudyContext;
+  searches?:number;
   images?: {total:number;done:number;failed:number};
   running: boolean;
   paused?: boolean;
@@ -227,7 +228,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             已暂停 AI 分析{status?.total ? ` · 已处理 ${status.done ?? 0} / ${status.total} 条` : ''}
           </p>}
           {!running && !paused && status?.done !== undefined && <p role="status" className="px-3 text-xs leading-5 text-muted">
-            {status.total ? `已处理 ${status.done} 条` : '没有新增消息'}{status.failed ? ` · ${status.failed} 条待重试` : ''}
+            {status.total ? `已处理 ${status.done} 条` : '没有新增消息'}{status.searches ? ` · 检索历史 ${status.searches} 次` : ''}{status.failed ? ` · ${status.failed} 条待重试` : ''}
           </p>}
           {(error || status?.problem) && <p role="alert" className="px-3 text-xs text-danger">{error || academicErrorMessage(status?.problem ?? '')}</p>}
         </div>}
@@ -247,10 +248,10 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
         </button>
       </div>
       {activity && !panel && !groupsOpen && createPortal(<div className="fixed inset-x-4 bottom-5 z-50 mx-auto max-w-md">{activity}</div>, document.body)}
-      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '同步群聊' : panel === 'agent' ? '学业助手 · v1.5.0' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}
+      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '同步群聊' : panel === 'agent' ? '学业助手 · v1.5.1' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}
         className="m-auto max-h-[90dvh] w-[560px] max-w-[94vw] overflow-y-auto rounded-2xl border border-line bg-white text-ink shadow-xl backdrop:bg-slate-900/25">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white px-5 py-3">
-          <h2 className="text-base font-semibold">{groupsOpen ? '同步群聊' : panel === 'agent' ? '学业助手 · v1.5.0' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}</h2>
+          <h2 className="text-base font-semibold">{groupsOpen ? '同步群聊' : panel === 'agent' ? '学业助手 · v1.5.1' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}</h2>
           <button aria-label="关闭" onClick={close} className="rounded-lg p-2 hover:bg-canvas"><X size={17}/></button>
         </header>
         <div className="p-5">

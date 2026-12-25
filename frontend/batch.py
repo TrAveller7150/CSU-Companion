@@ -244,6 +244,46 @@ class Batch:
         adjustments.reconcile(self,db,table,groups,labels,messages)
         return groups,messages
 
+    def extract_block(self,db,rows,block,config,course,table,context):
+        import agent
+        import agent_context
+        stop=lambda: self.stop.is_set() or self.paused(db)
+        term=table.get('firstMonday','')
+        pair=identity(block[0])[:2]
+        options={}
+        if term and not db.execute("SELECT 1 FROM analysis_state WHERE name='legacy_extract'").fetchone():
+            notes=agent_context.relevant(db,term,context.get('courses',[]))
+            if notes:
+                context['notes']=notes
+            before=min(float(m['sentAt']) for m in block)
+            def lookup(keyword):
+                self.progress['searches']=self.progress.get('searches',0)+1
+                return agent_context.search(rows,pair,before,term,keyword)
+            options['lookup']=lookup
+            if course and len(block)<=6:
+                ref=academic._beijing_reference(block[-1]['sentAt'])[:10]
+                session=agent.Session(db,'',ref)
+                evidence=block
+                if len(block)==1:
+                    images=[m for m in rows if identity(m)[:2]==pair and m['id'].startswith('ocr-')
+                            and 0<before-float(m['sentAt'])<=1800]
+                    if images:
+                        evidence=sorted(images,key=lambda m:float(m['sentAt']))[-4:]+block
+                source=agent.notice_context(session,evidence,course)
+                if source.get('condition') or source.get('verifiedSlot'):
+                    context['verified']=source.get('condition') or source['verifiedSlot']
+                    course=source['course']
+                    if source.get('verifiedSlot') and evidence is not block:
+                        context.pop('nearby',None)
+        events=inbox.extract(block,config,course,term,context,stopped=stop,**options)
+        verified=context.get('verified',{})
+        if verified.get('start'):
+            slot={k:verified[k] for k in ('date','start','end')}
+            for event in events:
+                if event.get('kind')=='lab' and len(block)-1 in event['ids'] and event.get('course')==course:
+                    event.update(deadline=slot['date'],location=verified['location'],verifiedSlot=slot)
+        return events
+
     def run(self, messages):
         try:
             if self.stop.is_set():
@@ -303,8 +343,7 @@ class Batch:
                             try:
                                 context = memory.relevant(db,pair,table,kind,course,block)
                                 memory.add_nearby(context,nearby,block)
-                                events = inbox.extract(block,config,course,table.get('firstMonday',''),context,
-                                                       stopped=lambda: self.stop.is_set() or self.paused(db))
+                                events = self.extract_block(db,source.values(),block,config,course,table,context)
                                 inbox.apply(self,block,events)
                                 questions.organize(self)
                                 self.progress['done'] += len(block)

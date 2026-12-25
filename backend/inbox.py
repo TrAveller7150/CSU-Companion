@@ -51,7 +51,7 @@ def _seen_pending_questions(db, account, group):
     return seen
 
 
-def extract(messages, config, course, first_monday, context=None, *, retry=True, stopped=None):
+def extract(messages, config, course, first_monday, context=None, *, retry=True, stopped=None, lookup=None):
     endpoint, model, key = academic._model_target(config)
     rows = []
     for i, m in enumerate(messages):
@@ -66,7 +66,11 @@ def extract(messages, config, course, first_monday, context=None, *, retry=True,
                              dict(role='user',content=json.dumps(content,ensure_ascii=False))])
     if 'api.deepseek.com/' in endpoint:
         payload['thinking'] = {'type':'disabled'}
-    raw = academic._parse_model_content(academic._post_json(endpoint, payload, key))
+    if lookup:
+        import agent_context
+        raw = agent_context.extract(endpoint,payload,key,lookup,stopped)
+    else:
+        raw = academic._parse_model_content(academic._post_json(endpoint, payload, key))
     events = raw.get('events')
     if not isinstance(events, list):
         raise academic._ApiError('model_invalid')
@@ -74,6 +78,8 @@ def extract(messages, config, course, first_monday, context=None, *, retry=True,
         ids = event.get('ids') if isinstance(event, dict) else None
         if not isinstance(ids, list) or not ids or not all(type(i) is int and 0 <= i < len(rows) for i in ids):
             raise academic._ApiError('model_invalid')
+    for event in events:
+        event.pop('verifiedSlot',None)
     # A short evening reminder can be omitted by the model as historical chatter.
     covered = {i for e in events for i in e['ids']}
     for i,m in enumerate(messages):
@@ -205,7 +211,7 @@ def apply(batch, messages, events, *, audited=False):
             risk = facts.get('risk')
             conditional = bool(condition)
             restricted_or_risk = conditional or risk in ('critical', 'serious')
-            slot = event.get('slot') if audited else None
+            slot = event.get('slot') if audited else event.get('verifiedSlot')
             if draft['kind'] in ('exam', 'lab') and not slot and not audited and draft['deadline']:
                 slot = schedule.suggest(text, draft['deadline'], path)
                 if slot and draft['deadline'] and slot['date'] != draft['deadline'][:10]:

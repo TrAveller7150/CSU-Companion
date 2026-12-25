@@ -61,6 +61,49 @@ class AgentTest(unittest.TestCase):
             agent.check_notice(source,dict(self.lab,location='508'))
         agent.check_notice(source,dict(self.lab,location='403'))
 
+    def test_semester_memory(self):
+        import agent_context as ctx
+        session=self.a
+        ctx.save(session,'数学','实验由组长提交')
+        self.assertEqual(ctx.relevant(self.db,'2026-09-07',['数学']),{'数学':'实验由组长提交'})
+        self.assertEqual(ctx.relevant(self.db,'2026-09-07',['软件测试']),{})
+        self.assertEqual(ctx.relevant(self.db,'2027-02-22',['数学']),{})
+        with self.assertRaises(ValueError):
+            ctx.save(session,'数学','账号 123456789')
+        ctx.save(session,'数学','')
+        self.assertFalse(ctx.relevant(self.db,'2026-09-07',['数学']))
+
+    def test_search_scope(self):
+        import agent_context as ctx
+        m=dict(groupAlias='g',accountAlias='a',sentAt='1797800000',text='实验地点 404 123456789',id='m')
+        others=[dict(m,**diff) for diff in [dict(groupAlias='b'),dict(accountAlias='b'),dict(sentAt='1797900000'),
+                dict(sentAt='1797800001'),dict(sentAt='1600000000')]]
+        found=ctx.search([m,*others],('a','g'),1797800001,'2026-09-07','实验')
+        self.assertEqual(len(found),1)
+        self.assertNotIn('123456789',str(found))
+        self.assertIn('404',str(found))
+
+    def test_background_tool_boundary(self):
+        from unittest.mock import patch
+        import academic, agent_context
+        call=dict(id='1',function=dict(name='search_messages',arguments='{"keyword":"实验"}'))
+        first=dict(choices=[dict(message=dict(tool_calls=[call]))])
+        last=dict(choices=[dict(message=dict(content='{"events":[]}'))])
+        def run(paused):
+            payload=dict(messages=[{}])
+            return agent_context.extract('',payload,'',lambda word:[[word]],lambda:paused)
+        with patch.object(academic,'_post_json',side_effect=[first,last]) as post:
+            self.assertEqual(run(False),dict(events=[]))
+            self.assertEqual(post.call_count,2)
+            self.assertNotIn('tools',post.call_args.args[1])
+        with patch.object(academic,'_post_json',return_value=first) as post:
+            with self.assertRaises(academic._ApiError):
+                run(True)
+            call['function']['name']='save_memory'
+            with self.assertRaises(academic._ApiError):
+                run(False)
+            self.assertEqual(post.call_count,2)
+
     def test_original(self):
         q=dict(date='2026-12-28')
         target=self.a.query('get_schedule',q)[0]['id']

@@ -156,7 +156,7 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
               <p className="text-sm font-medium text-ink">{phase === 'groups' ? '1 / 2 · QQ 群' : '2 / 2 · 微信群（可跳过）'}</p>
             )}
             {phase === 'groups' && <>
-              <p className="text-xs leading-5 text-ink-soft">勾选班群和课程群，至少导入一个有消息的群。{destination && `已选模型 ${destination.model}，消息及相关学业信息将发送至 ${destination.baseUrl}，可能产生费用。`}</p>
+              <p className="text-xs leading-5 text-ink-soft">勾选班群和课程群，至少导入一个有消息的群。{destination && `已选模型 ${destination.model}，后台可按需检索同群本学期近 90 天的历史消息。消息及相关学业信息将发送至 ${destination.baseUrl}，可能产生费用。`}</p>
               {finishing ? <div className={STATUS}>{spinner}正在检查导入结果…</div> : destination !== undefined &&
                 <QqSyncPanel {...sync} onSync={async () => {
                   setError('');
