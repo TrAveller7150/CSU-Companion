@@ -11,9 +11,9 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
-FRONTEND_DIR = Path(__file__).resolve().parents[1]
+BACKEND_DIR = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
-    "csu_llama_wrapper", FRONTEND_DIR / "llama_wrapper.py"
+    "csu_llama_wrapper", BACKEND_DIR / "llama_wrapper.py"
 )
 assert SPEC is not None and SPEC.loader is not None
 wrapper = importlib.util.module_from_spec(SPEC)

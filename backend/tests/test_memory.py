@@ -13,7 +13,7 @@ import inbox
 import memory
 import questions
 import timetable
-from test_timetable import FakeWorkbook, make_rows
+from .test_timetable import FakeWorkbook, make_rows
 
 
 class MemoryTest(unittest.TestCase):

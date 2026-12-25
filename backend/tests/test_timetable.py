@@ -14,8 +14,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-FRONTEND_DIR = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("csu_timetable", FRONTEND_DIR / "timetable.py")
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("csu_timetable", BACKEND_DIR / "timetable.py")
 assert SPEC is not None and SPEC.loader is not None
 timetable = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = timetable
@@ -401,7 +401,7 @@ class TimetableStorageTests(unittest.TestCase):
 class LauncherTimetableRouteTests(unittest.TestCase):
     def test_timetable_actions_are_registered_without_removing_existing_actions(self) -> None:
         spec = importlib.util.spec_from_file_location(
-            "csu_launcher_timetable_test", FRONTEND_DIR / "launcher.py"
+            "csu_launcher_timetable_test", BACKEND_DIR.parent / "frontend" / "launcher.py"
         )
         assert spec is not None and spec.loader is not None
         launcher = importlib.util.module_from_spec(spec)

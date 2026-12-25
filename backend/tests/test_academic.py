@@ -11,8 +11,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-FRONTEND_DIR = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("csu_academic", FRONTEND_DIR / "academic.py")
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("csu_academic", BACKEND_DIR / "academic.py")
 assert SPEC is not None and SPEC.loader is not None
 academic = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = academic

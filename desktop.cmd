@@ -11,7 +11,7 @@ if not exist "dist\index.html" (
 )
 set "PYEXE=%~dp0..\tools\nh-venv\Scripts\python.exe"
 if exist "%PYEXE%" (
-  "%PYEXE%" launcher.py
+  "%PYEXE%" "..\backend\desktop.py"
 ) else (
   where py >nul 2>nul
   if errorlevel 1 (
@@ -21,7 +21,7 @@ if exist "%PYEXE%" (
     pause
     exit /b 1
   )
-  py -3 launcher.py
+  py -3 "..\backend\desktop.py"
 )
 if errorlevel 1 (
   echo.

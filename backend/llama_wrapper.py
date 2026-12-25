@@ -34,7 +34,7 @@ START_TIMEOUT = 60.0
 
 
 def default_llama_dir() -> Path:
-    """frontend/ 的上级仓库目录下的 ..\\tools\\llama。"""
+    """backend/ 的上级仓库目录下的 ..\\tools\\llama。"""
     return Path(__file__).resolve().parents[2] / "tools" / LLAMA_DIR_NAME
 
 

@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-FRONTEND_DIR = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("csu_qq_sync", FRONTEND_DIR / "qq_sync.py")
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("csu_qq_sync", BACKEND_DIR / "qq_sync.py")
 assert SPEC is not None and SPEC.loader is not None
 qq_sync = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = qq_sync

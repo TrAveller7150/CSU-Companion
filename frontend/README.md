@@ -11,7 +11,7 @@ cd frontend
 npm install
 npm run build        # 生成 dist/
 npm test             # Vitest：协议校验、规则、补导/冲突、快照接口
-py -3 -m unittest discover -s tests -v   # 启动器、学业临时库模拟集成、本地模型包装测试
+py -3 -m unittest discover -s tests -v   # 桌面接入层测试
 npm run dev          # 浏览器开发模式 http://127.0.0.1:5173
 npm run tauri -- dev # Tauri 2 桌面开发（使用纯前端 <input type="file"> 选择本机文件）
 npm run tauri -- build
@@ -19,7 +19,7 @@ npm run tauri -- build
 
 也可在仓库根目录双击 `打开消息中心.cmd`（ASCII、任意目录可用；优先使用 `..\tools\nh-venv\Scripts\python.exe`，不存在时改用 `py -3`；缺少 `dist` 时会提示先构建）。
 
-## 一键启动器（frontend/launcher.py）
+## 一键启动器（../backend/desktop.py）
 
 - 仅使用 Python 标准库；绑定 `127.0.0.1` 随机端口，提供 `dist/` 静态资源、只读快照接口、QQ 同步接口与同源鉴权学业接口。
 - 校验 `Host`（必须为 `127.0.0.1:<端口>`）与 `Origin`；静态路径拒绝目录穿越、反斜杠、NUL、隐藏路径、目录与符号链接逃逸；不记录请求、路径或令牌，不输出任何 CORS 响应头，附严格 CSP。
@@ -64,11 +64,10 @@ src/mobile/                     移动端界面与本地存储
 android/                        Capacitor Android 工程
 src/App.tsx                     会话状态、响应式逐级导航
 launcher.py                     标准库本地启动器
-academic_rules/                 课表调整、实验时间、通知识别与任务排序规则
-academic.py                     学业抽取/保存/历史与 SQLite 存储
-llama_wrapper.py                本地 llama-server 隐藏包装与生命周期管理
+academic.py                     旧启动入口兼容层，业务实现位于 ../backend/academic.py
+../backend/                     桌面服务入口、学业业务、课表规则及后端测试
 src-tauri/                      Tauri 2 最小可构建配置（图标已随项目提供于 src-tauri/icons/）
-tests/                          Vitest 与 Python unittest（合成数据、临时库/临时目录与模拟模型响应）
+tests/                          Vitest 与桌面接入层测试
 ```
 
 项目内不包含任何真实消息或用户数据；测试仅使用合成示例与临时文件。

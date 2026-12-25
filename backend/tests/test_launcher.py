@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-FRONTEND_DIR = Path(__file__).resolve().parents[1]
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 SPEC = importlib.util.spec_from_file_location("csu_launcher", FRONTEND_DIR / "launcher.py")
 assert SPEC is not None and SPEC.loader is not None
 launcher = importlib.util.module_from_spec(SPEC)
