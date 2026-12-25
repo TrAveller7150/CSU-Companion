@@ -1,3 +1,4 @@
+import { AgentChat } from './AgentChat';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ScreenshotImport } from './ScreenshotImport';
@@ -15,8 +16,9 @@ import { ModelSettings } from './ModelSettings';
 const WeChatSyncPanel = lazy(() => import('./WeChatSyncPanel').then(m => ({ default: m.WeChatSyncPanel })));
 
 interface SidebarProps {
-  panel: 'settings' | 'review' | 'screenshot' | null;
-  setPanel: (panel: 'settings' | 'review' | 'screenshot' | null) => void;
+  agentRows: MessageRecord[];
+  panel: 'agent' | 'settings' | 'review' | 'screenshot' | null;
+  setPanel: (panel: 'agent' | 'settings' | 'review' | 'screenshot' | null) => void;
   home: boolean;
   onHome: () => void;
   syncVersion: number;
@@ -58,7 +60,7 @@ interface Status {
 
 export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImport, busy,
   syncVersion, sync, token, messages, groupsOpen, setGroupsOpen, groupName,
-  panel, setPanel, home, onHome, onPending, calendar, onCalendar, onTaskSaved, onMessagesSaved }: SidebarProps) {
+  agentRows, panel, setPanel, home, onHome, onPending, calendar, onCalendar, onTaskSaved, onMessagesSaved }: SidebarProps) {
   const [visitedWechat, setVisitedWechat] = useState(false);
   const [sourceTab, setSourceTab] = useState<'qq' | 'wechat'>('qq');
   const [status, setStatus] = useState<Status>();
@@ -209,6 +211,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             aria-pressed={calendar} onClick={onCalendar}>
             <CalendarDays size={16} />课表与待办
           </button>
+          <button className={row} onClick={()=>setPanel('agent')}><Sparkles size={16}/>学业助手</button>
           <button className={row} disabled={!status} onClick={() => setPanel('screenshot')}>
             <ImagePlus size={16} />截图与口头通知
           </button>
@@ -244,13 +247,16 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
         </button>
       </div>
       {activity && !panel && !groupsOpen && createPortal(<div className="fixed inset-x-4 bottom-5 z-50 mx-auto max-w-md">{activity}</div>, document.body)}
-      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '同步群聊' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}
+      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '同步群聊' : panel === 'agent' ? '学业助手 · v1.5.0' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}
         className="m-auto max-h-[90dvh] w-[560px] max-w-[94vw] overflow-y-auto rounded-2xl border border-line bg-white text-ink shadow-xl backdrop:bg-slate-900/25">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white px-5 py-3">
-          <h2 className="text-base font-semibold">{groupsOpen ? '同步群聊' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}</h2>
+          <h2 className="text-base font-semibold">{groupsOpen ? '同步群聊' : panel === 'agent' ? '学业助手 · v1.5.0' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}</h2>
           <button aria-label="关闭" onClick={close} className="rounded-lg p-2 hover:bg-canvas"><X size={17}/></button>
         </header>
         <div className="p-5">
+          {token && <div hidden={panel!=='agent'||groupsOpen}>
+            <AgentChat token={token} rows={agentRows} group={agentRows.length?groupName(agentRows[agentRows.length-1]):''} onSaved={onTaskSaved}/>
+          </div>}
           {panel === 'screenshot' && token && status && <ScreenshotImport token={token}
             destination={status.hasKey ? status.baseUrl : ''}
             onReview={review => { setItem(review); setPanel('review'); }} />}

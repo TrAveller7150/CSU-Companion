@@ -1,3 +1,4 @@
+import { localDayKey } from './lib/format';
 import { postAcademic } from './components/AcademicPanel';
 import { savedMessages, type SavedGroup } from './domain/workspace';
 import { Setup } from './components/Setup';
@@ -93,7 +94,7 @@ export default function App() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>(() => !launcherToken ? 'sources'
     : !window.location.hash && window.history.state?.calendar ? 'calendar' : 'home');
-  const [panel, setPanel] = useState<'settings' | 'review' | 'screenshot' | null>(null);
+  const [panel, setPanel] = useState<'agent' | 'settings' | 'review' | 'screenshot' | null>(null);
   const [revision, setRevision] = useState(0);
   const refreshPlan = useCallback(() => setRevision(n => n + 1), []);
   const home = mobilePane === 'home' && launcherToken !== null;
@@ -490,6 +491,10 @@ export default function App() {
         )}
       >
         <Sidebar
+          agentRows={selectedMessage ? [...workspace.messages.filter(m=>m.sourceKey===selectedMessage.sourceKey &&
+            m.sentAt<=selectedMessage.sentAt && m.sentAt>=selectedMessage.sentAt-1800 &&
+            m.key!==selectedMessage.key && localDayKey(m.sentAt)===localDayKey(selectedMessage.sentAt))
+            .sort((a,b)=>a.sentAt-b.sentAt).slice(-5),selectedMessage] : []}
           panel={panel}
           setPanel={setPanel}
           home={home} onHome={() => setMobilePane('home')} onPending={setPendingCount}

@@ -56,7 +56,7 @@ ACADEMIC_ACTIONS = (
     "complete", "unschedule", "ocr", "screenshot",
     "timetable",
     "import-timetable",
-    "setup-status", "setup-finish", "wechat-sources", "wechat-search", "saved-messages", "image-source",
+    "setup-status", "setup-finish", "wechat-sources", "wechat-search", "saved-messages", "image-source", "agent",
     "school-status", "school-start", "school-skip", "school-apply",
     *BATCH_ACTIONS, "qq-login", "review-plan", "accept-review",
 )
@@ -771,6 +771,9 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         if action in ("ocr", "screenshot"):
             import screenshots
             result = screenshots.handle(action, body, server)
+        elif action == 'agent':
+            import agent
+            result = agent.handle(server.batch,body)
         elif action == 'image-source':
             from message_feed import image_source
             result = image_source(server.batch, body.get("id"))

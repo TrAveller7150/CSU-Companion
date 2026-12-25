@@ -108,6 +108,9 @@ CREATE TABLE IF NOT EXISTS placements (
     task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
     slot TEXT, done INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS agent_cancelled (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS task_facts (
     task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
     content TEXT NOT NULL
@@ -913,11 +916,11 @@ def _handle_list(body: Mapping[str, Any], db_path: Any) -> dict[str, Any]:
     try:
         if account_alias is None:
             rows = connection.execute(
-                "SELECT * FROM tasks ORDER BY id ASC"
+                "SELECT * FROM tasks WHERE id NOT IN (SELECT task_id FROM agent_cancelled) ORDER BY id ASC"
             ).fetchall()
         else:
             rows = connection.execute(
-                "SELECT * FROM tasks WHERE account_alias=? ORDER BY id ASC",
+                "SELECT * FROM tasks WHERE account_alias=? AND id NOT IN (SELECT task_id FROM agent_cancelled) ORDER BY id ASC",
                 (account_alias,),
             ).fetchall()
         placements = {r["task_id"]: r for r in connection.execute("SELECT * FROM placements")}

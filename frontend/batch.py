@@ -53,6 +53,8 @@ class Batch:
         self.stop = threading.Event()
         self.progress = {}
         self.images = {}
+        self.agent_lock = threading.Lock()
+        self.agent_pending = None
 
     def paused(self, db):
         return db.execute("SELECT 1 FROM analysis_state WHERE name='paused'").fetchone() is not None
