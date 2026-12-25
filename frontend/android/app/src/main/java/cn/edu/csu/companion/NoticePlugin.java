@@ -1,6 +1,10 @@
 package cn.edu.csu.companion;
 
+import android.app.NotificationManager;
+import android.content.ComponentName;
 import android.content.Intent;
+import android.os.Build;
+import android.service.notification.NotificationListenerService;
 import android.content.SharedPreferences;
 import android.provider.Settings;
 import androidx.core.app.NotificationManagerCompat;
@@ -13,12 +17,21 @@ import org.json.JSONException;
 
 @CapacitorPlugin(name = "GroupNotices")
 public class NoticePlugin extends Plugin {
+    private ComponentName listener() {
+        return new ComponentName(getContext(), NoticeListener.class);
+    }
+
+    private boolean allowed() {
+        if (Build.VERSION.SDK_INT >= 27) {
+            return getContext().getSystemService(NotificationManager.class).isNotificationListenerAccessGranted(listener());
+        }
+        return NotificationManagerCompat.getEnabledListenerPackages(getContext()).contains(getContext().getPackageName());
+    }
+
     @PluginMethod public void status(PluginCall call) {
         SharedPreferences prefs = NoticeListener.prefs(getContext());
         JSObject result = new JSObject();
-        boolean allowed = NotificationManagerCompat.getEnabledListenerPackages(getContext())
-            .contains(getContext().getPackageName());
-        result.put("allowed", allowed);
+        result.put("allowed", allowed());
         result.put("connected", NoticeListener.connected);
         result.put("dismiss", prefs.getBoolean("dismiss", false));
         result.put("running", prefs.getBoolean("running", false));
@@ -65,18 +78,27 @@ public class NoticePlugin extends Plugin {
                         call.reject("请填写有效的测试群名");
                         return;
                     }
-                    if (!NoticeListener.connected) {
-                        call.reject("通知监听尚未连接，请检查通知使用权");
+                    if (!NoticeProbe.arm(prefs, allowed(), wx, qq, call.getBoolean("dismiss", false))) {
+                        call.reject("请先授权通知使用权");
                         return;
                     }
-                    NoticeChannels.reset();
-                    NoticeProbe.start(prefs, wx, qq);
-                    prefs.edit().putBoolean("dismiss", call.getBoolean("dismiss", false)).apply();
+                    break;
+                case "reconnect":
+                    if (!allowed()) { call.reject("请先授权通知使用权"); return; }
                     break;
                 case "stop": NoticeProbe.stop(prefs); break;
                 case "clear": NoticeChannels.reset(); NoticeProbe.clear(prefs); break;
                 case "reset": NoticeChannels.reset(); NoticeProbe.reset(prefs); break;
                 default: call.reject("不支持的操作"); return;
+            }
+        }
+        if (!NoticeListener.connected && Build.VERSION.SDK_INT >= 24
+                && ("start".equals(call.getString("action")) || "reconnect".equals(call.getString("action")))) {
+            try {
+                NotificationListenerService.requestRebind(listener());
+            } catch (RuntimeException e) {
+                call.reject("系统未接受重连请求，请关闭后重新授予通知使用权");
+                return;
             }
         }
         status(call);

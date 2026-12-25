@@ -40,6 +40,16 @@ public class NoticeProbeTest {
         assertTrue(info.details().toString().contains("\"shared\":true"));
     }
 
+    @Test public void authorizedButDisconnectedCanQueueWithoutLosingLastRunOnDeniedAccess() {
+        assertTrue(NoticeProbe.arm(prefs, true, "实验群", "", false));
+        assertTrue(prefs.getBoolean("running", false));
+        assertFalse(NoticeProbe.arm(prefs, false, "其他群", "", true));
+        assertEquals("实验群", prefs.getString("wx", ""));
+        assertFalse(prefs.getBoolean("dismiss", true));
+        NoticeProbe.stop(prefs);
+        assertFalse(prefs.getBoolean("running", true));
+    }
+
     @Test public void groupOnlyDismissalRequiresExplicitEvidence() throws Exception {
         NoticeProbe.start(prefs, "甲群\n乙群", "");
         Notification n = notice("乙群", "同学：文字");

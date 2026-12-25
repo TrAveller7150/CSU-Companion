@@ -27,7 +27,7 @@ interface Status {
   qq: Report;
 }
 
-type Action = 'start' | 'stop' | 'clear' | 'reset';
+type Action = 'reconnect' | 'start' | 'stop' | 'clear' | 'reset';
 const notices = registerPlugin<{
   settings(input?: { key: string; group: string }): Promise<void>;
   status(): Promise<Status>;
@@ -135,8 +135,10 @@ export function NoticeTest({ onBack, groups }: { onBack: () => void; groups?: Gr
           throw new Error('请检查群名，每行不超过 100 个字符');
         }
         setState(await notices.control({ action, dismiss, wx: cleanNames(names[0]).join('\n'), qq: cleanNames(names[1]).join('\n') }));
-        setDismiss(false);
-        setDraft(undefined);
+        if (action !== 'reconnect') {
+          setDismiss(false);
+          setDraft(undefined);
+        }
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : '操作失败，请重试');
@@ -149,18 +151,21 @@ export function NoticeTest({ onBack, groups }: { onBack: () => void; groups?: Gr
   return (
     <main className="notice-test">
       <header><button aria-label="返回" onClick={onBack}><ArrowLeft size={20} /></button>
-        <h1>群通知测试</h1><span>v1.2.0</span>
+        <h1>群通知测试</h1><span>v1.2.1</span>
       </header>
       <section className="probe-card">
         <h2>{connected ? <CheckCircle2 size={18} /> : <Bell size={18} />}
-          {!state ? '正在检查' : !state.allowed ? '未授权通知使用权' : !connected ? '已授权，等待系统连接'
+          {!state ? '正在检查' : !state.allowed ? '未授权通知使用权' : !connected ? (state.running ? '测试已排队，尚未接收通知' : '已授权，等待系统连接')
             : state.running ? '正在后台监听' : '已连接，监听已暂停'}
         </h2>
         <p>系统授权允许访问全部通知。开始后仅统计选定应用的通知，只保存群名匹配的最近 20 条预览，每条最多 240 字。不上传，不调用模型。</p>
         <button className="probe-link" disabled={busy} onClick={() => run('settings')}>
           {state?.allowed ? '管理系统授权' : '打开通知使用权设置'}
         </button>
-        {state?.allowed && !state.connected && <p>如一直未连接，请在系统设置中关闭后重新授权。</p>}
+        {state?.allowed && !state.connected && <>
+          <p>开始测试会请求系统连接。看到「正在后台监听」后再发消息。若仍未连接，请在系统设置中关闭后重新授权。</p>
+          <button disabled={busy} onClick={() => run('reconnect')}>重新连接监听服务</button>
+        </>}
       </section>
       <section className="probe-card">
         {!state?.running && <>
@@ -168,16 +173,18 @@ export function NoticeTest({ onBack, groups }: { onBack: () => void; groups?: Gr
           <p>可从电脑导入的群名中多选。请选知情测试群，避免与好友或其他群重名。</p>
           <GroupPicker name="微信" options={groups?.wx ?? []} value={wx} change={v => setDraft({ wx: v, qq })} />
           <GroupPicker name="QQ" options={groups?.qq ?? []} value={qq} change={v => setDraft({ wx, qq: v })} />
+          {!wx.trim() && !qq.trim() && <p>请先勾选或填写至少一个群名。</p>}
           <label className="probe-dismiss"><input type="checkbox" checked={dismiss} onChange={e => setDismiss(e.target.checked)} />
             实验性撤销所选群的通知</label>
           <p>仅尝试移除能核实群会话的通知，可能已响铃或振动，也会移除该群的 @ 提醒。建议先不勾选。</p>
         </>}
-        {state?.running && <h2>{state.dismiss ? '实验性撤销已开启' : '仅观察'} · {time(state.since)}</h2>}
+        {state?.running && !connected && <p>等待连接中，暂时无法收取消息。可随时暂停。</p>}
+        {state?.running && connected && <h2>{state.dismiss ? '实验性撤销已开启' : '仅观察'} · {time(state.since)}</h2>}
         <div className="probe-actions">
           {state?.running ? <>
             <button disabled={busy} onClick={() => run('stop')}>暂停监听</button>
             <button disabled={busy} onClick={() => run('clear')}>清空本轮</button>
-          </> : <button className="probe-start" disabled={busy || !connected || !(wx.trim() || qq.trim())}
+          </> : <button className="probe-start" disabled={busy || !state?.allowed || !(wx.trim() || qq.trim())}
             onClick={() => run('start')}>开始测试</button>}
           {!!state?.since && <button disabled={busy} onClick={() => run('reset')}>停止并删除</button>}
         </div>

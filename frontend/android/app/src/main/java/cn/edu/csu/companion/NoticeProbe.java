@@ -15,6 +15,14 @@ final class NoticeProbe {
     private static final Pattern PLACEHOLDER = Pattern.compile(
         "(?:你|您)?(?:收到(?:了)?)?(?:一|\\d+)?条?(?:新)?消息[。！!]?|\\[?(?:图片|语音|视频|文件)\\]?|\\d+个联系人发来\\d+条新消息");
 
+    static synchronized boolean arm(SharedPreferences prefs, boolean allowed, String wx, String qq, boolean dismiss) {
+        if (!allowed) return false;
+        NoticeChannels.reset();
+        start(prefs, wx, qq);
+        prefs.edit().putBoolean("dismiss", dismiss).apply();
+        return true;
+    }
+
     static synchronized void start(SharedPreferences prefs, String wx, String qq) {
         prefs.edit().clear().putString("wx", wx).putString("qq", qq)
             .putLong("since", System.currentTimeMillis()).putBoolean("running", true).apply();
