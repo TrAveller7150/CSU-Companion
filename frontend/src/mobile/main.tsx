@@ -3,6 +3,7 @@ import type { ChangeEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   AlertCircle,
+  Bell,
   Calendar,
   CalendarDays,
   Check,
@@ -23,6 +24,7 @@ import { loadSnapshot, parseSnapshot, saveSnapshot, setDone } from './store';
 import type { Snapshot } from './store';
 import { WeekTable } from './WeekTable';
 import { QrScan } from './QrScan';
+import { NoticeTest } from './NoticeTest';
 import './mobile.css';
 
 type Lesson = Snapshot['lessons'][number];
@@ -650,7 +652,7 @@ export function App() {
   const [clock, setClock] = useState<Clock>(getBeijingNow);
   const [selectedDate, setSelectedDate] = useState(clock.date);
   const [viewMode, setViewMode] = useState<'week' | 'day'>('week');
-  const [tab, setTab] = useState<'schedule' | 'tasks'>('schedule');
+  const [tab, setTab] = useState<'schedule' | 'tasks' | 'notices'>('schedule');
   const [toast, setToast] = useState<ToastState | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toastIdRef = useRef(0);
@@ -855,9 +857,11 @@ export function App() {
   }
 
   return (
-    <div className={`app-shell ${snapshot ? '' : 'onboarding-shell'}`}>
+    <div className={`app-shell ${snapshot || tab === 'notices' ? '' : 'onboarding-shell'}`}>
+      {tab === 'notices' && <NoticeTest onBack={() => setTab('schedule')} />}
       {snapshot ? (
         <>
+          {tab !== 'notices' && <>
           <header className="topbar">
             <div className="topbar-inner">
               <h1 className="topbar-title">{tab === 'schedule' ? '课表' : '待办'}</h1>
@@ -1066,6 +1070,7 @@ export function App() {
               </>
             )}
           </main>
+          </>}
 
           <nav className="bottom-nav" aria-label="主导航">
             <div className="bottom-nav-inner">
@@ -1094,11 +1099,22 @@ export function App() {
                 </span>
                 <span>待办</span>
               </button>
+              <button type="button" className={`nav-item ${tab === 'notices' ? 'is-active' : ''}`}
+                aria-current={tab === 'notices' ? 'page' : undefined}
+                onClick={() => setTab('notices')}>
+                <Bell size={20} aria-hidden="true" />
+                <span>群通知</span>
+              </button>
             </div>
           </nav>
         </>
       ) : (
-        <Onboarding importing={importing} error={importError} onPick={openFilePicker} onScan={openScanner} />
+        tab !== 'notices' && <>
+          <Onboarding importing={importing} error={importError} onPick={openFilePicker} onScan={openScanner} />
+          <button className="probe-entry" type="button" onClick={() => setTab('notices')}>
+            <Bell size={16} /> 测试微信和 QQ 群通知
+          </button>
+        </>
       )}
 
       {scanning && (

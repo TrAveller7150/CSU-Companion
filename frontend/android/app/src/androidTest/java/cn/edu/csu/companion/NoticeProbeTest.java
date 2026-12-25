@@ -1,0 +1,92 @@
+package cn.edu.csu.companion;
+
+import static org.junit.Assert.*;
+
+import android.app.Notification;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import androidx.test.platform.app.InstrumentationRegistry;
+import org.json.JSONObject;
+import org.junit.Before;
+import org.junit.Test;
+
+public class NoticeProbeTest {
+    private SharedPreferences prefs;
+
+    @Before public void start() {
+        prefs = InstrumentationRegistry.getInstrumentation().getTargetContext()
+            .getSharedPreferences("notice-test", 0);
+        prefs.edit().clear().commit();
+    }
+
+    private Notification notice(String title, String text) {
+        Notification n = new Notification();
+        n.extras.putCharSequence(Notification.EXTRA_TITLE, title);
+        n.extras.putCharSequence(Notification.EXTRA_TEXT, text);
+        return n;
+    }
+
+    @Test public void disabledAndUnrelatedNotificationsNeverStoreContent() throws Exception {
+        Notification n = notice("课程群", "private-secret");
+        NoticeProbe.record(prefs, "com.tencent.mm", n, 1);
+        assertTrue(prefs.getAll().isEmpty());
+        NoticeProbe.start(prefs, "课程群", "");
+        NoticeProbe.record(prefs, "com.tencent.mobileqq", n, 2);
+        NoticeProbe.record(prefs, "other.package", n, 3);
+        NoticeProbe.record(prefs, "com.tencent.mm", notice("课程群2", "private-secret"), 4);
+        assertFalse(prefs.getAll().toString().contains("private-secret"));
+        assertEquals(1, NoticeProbe.report(prefs, "wx").getInt("posts"));
+        assertEquals(0, NoticeProbe.report(prefs, "qq").getInt("posts"));
+    }
+
+    @Test public void silentUpdatesDeduplicateAndRetainChangedText() throws Exception {
+        NoticeProbe.start(prefs, "课程群", "");
+        Notification n = notice("课程群 (2条新消息)", "[2条]同学：今晚实验");
+        n.flags = Notification.FLAG_ONLY_ALERT_ONCE;
+        NoticeProbe.record(prefs, "com.tencent.mm", n, 100);
+        NoticeProbe.record(prefs, "com.tencent.mm", n, 101);
+        NoticeProbe.record(prefs, "com.tencent.mm", notice("课程群", "地点改为404"), 102);
+        JSONObject r = NoticeProbe.report(prefs, "wx");
+        assertEquals(3, r.getInt("matched"));
+        assertEquals(2, r.getInt("readable"));
+        assertTrue(r.getJSONArray("samples").toString().contains("404"));
+        NoticeProbe.clear(prefs);
+        assertEquals(0, NoticeProbe.report(prefs, "wx").getInt("posts"));
+        assertFalse(prefs.getAll().toString().contains("404"));
+    }
+
+    @Test public void summaryAndHiddenPreviewAreNotMessages() throws Exception {
+        NoticeProbe.start(prefs, "", "测试群");
+        Notification summary = notice("测试群", "other-private");
+        summary.flags = Notification.FLAG_GROUP_SUMMARY;
+        NoticeProbe.record(prefs, "com.tencent.mobileqq", summary, 1);
+        NoticeProbe.record(prefs, "com.tencent.mobileqq", notice("测试群", "你收到了一条消息"), 2);
+        NoticeProbe.record(prefs, "com.tencent.mobileqq", notice("测试群", null), 3);
+        JSONObject r = NoticeProbe.report(prefs, "qq");
+        assertEquals(3, r.getInt("posts"));
+        assertEquals(1, r.getInt("summary"));
+        assertEquals(0, r.getInt("readable"));
+        assertFalse(prefs.getAll().toString().contains("other-private"));
+    }
+
+    @Test public void messagingStyleOnlyAddsNewEntriesAndRespectsStop() throws Exception {
+        NoticeProbe.start(prefs, "", "测试群");
+        Notification n = notice("甲", "irrelevant");
+        n.extras.putCharSequence(Notification.EXTRA_CONVERSATION_TITLE, "测试群");
+        Bundle one = new Bundle();
+        long start = prefs.getLong("since", 0);
+        one.putCharSequence("text", "实验"); one.putLong("time", start);
+        Bundle two = new Bundle();
+        two.putCharSequence("text", "考试"); two.putLong("time", start + 1);
+        n.extras.putParcelableArray(Notification.EXTRA_MESSAGES, new Bundle[]{one});
+        NoticeProbe.record(prefs, "com.tencent.mobileqq", n, 103);
+        n.extras.putParcelableArray(Notification.EXTRA_MESSAGES, new Bundle[]{one, two});
+        NoticeProbe.record(prefs, "com.tencent.mobileqq", n, 104);
+        NoticeProbe.stop(prefs);
+        NoticeProbe.record(prefs, "com.tencent.mobileqq", notice("测试群", "private-secret"), 105);
+        assertEquals(2, NoticeProbe.report(prefs, "qq").getInt("readable"));
+        assertFalse(prefs.getAll().toString().contains("private-secret"));
+        NoticeProbe.start(prefs, "另一个群", "");
+        assertEquals(0, NoticeProbe.report(prefs, "qq").getInt("readable"));
+    }
+}

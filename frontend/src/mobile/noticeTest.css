@@ -1,0 +1,65 @@
+.notice-test {
+  margin: 0 auto;
+  width: min(100%, 620px);
+  padding: calc(12px + env(safe-area-inset-top)) 14px calc(100px + env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+}
+
+.notice-test header, .probe-card h2, .probe-card label, .probe-actions, .probe-metrics {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.notice-test h1, .probe-card h2 { margin: 0; font-size: 16px; }
+.notice-test h1 { font-size: 19px; flex: 1; }
+.notice-test header span, .probe-card small { color: var(--ink-soft); font-size: 12px; }
+.notice-test button, .probe-entry {
+  border: 0;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-radius: 12px;
+  padding: 10px;
+  min-height: 44px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.probe-entry { margin: 0 auto 24px; padding-inline: 20px; }
+.notice-test header button { background: transparent; display: grid; place-items: center; }
+.notice-test button:disabled { opacity: .5; }
+.probe-card {
+  margin-top: 12px;
+  background: var(--panel);
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow-sm);
+}
+.probe-card p, .probe-card ol { margin: 8px 0; color: var(--ink-soft); font-size: 13px; }
+.probe-card ol { padding-left: 20px; }
+.probe-card li + li { margin-top: 6px; }
+.probe-card [role=alert] { color: var(--danger); }
+.probe-card label { margin-top: 10px; justify-content: space-between; }
+.probe-card input {
+  width: 83%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 16px;
+}
+.probe-link { width: 100%; }
+.probe-actions { margin-top: 14px; flex-wrap: wrap; }
+.probe-actions button { flex: 1; white-space: nowrap; }
+.probe-actions .probe-start { background: var(--accent); color: white; }
+.probe-metrics { margin-top: 12px; }
+.probe-metrics span {
+  flex: 1;
+  border-radius: 10px;
+  background: var(--canvas);
+  text-align: center;
+  font-size: 12px;
+  padding: 8px 0;
+}
+.probe-metrics b { display: block; font-size: 20px; color: var(--accent-strong); }
+.probe-card summary { padding-top: 12px; color: var(--accent-strong); }
+.probe-sample { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }

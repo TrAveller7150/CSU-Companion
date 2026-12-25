@@ -17,7 +17,13 @@ npm ci
 npm run apk:debug
 ```
 
-`apk:debug` 会完成移动端构建并调用 `android/gradlew.bat assembleDebug`，无需单独执行 `build:mobile`。调试 APK 输出在 `android/app/build/outputs/apk/debug/app-debug.apk`。
+`apk:debug` 会完成移动端构建并运行 `:app:packageCompanion`，把调试安装包按版本号输出到 `csu/dist/CSU-Companion-v<versionName>.apk`。
+
+## 后台群通知验证
+
+无需导入课表即可点「测试微信和 QQ 群通知」，已有课表时从底栏「群通知」进入。通知使用权能访问全部通知，默认暂停。手动开始后，微信和 QQ 各可选一个群，只在本机保留各自最近 20 条匹配预览。通知标题无法区分重名聊天，请选用名称唯一的知情测试群。系统没有发布的消息无法补读。本阶段不写入待办，不调用模型。
+
+保留系统通知与消息详情，先测普通通知，再测群免打扰，最后关闭群免打扰并设系统通知类别静音。每轮记录三个计数后清空本轮。应用通知包含其他会话的计数和通知更新，正文样本可能截断。结束时点「停止并删除」，再到「管理系统授权」撤销通知使用权。
 
 ## 使用
 

@@ -7,8 +7,8 @@ android {
         applicationId "cn.edu.csu.companion"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -43,6 +43,13 @@ dependencies {
 }
 
 apply from: 'capacitor.build.gradle'
+
+tasks.register('packageCompanion', Copy) {
+    dependsOn 'assembleDebug'
+    from layout.buildDirectory.file('outputs/apk/debug/app-debug.apk')
+    into rootProject.file('../../dist')
+    rename { "CSU-Companion-v${android.defaultConfig.versionName}.apk" }
+}
 
 try {
     def servicesJSON = file('google-services.json')

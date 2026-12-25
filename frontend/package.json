@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:mobile": "tsc --noEmit && vite build --config vite.mobile.ts && cap sync android",
-    "apk:debug": "npm run build:mobile && cd android && gradlew.bat assembleDebug",
+    "apk:debug": "npm run build:mobile && cd android && gradlew.bat :app:packageCompanion",
     "preview": "vite preview",
     "test": "vitest run",
     "tauri": "tauri"
