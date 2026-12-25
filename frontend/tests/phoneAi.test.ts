@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { applyLessons, interpret, contextFor, type Analysis } from '../src/mobile/phoneAi';
+import { applyLessons, interpret, contextFor, recoverEarlyLab, type Analysis } from '../src/mobile/phoneAi';
 import type { Snapshot } from '../src/mobile/store';
 
 const snapshot: Snapshot = {
@@ -29,6 +29,35 @@ it('测试群明早实验不因缺课程或模型空结果消失，不猜节次'
   expect(d.title).toContain('上午');
   for(const s of ['明天早上不上实验课','明天早上上实验课吗？','[文件]明天早上上实验课.pdf'])
     expect(interpret({...b,rows:[[b.rows[0][0],s]]},snapshot)).toEqual([]);
+});
+const ml={...snapshot,lessons:[...snapshot.lessons,{...snapshot.lessons[0],course:'科学计算与数学建模'}]};
+const early:Analysis={id:'early',platform:'manual',group:'手动补充',rows:[['2026-12-25','下周一上午早八机器学习实验']],events:[]};
+it('明确补录早八实验直接入课表，模型误判作业或漏提也能恢复',()=>{
+  for(const time of ['上午早八','早8','上午八点','上午8:00','08:00']){
+    const b:Analysis={...early,rows:[['2026-12-25','下周一'+time+'机器学习实验']]};
+    for(const events of [[],[{...event,ids:[0],kind:'homework',title:'机器学习实验',course:'机器学习'}]]){
+      const ds=interpret({...b,events},ml);
+      expect(ds).toHaveLength(1);
+      expect(ds[0]).toMatchObject({kind:'lab',auto:true,course:'科学计算与数学建模',slots:[{date:'2026-12-28',start:1,end:2}]});
+      expect(applyLessons(ml,[{...ds[0],status:'accepted'}]).at(-1)?.kind).toBe('lab');
+    }
+  }
+});
+it('早八实验不覆盖其他课，报告、否定和问句不生成课表',()=>{
+  const collision={...ml,lessons:[...ml.lessons,{...ml.lessons[0],date:'2026-12-28'}]};
+  expect(interpret(early,collision)[0].auto).toBe(false);
+  for(const text of ['下周一上午早八机器学习实验报告','下周一早八不去机器学习实验','下周一早八机器学习实验？','下周一早八点半机器学习实验']){
+    expect(interpret({...early,rows:[['2026-12-25',text]]},ml)).toEqual([]);
+  }
+  expect(interpret(early,{...ml,lessons:[...ml.lessons,{...ml.lessons[0],course:'机器学习'}]})[0].course).toBe('机器学习');
+});
+it('旧待办按原消息日期转课表，忽略后不恢复，也不用今天重新推算',()=>{
+  const [parsed]=interpret(early,ml);
+  const old={...parsed,id:'existing',slots:[],status:'accepted' as const,deadline:''};
+  const current={...ml,tasks:[{id:'phone:ai:existing',kind:old.kind,title:old.title,course:old.course,deadline:'',done:false}]};
+  expect(recoverEarlyLab(old,current,'')).toMatchObject({id:'existing',slots:[{date:'2026-12-28',start:1,end:2}]});
+  expect(recoverEarlyLab({...old,status:'ignored'},current,'')).toBeUndefined();
+  expect(interpret(early,ml,'机器学习=计算机视觉')[0].course).toBe('计算机视觉');
 });
 const event = {ids:[0,1],kind:'lab',course:'分布式与云计算',title:'上机',deadline:'',high:true};
 const batch: Analysis = {id:'1',group:'分布式与云计算2026',platform:'wx',rows:[

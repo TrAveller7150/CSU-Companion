@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Sparkles, Settings2 } from 'lucide-react';
 import { formatLocalDateTime, localDayKey } from '../lib/format';
-import { applyLessons, contextFor, interpret, type Analysis, type Decision } from './phoneAi';
+import { applyLessons, contextFor, interpret, recoverEarlyLab, type Analysis, type Decision } from './phoneAi';
 import { includeAiTask, loadSnapshot, removePhoneTask, type Snapshot } from './store';
 import './ai.css';
 
@@ -65,7 +65,7 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
     if (!current || !active.current || term!=='csu:ai:'+current.semester+':'+current.firstMonday) return;
     const next=[...latest.current];
     let count=0;
-    for (const d of interpret(batch,{...current,lessons:applyLessons(current,next)})) {
+    for (const d of interpret(batch,{...current,lessons:applyLessons(current,next)},memory)) {
       if (next.some(old=>old.id===d.id || (old.course===d.course && old.title===d.title &&
         old.deadline===d.deadline && old.kind===d.kind && JSON.stringify(old.slots)===JSON.stringify(d.slots) &&
         (old.status==='accepted'||old.evidence===d.evidence)))) continue;
@@ -80,7 +80,7 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
     }
     if (count) commit(next);
     return count;
-  },[commit,saveTask,term]);
+  },[commit,saveTask,term,memory]);
 
   const refresh=useCallback(async()=>{
     const data=await native.status();
@@ -141,6 +141,7 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
   if (!visible) return null;
   const configured=status?.configured;
   const pending=items.filter(d=>d.status==='pending');
+  const current={...snapshot,lessons:applyLessons(snapshot,items)};
   const accepted=items.filter(d=>d.status==='accepted');
   return <main className="notice-test ai-view">
     <header><Sparkles size={21}/><h1>学业助手</h1>
@@ -196,7 +197,10 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
       <button disabled={!!busy} onClick={()=>{try{localStorage.setItem(term+':notes',draft);setMemory(draft);setFeedback('个人记忆已更新');}catch(e){setError(failure(e));}}}>保存记忆</button>
     </details>
     <h2>需要核实 · {pending.length}</h2>
-    {[...pending,...accepted].map((d,i)=><div key={d.id}>
+    {[...pending,...accepted].map((d,i)=>{
+      const task=snapshot.tasks.find(t=>t.id===taskId(d));
+      const lab=(d.status==='pending'|| (task && !task.done)) && recoverEarlyLab(d,current,memory);
+      return <div key={d.id}>
       {i===pending.length && <h2>已加入 · {accepted.length}</h2>}
       <section className="probe-card">
         <small>{d.source} · {d.course}</small><h2>{d.title}</h2>
@@ -204,10 +208,17 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
         {d.question && <p>{d.question}</p>}
         <details><summary>查看原文</summary><p className="ai-evidence">{d.evidence}</p></details>
         <div className="probe-actions">
-          {d.status==='pending' && <button onClick={()=>decide(d,true)}>{d.slots.length?'加入课表':d.kind==='change'?'记为变更提醒':'加入待办'}</button>}
+          {lab && <button onClick={()=>{
+            try {
+              commit(latest.current.map(v=>v.id===d.id?lab:v));
+              if (task) onSave(removePhoneTask(task.id));
+              setFeedback('已加入 '+lab.slots[0].date+' 第 1–2 节');
+            } catch(e) {setError(failure(e));}
+          }}>转入课表 · {lab.slots[0].date} 第 1–2 节</button>}
+          {!lab && d.status==='pending' && <button onClick={()=>decide(d,true)}>{d.slots.length?'加入课表':d.kind==='change'?'记为变更提醒':'加入待办'}</button>}
           <button onClick={()=>decide(d,false)}>{d.status==='pending'?'忽略':'撤销加入'}</button>
         </div>
       </section>
-    </div>)}
+    </div>;})}
   </main>;
 }

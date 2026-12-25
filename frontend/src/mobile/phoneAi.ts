@@ -27,6 +27,8 @@ export function contextFor(snapshot:Snapshot, memory:string) {
     if (prefix && semesterCourses.filter(n=>n.startsWith(prefix)).length===1) aliases[prefix]=name;
   }
   if (semesterCourses.includes('可视化技术')) aliases.VIS='可视化技术';
+  if (semesterCourses.includes('科学计算与数学建模') && !semesterCourses.includes('机器学习'))
+    aliases['机器学习']='科学计算与数学建模';
   for (const line of memory.split('\n')) {
     const [alias, course] = line.split('=').map(v=>v.trim());
     if (alias && course && semesterCourses.includes(course)) aliases[alias]=course;
@@ -56,10 +58,13 @@ function datesFor(text:string, day:string, monday:string) {
   return relative ? [addDaysIso(day,relative[0].startsWith('今')?0:relative[0]==='后天'?2:1)] : [];
 }
 
+const earlyTime = /(?:(?:上午|早上)?早[八8]点?|(?:上午|早上)(?:[八8]点(?:整)?|0?8[:：]00)|08[:：]00)(?![点半分刻\d:：])/;
+
 function periods(text:string) {
   const ranges = [...text.matchAll(/第?(\d{1,2})\s*[-—~至–]\s*(\d{1,2})\s*节/g)]
     .map(m=>[Number(m[1]),Number(m[2])]);
   if (ranges.length) return ranges.filter(([a,b])=>a>0 && a<=b && b<=12);
+  if (earlyTime.test(text)) return [[1,2]];
   const block = text.match(/(上午|下午)第?([一二12])大?节/);
   if (block) {
     const start = (block[1]==='上午'?1:5)+(/[二2]/.test(block[2])?2:0);
@@ -75,7 +80,21 @@ function overlaps(a:Slot,b:Slot) {
 const safe = (s:unknown) => typeof s==='string'?s.trim().slice(0,200):'';
 
 // Explicit short replies can be missing from a model result, or attached to a later report.
-function separateActions(batch:Analysis, snapshot:Snapshot) {
+function separateActions(batch:Analysis, snapshot:Snapshot, memory:string) {
+  if (batch.platform==='manual' && batch.rows.length===1) {
+    const text=batch.rows[0][1].replace(/\s/g,'');
+    const match=text.match(/^(?:今天|明天|后天|[下本这](?:周|星期|礼拜)[一二三四五六日天])(.+?)(?:上机课?|实验课?)[。！!]?$/);
+    if (match) {
+      const time=match[1].match(earlyTime);
+      if (time?.index===0) {
+        const name=match[1].slice(time[0].length);
+        const {semesterCourses,aliases}=contextFor(snapshot,memory);
+        const course=[name,name.replace(/^上/,'')].map(n=>semesterCourses.includes(n)?n:aliases[n]).find(Boolean);
+        if (course && semesterCourses.includes(course))
+          return [{ids:[0],kind:'lab',title:'实验课',course,deadline:'',high:true} as Event];
+      }
+    }
+  }
   const events = batch.events.filter(e=>e && Array.isArray(e.ids) && e.ids.length &&
     e.ids.every(n=>Number.isInteger(n) && batch.rows[n])).map(e=>{
     if (e.kind!=='lab' || !/报告/.test(safe(e.title))) return {...e};
@@ -105,9 +124,9 @@ function separateActions(batch:Analysis, snapshot:Snapshot) {
   return events;
 }
 
-export function interpret(batch:Analysis, snapshot:Snapshot):Decision[] {
+export function interpret(batch:Analysis, snapshot:Snapshot, memory=''):Decision[] {
   const decisions:Decision[]=[];
-  for (const [i,e] of separateActions(batch,snapshot).entries()) {
+  for (const [i,e] of separateActions(batch,snapshot,memory).entries()) {
     if (!e || !Array.isArray(e.ids) || !e.ids.length || e.ids.some(n=>!Number.isInteger(n)||!batch.rows[n])) continue;
     const kind = e.kind==='lab' && e.ids.some(n=>/取消|停课|不上|改期/.test(batch.rows[n][1])) ? 'change' : e.kind;
     if (kind!=='homework' && kind!=='lab' && kind!=='exam' && kind!=='change') continue;
@@ -139,7 +158,7 @@ export function interpret(batch:Analysis, snapshot:Snapshot):Decision[] {
     }
     const conflict = slots.some(s=>snapshot.lessons.some(l=>overlaps(s,l) && (l.course!==course || l.kind!=='course')));
     const unclear = batch.localOnly || e.high!==true || /取消|改期|停课|不上|改到|延期|无需|不必/.test(text)
-      || (kind==='lab' && !/实验课|上机|做实验/.test(text))
+      || (kind==='lab' && !/实验课|上机|做实验|实验[。！!]*$/.test(text))
       || (kind==='exam' && !/考试|测验|期末|补考/.test(text)) || !!safe(e.question) || !!safe(e.facts?.condition)
       || e.facts?.risk==='optional' || (!scheduled && !course) || /(?:自愿|按需参加|有意向|有需要|可选)/.test(text) || kind==='change' || /[…]$/.test(last[1])
       || (!!e.deadline && (!parsed || !dates.includes(parsed.date))) || (scheduled && !slots.length)
@@ -150,6 +169,16 @@ export function interpret(batch:Analysis, snapshot:Snapshot):Decision[] {
       question: scheduled && !slots.length && deadline ? '已确定日期，具体节次待核实。可先加入待办。' : conflict?'与现有课表冲突，请核对原文。':safe(e.question)||safe(e.requirements)});
   }
   return decisions;
+}
+
+export function recoverEarlyLab(d:Decision,snapshot:Snapshot,memory:string) {
+  if (d.source!=='手动补充' || d.slots.length || d.status==='ignored') return;
+  const source=d.evidence.match(/^(\d{4}-\d\d-\d\d)(?: \d\d:\d\d)? (.+)$/);
+  if (!source || !earlyTime.test(source[2])) return;
+  const tasks=snapshot.tasks.filter(t=>t.id!=='phone:ai:'+d.id);
+  const [lab]=interpret({id:d.id,platform:'manual',group:d.source,rows:[[source[1],source[2]]],events:[]},{...snapshot,tasks},memory);
+  if (lab?.kind==='lab' && lab.auto && lab.slots.length===1)
+    return {...lab,id:d.id,location:d.location,status:'accepted' as const};
 }
 
 export function applyLessons(snapshot:Snapshot, decisions:Decision[]) {
