@@ -229,6 +229,10 @@ class AcademicLauncherIntegrationTests(unittest.TestCase):
             for _ in range(2):
                 self.assertTrue(finish([group["id"]])["ready"])
         self.assertEqual(self.request("wechat-sources", {})[1]["imported"], ["测试群"])
+        results = self.request("wechat-search", {"query": "测试群 通知"})[1]["items"]
+        self.assertEqual([m["text"] for m in results], ["合成通知正文"])
+        self.assertNotIn("groupAlias", results[0])
+        self.assertEqual(self.request("wechat-search", {"query": "另一群"})[1]["items"], [])
         from contextlib import closing
         with closing(self.server.batch.connect()) as db:
             _, messages = self.server.batch.synced_notices(db, {})

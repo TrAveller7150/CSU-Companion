@@ -30,6 +30,32 @@ def reconcile(batch,db,table,groups,labels,messages):
     handled = set()
     confirmed_notices.recover(batch,db,rows,table,first,handled)
 
+    previous = {}
+    for m in rows:
+        pair = key(m)[:2]
+        q = previous.get(pair)
+        previous[pair] = m
+        kind, course = groups[pair]
+        if kind != '课程群':
+            continue
+        slot = lab_time.reply(q, m, course, courses, first)
+        if not slot:
+            continue
+        marker = (*pair, 'lab-reply-' + m['id'])
+        if db.execute('SELECT 1 FROM analysis WHERE account=? AND grp=? AND mid=?', marker).fetchone():
+            continue
+        if db.execute("SELECT 1 FROM tasks WHERE course=? AND kind='lab' AND substr(deadline,1,10)=?",
+                      (course, slot['date'])).fetchone():
+            continue
+        draft = dict(course=course, kind='lab', title='实验课 · '+slot['date'], deadline=slot['date'],
+                     location='', requirements=f"群内问答与课表一致，第{slot['start']}–{slot['end']}节，地点未说明。")
+        task = academic._handle_save(dict(message=m, draft=draft, slot=slot), batch.server.academic_db_path, automatic=True)['task']
+        with db:
+            academic._insert_history(db, task_id=task['id'], version=1, action='update', changes=[('notice','','节次依据')],
+                                     message=q, created_at=academic._now_iso())
+            db.execute('INSERT OR IGNORE INTO analysis VALUES(?,?,?,NULL)', marker)
+        handled.update([key(q), key(m)])
+
     def cancel(idx,week,evidence,task=None):
         c = courses[idx]
         when = first+timedelta(days=(week-1)*7+(c['dayOfWeek']+6)%7)
@@ -204,6 +230,10 @@ def sources(server,tasks):
             pass
     by_id = {t['id']:t for t in tasks}
     with closing(academic._connect(server.academic_db_path)) as db:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='analysis_state'").fetchone():
+            import wechat_import
+            for record in wechat_import.saved(db):
+                names[key(record['messages'][0])[:2]] = record['name']
         for row in db.execute('SELECT task_id,account_alias,group_alias,message_id,message_text,sent_at FROM history '
                               'GROUP BY task_id,account_alias,group_alias,message_id,message_text,sent_at ORDER BY min(id) DESC'):
             task,account,group,mid,text,sent = row

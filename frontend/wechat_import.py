@@ -55,6 +55,25 @@ def candidates(root):
     return {p["id"]: (p, record) for _, p, record in groups.values()}
 
 
+def search(batch, body):
+    query, offset = body.get("query", ""), body.get("offset", 0)
+    if not isinstance(query, str) or len(query) > 150 or type(offset) is not int or offset < 0:
+        return {"error": "invalid_request"}
+    terms = query.casefold().split()
+    with closing(batch.connect()) as db:
+        records = saved(db)
+    items = []
+    for record in records:
+        for row in record["messages"]:
+            sent = row["sentAt"]
+            date = academic._beijing_reference(sent)[:10]
+            text = f"{record['name']} {date} {row['text']}".casefold()
+            if all(word in text for word in terms):
+                items.append(dict(group=record["name"], sentAt=sent, text=row["text"]))
+    items.sort(key=lambda item: item["sentAt"], reverse=True)
+    return dict(total=len(items), items=items[offset:offset + 30])
+
+
 def preview(batch, imported_only):
     with closing(batch.connect()) as db:
         records = saved(db)

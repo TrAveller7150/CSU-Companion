@@ -4,8 +4,13 @@ function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-export function formatLocalDateTime(epochSeconds: number, withSeconds = false): string {
-  const date = new Date((epochSeconds + 8 * 3600) * 1000);
+export function formatLocalDateTime(value: number | string, withSeconds = false): string {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '时间未知';
+  const n = Number(raw);
+  const ms = Number.isFinite(n) ? (n >= 1e12 ? n : n * 1000) : Date.parse(raw);
+  const date = new Date(ms + 8 * 3600 * 1000);
+  if (!Number.isFinite(date.getTime())) return '时间未知';
   const base = `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())} ${pad2(
     date.getUTCHours(),
   )}:${pad2(date.getUTCMinutes())}`;

@@ -1,5 +1,5 @@
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 _TARGET = re.compile(r"今天晚上|今晚|明天晚上|明晚")
 _LAB = re.compile(r"(?:实验课|上机课)(?!件|代表|表|教案|大纲|教材|课本|考试|测验|作业|报告|竞赛|比赛|论文)")
@@ -12,6 +12,24 @@ _BAD = re.compile(
 _OTHER_TIME = re.compile(
     r'昨天|前天|后天|昨晚|后晚|今早|明早|今天|明天|早上|上午|中午|下午|凌晨|下个月|周|星期|礼拜|'
     r'[一二三四五六七八九十两\d](?:月|日|号(?!楼|实验楼|教室|机房)|时|点|节)|\d[:：]\d|(?<!\d)\d{1,2}[-/.]\d{1,2}(?!\d)')
+
+
+def reply(question, answer, course, courses, first):
+    if not question or not course or not re.fullmatch(r'今天(上午|下午)(?:是|上)?(?:实验课|上机课)[。！! ]*', answer['text'].strip()):
+        return None
+    match = re.search(r'今天(上午|下午)第([一二12])(?:大)?节是?(?:实验课|上机课)还是(?:正常上课|理论课|普通课)[?？]?$', question['text'].strip())
+    if not match or not answer['text'].strip().startswith('今天' + match[1]):
+        return None
+    zone = timezone(timedelta(hours=8))
+    sent, confirmed = [datetime.fromtimestamp(float(m['sentAt']), zone) for m in (question, answer)]
+    if sent.date() != confirmed.date() or not 0 < (confirmed - sent).total_seconds() <= 600:
+        return None
+    start = (5 if match[1] == '下午' else 1) + (2 if match[2] in '二2' else 0)
+    week = (sent.date() - first).days // 7 + 1
+    matches = [c for c in courses if c['course'] == course and c['dayOfWeek'] == sent.isoweekday()
+               and week in c['weeks'] and (c['periodStart'], c['periodEnd']) == (start, start + 1)]
+    if len(matches) == 1:
+        return dict(date=sent.date().isoformat(), start=start, end=start + 1)
 
 
 def evening(text, sent):
