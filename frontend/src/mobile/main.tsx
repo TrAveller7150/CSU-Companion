@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { loadSnapshot, parseSnapshot, saveSnapshot, setDone } from './store';
 import type { Snapshot } from './store';
+import { WeekTable } from './WeekTable';
 import './mobile.css';
 
 type Lesson = Snapshot['lessons'][number];
@@ -28,7 +29,6 @@ type Task = Snapshot['tasks'][number];
 const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 const DAY_MS = 86_400_000;
 const BLOCK_TIMES = ['08:00–09:40', '10:00–11:40', '14:00–15:40', '16:00–17:40', '19:00–20:40'];
-const WEEKDAY_SHORT = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
 const WEEKDAY_LONG = [
   '星期日',
   '星期一',
@@ -737,18 +737,6 @@ export function App() {
   const dayLessons = lessonsByDate.get(activeDate) ?? [];
   const nearestLessonDate = findNearestLessonDate(lessonDates, activeDate);
 
-  const pendingDeadlines = pendingTasks.map((task) => {
-    const parsed = parseDeadline(task.deadline);
-    return {
-      parsed,
-      state: getDeadlineState(parsed, task.deadline, clock.date, clock.minutes, false),
-    };
-  });
-  const overdueCount = pendingDeadlines.filter((item) => item.state.overdue).length;
-  const todayDueCount = pendingDeadlines.filter(
-    (item) => item.parsed !== null && item.parsed.date === clock.date,
-  ).length;
-
   function showToast(
     message: string,
     options?: {
@@ -863,93 +851,62 @@ export function App() {
     setViewMode('day');
   }
 
-  const heroWeekLabel = snapshot ? weekLabelFor(today, snapshot.firstMonday) : '本周';
-
   return (
     <div className={`app-shell ${snapshot ? '' : 'onboarding-shell'}`}>
       {snapshot ? (
         <>
           <header className="topbar">
             <div className="topbar-inner">
-              <div className="brand">
-                <span className="brand-mark">
-                  <GraduationCap size={20} aria-hidden="true" />
-                </span>
-                <span className="brand-text">
-                  <span className="brand-name">CSU Companion</span>
-                  <span className="brand-sub">{snapshot.semester || '离线课表'}</span>
-                </span>
-              </div>
+              <h1 className="topbar-title">{tab === 'schedule' ? '课表' : '待办'}</h1>
               <button
                 type="button"
                 className="reimport-button"
                 onClick={openFilePicker}
                 disabled={importing}
               >
-                <RefreshCw size={15} aria-hidden="true" />
+                <RefreshCw size={13} aria-hidden="true" />
                 <span>{importing ? '读取中…' : '重新导入'}</span>
               </button>
             </div>
           </header>
 
-          <main className="page">
+          <main
+            className={`page ${
+              tab === 'schedule' && viewMode === 'week' ? 'page-week' : ''
+            }`}
+          >
             {tab === 'schedule' ? (
               <>
-                <section className="hero-card" aria-label="学期概览">
-                  <div className="hero-top">
-                    <div>
-                      <p className="hero-kicker">离线课表 · 北京时间</p>
-                      <h1 className="hero-title">{snapshot.semester || '当前学期'}</h1>
-                    </div>
-                    <span className="hero-week-badge">{heroWeekLabel}</span>
-                  </div>
-                  <p className="hero-today">
-                    <CalendarDays size={15} aria-hidden="true" />
-                    <span>今天 {formatFullDate(today)}</span>
-                  </p>
-                  <div className="hero-stats">
-                    <div className="hero-stat">
-                      <strong>{snapshot.lessons.length}</strong>
-                      <span>课程安排</span>
-                    </div>
-                    <div className="hero-stat">
-                      <strong>{pendingTasks.length}</strong>
-                      <span>待完成</span>
-                    </div>
-                    <div className="hero-stat">
-                      <strong>{doneTasks.length}</strong>
-                      <span>已完成</span>
-                    </div>
-                  </div>
-                </section>
-
                 <section className="schedule-section" aria-label="课表">
                   <div className="schedule-toolbar">
                     <div className="view-switch" role="group" aria-label="查看方式">
                       <button
                         type="button"
+                        aria-label="周视图"
                         className={viewMode === 'week' ? 'is-active' : ''}
                         aria-pressed={viewMode === 'week'}
                         onClick={() => setViewMode('week')}
                       >
-                        周视图
+                        周
                       </button>
                       <button
                         type="button"
+                        aria-label="日视图"
                         className={viewMode === 'day' ? 'is-active' : ''}
                         aria-pressed={viewMode === 'day'}
                         onClick={() => setViewMode('day')}
                       >
-                        日视图
+                        日
                       </button>
                     </div>
                     <button
                       type="button"
+                      aria-label="回到今天"
                       className={`today-button ${activeDate === today ? 'is-today' : ''}`}
                       onClick={goToday}
                     >
-                      <CalendarDays size={14} aria-hidden="true" />
-                      <span>回到今天</span>
+                      <CalendarDays size={13} aria-hidden="true" />
+                      <span>今天</span>
                     </button>
                   </div>
 
@@ -960,7 +917,7 @@ export function App() {
                       aria-label={viewMode === 'week' ? '上一周' : '前一天'}
                       onClick={() => shiftPeriod(-1)}
                     >
-                      <ChevronLeft size={20} aria-hidden="true" />
+                      <ChevronLeft size={18} aria-hidden="true" />
                     </button>
                     <div className="period-heading">
                       <strong>
@@ -968,11 +925,6 @@ export function App() {
                           ? `${weekLabel} · ${formatDateRange(weekDates[0], weekDates[6])}`
                           : `${formatMonthDay(activeDate)} ${formatWeekday(activeDate)}`}
                       </strong>
-                      <span>
-                        {viewMode === 'week'
-                          ? `本周共 ${weekLessonCount} 节课`
-                          : `当天共 ${dayLessons.length} 节课`}
-                      </span>
                     </div>
                     <button
                       type="button"
@@ -980,45 +932,8 @@ export function App() {
                       aria-label={viewMode === 'week' ? '下一周' : '后一天'}
                       onClick={() => shiftPeriod(1)}
                     >
-                      <ChevronRight size={20} aria-hidden="true" />
+                      <ChevronRight size={18} aria-hidden="true" />
                     </button>
-                  </div>
-
-                  <div className="week-strip" role="group" aria-label="选择日期">
-                    {weekDates.map((date) => {
-                      const info = getDateInfo(date);
-                      const count = lessonsByDate.get(date)?.length ?? 0;
-                      const isToday = date === today;
-                      const isSelected = date === activeDate;
-                      return (
-                        <button
-                          key={date}
-                          type="button"
-                          className={`day-chip ${isToday ? 'is-today' : ''} ${
-                            isSelected ? 'is-selected' : ''
-                          }`}
-                          aria-label={`${
-                            info
-                              ? `${info.month}月${info.day}日 ${WEEKDAY_LONG[info.weekday]}`
-                              : date
-                          }，${count} 节课${isToday ? '，今天' : ''}`}
-                          aria-current={isToday ? 'date' : undefined}
-                          onClick={() => {
-                            if (viewMode === 'week') openDay(date);
-                            else setSelectedDate(date);
-                          }}
-                        >
-                          <span className="day-chip-weekday">
-                            {info ? WEEKDAY_SHORT[info.weekday] : ''}
-                          </span>
-                          <span className="day-chip-day">{info ? info.day : ''}</span>
-                          <span
-                            className={`day-chip-dot ${count > 0 ? 'has-lessons' : ''}`}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      );
-                    })}
                   </div>
 
                   {viewMode === 'week' ? (
@@ -1048,57 +963,12 @@ export function App() {
                         ) : null}
                       </div>
                     ) : (
-                      <div className="week-list">
-                        {weekDates.map((date) => {
-                          const list = lessonsByDate.get(date) ?? [];
-                          const info = getDateInfo(date);
-                          const isToday = date === today;
-                          return (
-                            <section
-                              key={date}
-                              className={`day-group ${isToday ? 'is-today' : ''} ${
-                                list.length === 0 ? 'is-empty' : ''
-                              }`}
-                              aria-label={`${formatMonthDay(date)} ${formatWeekday(date)}`}
-                            >
-                              <div className="day-group-head">
-                                <div className="day-group-date">
-                                  <span className="day-group-weekday">
-                                    {info ? WEEKDAY_LONG[info.weekday] : ''}
-                                  </span>
-                                  <span className="day-group-md">
-                                    {info ? `${info.month}月${info.day}日` : date}
-                                  </span>
-                                  {isToday ? <span className="today-badge">今天</span> : null}
-                                </div>
-                                {list.length > 0 ? (
-                                  <button
-                                    type="button"
-                                    className="day-open-btn"
-                                    onClick={() => openDay(date)}
-                                    aria-label={`查看${info ? `${info.month}月${info.day}日` : date}课表`}
-                                  >
-                                    <span>{list.length} 节</span>
-                                    <ChevronRight size={14} aria-hidden="true" />
-                                  </button>
-                                ) : (
-                                  <span className="day-empty-label">无课</span>
-                                )}
-                              </div>
-                              {list.length > 0 ? (
-                                <ul className="lesson-list">
-                                  {list.map((lesson, index) => (
-                                    <LessonCard
-                                      key={`${lesson.date}-${index}-${lesson.start}-${lesson.end}-${lesson.course}`}
-                                      lesson={lesson}
-                                    />
-                                  ))}
-                                </ul>
-                              ) : null}
-                            </section>
-                          );
-                        })}
-                      </div>
+                      <WeekTable
+                        dates={weekDates}
+                        lessons={snapshot.lessons}
+                        today={today}
+                        onDay={openDay}
+                      />
                     )
                   ) : dayLessons.length === 0 ? (
                     <div className="empty-card">
@@ -1139,28 +1009,6 @@ export function App() {
               </>
             ) : (
               <>
-                <div className="page-heading">
-                  <div>
-                    <h1>待办清单</h1>
-                    <p>{snapshot.semester || '当前学期'} · 北京时间</p>
-                  </div>
-                </div>
-
-                <div className="task-summary">
-                  <div className="summary-tile">
-                    <span>待完成</span>
-                    <strong>{pendingTasks.length}</strong>
-                  </div>
-                  <div className={`summary-tile ${overdueCount > 0 ? 'is-danger' : ''}`}>
-                    <span>已逾期</span>
-                    <strong>{overdueCount}</strong>
-                  </div>
-                  <div className={`summary-tile ${todayDueCount > 0 ? 'is-warn' : ''}`}>
-                    <span>今日截止</span>
-                    <strong>{todayDueCount}</strong>
-                  </div>
-                </div>
-
                 {snapshot.tasks.length === 0 ? (
                   <div className="empty-card">
                     <div className="empty-icon">

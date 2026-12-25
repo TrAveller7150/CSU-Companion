@@ -1,0 +1,328 @@
+.csu-week,
+.csu-week * {
+  box-sizing: border-box;
+}
+
+.csu-week {
+  width: calc(100vw - 16px);
+  max-width: min(430px, 100%);
+  height: calc(100dvh - 190px);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #e5e6ef;
+  border-radius: 16px;
+  background: #fff;
+  color: #1b1c25;
+  font-family: var(--font-sans, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  box-shadow:
+    0 1px 2px rgba(27, 28, 37, 0.04),
+    0 8px 24px -18px rgba(50, 46, 120, 0.28);
+}
+
+.csu-week button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.csu-week .csu-week-head-day {
+  color: #555b6d;
+}
+
+.csu-week .csu-week-card {
+  color: var(--csu-card-ink);
+}
+
+.csu-week button:focus-visible {
+  outline: 2px solid rgba(98, 88, 232, 0.55);
+  outline-offset: -1px;
+}
+
+.csu-week-head {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 34px repeat(7, minmax(0, 1fr));
+  border-bottom: 2px solid #e5e6ef;
+  background: #fff;
+}
+
+.csu-week-corner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-right: 1px solid #e5e6ef;
+  color: #858a9d;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.csu-week-head-day {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 1px;
+  border: 0;
+  border-right: 1px solid #eef0f6;
+  background: transparent;
+  color: #555b6d;
+  line-height: 1.1;
+  text-align: center;
+  overflow: hidden;
+}
+
+.csu-week-head-day:last-child {
+  border-right: 0;
+}
+
+.csu-week-head-weekday {
+  max-width: 100%;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+}
+
+.csu-week-head-date {
+  color: #1b1c25;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.csu-week-head-today {
+  padding: 1px 3px;
+  border-radius: 999px;
+  background: #5045d6;
+  color: #fff;
+  font-size: 7.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.csu-week-head-day.is-today {
+  background: #f0efff;
+  box-shadow: inset 0 0 0 1px #dad7ff;
+}
+
+.csu-week-head-day.is-today .csu-week-head-weekday,
+.csu-week-head-day.is-today .csu-week-head-date {
+  color: #5045d6;
+}
+
+.csu-week-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.csu-week-grid {
+  display: grid;
+  grid-template-columns: 34px repeat(7, minmax(0, 1fr));
+  grid-template-rows: minmax(calc(var(--csu-blocks, 5) * var(--csu-block-min, 76px)), 1fr);
+  height: 100%;
+  min-height: calc(var(--csu-blocks, 5) * var(--csu-block-min, 76px));
+}
+
+.csu-week-times {
+  display: grid;
+  grid-template-rows: repeat(var(--csu-blocks, 5), minmax(var(--csu-block-min, 76px), 1fr));
+  border-right: 1px solid #e5e6ef;
+  background: #fff;
+}
+
+.csu-week-time {
+  min-width: 0;
+  min-height: var(--csu-block-min, 76px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 2px 0;
+  border-bottom: 1px solid #e5e6ef;
+}
+
+.csu-week-time:last-child {
+  border-bottom: 0;
+}
+
+.csu-week-period {
+  color: #555b6d;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.csu-week-clock {
+  color: #858a9d;
+  font-size: 8px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.csu-week-day {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid #eef0f6;
+  background: #fff;
+}
+
+.csu-week-day:last-child {
+  border-right: 0;
+}
+
+.csu-week-day.is-weekend {
+  background: #fafafc;
+}
+
+.csu-week-day.is-today {
+  background: #f7f7ff;
+}
+
+.csu-week-lines {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: repeat(var(--csu-blocks, 5), minmax(var(--csu-block-min, 76px), 1fr));
+  pointer-events: none;
+}
+
+.csu-week-line {
+  border-bottom: 1px solid #e5e6ef;
+}
+
+.csu-week-line:last-child {
+  border-bottom: 0;
+}
+
+.csu-week-card {
+  position: absolute;
+  z-index: 2;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  overflow: hidden;
+  padding: 2px 1px;
+  border: 1px solid var(--csu-card-border);
+  border-left: 3px solid var(--csu-card-accent);
+  border-radius: 5px;
+  background: var(--csu-card-bg);
+  color: var(--csu-card-ink);
+  line-height: 1.15;
+  text-align: left;
+  box-shadow: 0 1px 2px rgba(27, 28, 37, 0.06);
+  transition:
+    box-shadow 0.15s ease,
+    filter 0.15s ease;
+}
+
+.csu-week-card:active {
+  filter: brightness(0.97);
+}
+
+.csu-week-card--course {
+  --csu-card-border: #9ec4f5;
+  --csu-card-accent: #3b82f6;
+  --csu-card-bg: #eaf3ff;
+  --csu-card-ink: #17457e;
+}
+
+.csu-week-card--lab {
+  --csu-card-border: #8fd7c6;
+  --csu-card-accent: #0f9b82;
+  --csu-card-bg: #e4f8f2;
+  --csu-card-ink: #0d6354;
+}
+
+.csu-week-card--exam {
+  --csu-card-border: #c5b1f2;
+  --csu-card-accent: #7c4dff;
+  --csu-card-bg: #f1eaff;
+  --csu-card-ink: #512a9c;
+}
+
+.csu-week-card.is-conflict {
+  z-index: 3;
+  border-color: #d64545;
+  box-shadow:
+    0 0 0 1px #d64545,
+    0 2px 4px rgba(155, 28, 28, 0.2);
+}
+
+.csu-week-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px;
+  max-width: 100%;
+}
+
+.csu-week-card-kind {
+  flex: 0 0 auto;
+  padding: 0 2px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.7);
+  font-size: 7px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.csu-week-conflict-badge {
+  flex: 0 0 auto;
+  padding: 0 2px;
+  border-radius: 2px;
+  background: #d64545;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.csu-week-card-title {
+  width: 100%;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-size: clamp(10px, 2.9vw, 12px);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.csu-week-card-loc {
+  width: 100%;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-size: 9.5px;
+  line-height: 1.2;
+  opacity: 0.85;
+}
