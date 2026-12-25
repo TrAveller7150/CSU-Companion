@@ -732,7 +732,10 @@ def _enrich_media(
     Paths already in the JSON remain encrypted references; decoded copies are
     additive fields for later OCR.
     """
-    import wechat_media as media  # local import keeps the default path light
+    try:
+        import wechat_media as media  # direct CLI: csu/poc is on sys.path
+    except ModuleNotFoundError:  # imported through the CSU plugin as poc.*
+        from poc import wechat_media as media
 
     attachments: list[dict[str, Any]] = []
     for message in messages:
@@ -884,6 +887,7 @@ class WechatLocalSource:
         self._contacts: Optional[dict[str, dict[str, str]]] = None
         self._group_names: Optional[dict[str, str]] = None
         self._locator: Optional[AttachmentLocator] = None
+        self._activity_cache: Optional[tuple[dict[str, tuple[int, int, int]], dict[str, int]]] = None
         self.media_dir = Path(media_dir) if media_dir else None
         self.ffmpeg = ffmpeg
 
@@ -959,6 +963,53 @@ class WechatLocalSource:
     def list_groups(self) -> list[dict[str, str]]:
         groups, _contacts = self._load_contacts()
         return [{"id": group_id, "name": name} for group_id, name in sorted(groups.items(), key=lambda item: item[1])]
+
+    def group_activity(self) -> dict[str, int]:
+        """Best-effort latest message epoch per group, read from ``Msg_<md5>`` tables.
+
+        QQ's overview gets this from OneBot's recent-contact list.  WeChat has no
+        single session timestamp table in the inspected 4.2.1.57 schema, so this
+        decrypts each message shard once, maps ``Msg_<md5(group_id)>`` tables back
+        to contacts, and takes ``MAX(create_time)``.  Only timestamps are
+        returned; message bodies are not read or retained here.
+        """
+        groups, _contacts = self._load_contacts()
+        signature = self._signature()
+        if self._activity_cache is not None and self._activity_cache[0] == signature:
+            return dict(self._activity_cache[1])
+        mapping = {wr.message_table_name(group_id): group_id for group_id in groups}
+        latest: dict[str, int] = {}
+        for db_path in wr._message_dbs(self.storage):
+            try:
+                key = self._key_for(db_path)
+                blob = self._decrypt_default(db_path, key)
+            except Exception as exc:  # noqa: BLE001 - activity is best-effort
+                self.logger.warning("读取群活跃时间时无法解密 %s：%s", db_path.name, exc)
+                continue
+            try:
+                with wr._temp_db(blob) as connection:
+                    rows = connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg_%'"
+                    ).fetchall()
+                    for row in rows:
+                        raw_name = row[0]
+                        name = raw_name.decode("utf-8", "replace") if isinstance(raw_name, bytes) else str(raw_name)
+                        group_id = mapping.get(name)
+                        if not group_id:
+                            continue
+                        try:
+                            result = connection.execute(
+                                f'SELECT MAX(create_time) FROM "{name}"'
+                            ).fetchone()
+                            value = int(result[0] or 0) if result else 0
+                        except Exception:
+                            continue
+                        if value > latest.get(group_id, 0):
+                            latest[group_id] = value
+            except Exception as exc:  # noqa: BLE001 - keep partial activity
+                self.logger.warning("读取群活跃时间失败：%s", exc)
+        self._activity_cache = (signature, latest)
+        return dict(latest)
 
     def select_group(self, group_ref: str) -> tuple[str, str]:
         groups, _contacts = self._load_contacts()

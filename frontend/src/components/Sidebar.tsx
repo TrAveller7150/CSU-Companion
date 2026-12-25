@@ -2,19 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ScreenshotImport } from './ScreenshotImport';
 import { StudyQuestions, type StudyContext } from './StudyQuestions';
-import { House, ImagePlus, CalendarDays, Inbox, Layers, MessageSquareText, Plus, Settings2, Sparkles, X } from 'lucide-react';
+import { House, ImagePlus, CalendarDays, Inbox, Layers, MessageCircle, MessageSquareText, Plus, Settings2, Sparkles, X } from 'lucide-react';
 import type { WorkspaceStats } from '../domain/workspace';
 import type { MessageRecord, SourceGroup } from '../domain/types';
 import { cx } from '../lib/cx';
 import { formatLocalDateTime } from '../lib/format';
 import { QqSyncPanel, type QqSyncPanelProps } from './QqSyncPanel';
+import { WeChatSyncPanel } from './WeChatSyncPanel';
 import { AcademicPanel, academicErrorMessage, postAcademic, type Review } from './AcademicPanel';
 import { ReviewQuestion } from './ReviewQuestion';
 import { ModelSettings } from './ModelSettings';
 
 interface SidebarProps {
-  panel: 'settings' | 'review' | 'screenshot' | null;
-  setPanel: (panel: 'settings' | 'review' | 'screenshot' | null) => void;
+  panel: 'settings' | 'review' | 'screenshot' | 'wechat' | null;
+  setPanel: (panel: 'settings' | 'review' | 'screenshot' | 'wechat' | null) => void;
   home: boolean;
   onHome: () => void;
   syncVersion: number;
@@ -205,6 +206,9 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           <button className={row} disabled={!status} onClick={() => setPanel('screenshot')}>
             <ImagePlus size={16} />截图与口头通知
           </button>
+          <button className={row} onClick={() => setPanel('wechat')}>
+            <MessageCircle size={16} />同步微信消息
+          </button>
           <button className={row} onClick={() => setPanel('review')}>
             <Inbox size={16} />分析结果<span className="ml-auto rounded-md bg-accent-soft px-2 text-accent-strong">{pending.length + (status?.study?.questions.length ?? 0)}</span>
           </button>
@@ -237,16 +241,17 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
         </button>
       </div>
       {activity && !panel && !groupsOpen && createPortal(<div className="fixed inset-x-4 bottom-5 z-50 mx-auto max-w-md">{activity}</div>, document.body)}
-      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}
+      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '截图与口头通知' : panel === 'wechat' ? '同步微信消息' : panel === 'settings' ? '模型与 API Key' : '分析结果'}
         className="m-auto max-h-[90dvh] w-[560px] max-w-[94vw] overflow-y-auto rounded-2xl border border-line bg-white text-ink shadow-xl backdrop:bg-slate-900/25">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white px-5 py-3">
-          <h2 className="text-base font-semibold">{groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}</h2>
+          <h2 className="text-base font-semibold">{groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '截图与口头通知' : panel === 'wechat' ? '同步微信消息' : panel === 'settings' ? '模型与 API Key' : '分析结果'}</h2>
           <button aria-label="关闭" onClick={close} className="rounded-lg p-2 hover:bg-canvas"><X size={17}/></button>
         </header>
         <div className="p-5">
           {panel === 'screenshot' && token && status && <ScreenshotImport token={token}
             destination={status.hasKey ? status.baseUrl : ''}
             onReview={review => { setItem(review); setPanel('review'); }} />}
+          {panel === 'wechat' && token && <WeChatSyncPanel token={token} onAnalysisStarted={() => { void refresh(); }} />}
           {activity && (panel || groupsOpen) && <div className="mb-4">{activity}</div>}
           {groupsOpen && sync && <>
             <p className="mb-3 rounded-lg bg-canvas px-3 py-2 text-xs leading-5 text-ink-soft">

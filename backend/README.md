@@ -14,7 +14,7 @@
 
 ## 兼容边界
 
-桌面 HTTP 适配器 `launcher.py`、`batch.py`、`adjustments.py`、`school.py` 仍与微信接入代码一起留在 `frontend/`。旧入口通过 `frontend/academic.py` 引用后端实现。新业务逻辑放在这里，避免在两侧重复维护。
+桌面 HTTP 适配器 `launcher.py`、`batch.py`、`adjustments.py`、`school.py` 仍与微信接入代码（`wechat_import.py`、`plugins/wechat/`）一起留在 `frontend/`。旧入口通过 `frontend/academic.py` 引用后端实现。新业务逻辑放在这里，避免在两侧重复维护。微信真实读取/统一保存的当前流程见 `docs/35-微信真实读取接入说明.md`。
 
 ## 测试
 

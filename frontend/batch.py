@@ -69,6 +69,28 @@ class Batch:
                 if r.get('accountAlias') and r.get('groupAlias'):
                     memory.group(db,(r['accountAlias'],r['groupAlias']),r.get('groupName',''),table)
 
+    def group_metadata(self, db, table, pair):
+        """Resolve a previously registered group's (kind, course) for extra messages.
+
+        QQ-synced groups are already in ``groups`` from ``synced_notices``.  A
+        plugin such as WeChat registers its group name through
+        ``remember_groups`` first; this lets ``run`` give those messages the
+        same course/grade context without changing the QQ flow.
+        """
+        term = table.get('firstMonday','')
+        try:
+            row = db.execute('SELECT kind,course FROM study_groups '
+                             'WHERE term=? AND account=? AND grp=?',
+                             (term,*pair)).fetchone()
+        except Exception:
+            return '其他群',''
+        if not row:
+            return '其他群',''
+        kind = str(row['kind'] or '')
+        if kind.startswith('指定'):
+            kind = kind[2:]
+        return kind, str(row['course'] or '')
+
     def config(self):
         with closing(self.connect()) as db:
             row = db.execute("SELECT value FROM analysis_state WHERE name='config'").fetchone()
@@ -229,6 +251,10 @@ class Batch:
                 table = memory.table(db)
                 groups,synced = self.synced_notices(db,table)
                 messages.extend(synced)
+                for message in messages:
+                    pair = identity(message)[:2]
+                    if pair not in groups:
+                        groups[pair] = self.group_metadata(db, table, pair)
                 seen = set(map(tuple, db.execute('SELECT account,grp,mid FROM analysis UNION '
                                                 'SELECT account_alias,group_alias,message_id FROM history')))
                 source = {identity(m): m for m in messages}

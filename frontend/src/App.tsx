@@ -85,7 +85,7 @@ export default function App() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>(() => !launcherToken ? 'sources'
     : !window.location.hash && window.history.state?.calendar ? 'calendar' : 'home');
-  const [panel, setPanel] = useState<'settings' | 'review' | 'screenshot' | null>(null);
+  const [panel, setPanel] = useState<'settings' | 'review' | 'screenshot' | 'wechat' | null>(null);
   const [revision, setRevision] = useState(0);
   const refreshPlan = useCallback(() => setRevision(n => n + 1), []);
   const home = mobilePane === 'home' && launcherToken !== null;

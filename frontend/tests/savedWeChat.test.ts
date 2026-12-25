@@ -8,7 +8,7 @@ it('shows saved counts offline and disables submission without a selected group'
   const render = (selected: string[]) => renderToStaticMarkup(createElement(SavedWeChat, {
     groups: [group], selected, busy: false, toggle: () => {}, analyze: () => {},
   }));
-  expect(render([])).toContain('7 条记录 · 3 条文字和群公告可分析');
+  expect(render([])).toContain('7 条记录 · 3 条文字/公告/OCR 可分析');
   expect(render([])).toMatch(/<button[^>]* disabled=/);
   expect(render(['local'])).not.toMatch(/<button[^>]* disabled=/);
   expect(render(['local'])).not.toContain('1970');

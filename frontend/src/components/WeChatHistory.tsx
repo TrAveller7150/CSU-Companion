@@ -35,7 +35,7 @@ export function WeChatHistory({ token }: { token: string }) {
     <dialog ref={dialog} aria-label="查找微信记录" className="m-auto w-[min(94vw,600px)] rounded-2xl bg-white p-5 text-left text-sm text-ink shadow-xl backdrop:bg-slate-950/40"
       onClose={() => { setOpen(false); setResult(undefined); setOffset(0); setQuery(''); }}>
       <header className="flex items-center justify-between">
-        <strong>已导入的微信文字和公告</strong>
+        <strong>已导入的微信文字、公告和图片 OCR</strong>
         <button type="button" aria-label="关闭查找" onClick={() => dialog.current?.close()}><X size={18} /></button>
       </header>
       <input type="search" className="my-3 w-full rounded-xl border border-line p-3" value={query} maxLength={150}

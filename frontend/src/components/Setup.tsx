@@ -4,9 +4,9 @@ import { postAcademic } from './AcademicPanel';
 import { ModelSettings } from './ModelSettings';
 import { QqSyncPanel, type QqSyncPanelProps } from './QqSyncPanel';
 import { SchoolSync } from './SchoolSync';
+import { WeChatSetupStep } from './WeChatSetupStep';
 
 type Phase = 'boot' | 'bootError' | 'qq' | 'school' | 'model' | 'groups' | 'wechat';
-type WeChatGroup = { id: string; name: string; dates: [string, string]; count: number };
 type QqState = 'checking' | 'offline' | 'launching' | 'waiting' | 'error';
 type QqResult = { online: boolean; installed?: boolean; started?: boolean };
 type Destination = { baseUrl: string; model: string; hasKey: boolean };
@@ -23,8 +23,6 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
   const [finishing, setFinishing] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [destination, setDestination] = useState<Destination>();
-  const [wechat, setWechat] = useState<WeChatGroup[]>();
-  const [selected, setSelected] = useState<string[]>([]);
   const checking = useRef(false);
   const finishingRef = useRef(false);
 
@@ -74,10 +72,7 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
   }
 
   async function chooseWechat() {
-    setPhase('wechat'); setError(''); setWechat(undefined); setSelected([]);
-    const result = await postAcademic<{ groups: WeChatGroup[] }>(token, 'wechat-sources', {});
-    if (result.ok) setWechat(result.data.groups);
-    else { setWechat([]); setError(result.error); }
+    setPhase('wechat'); setError('');
   }
 
   async function checkFinish(ids: string[]) {
@@ -173,28 +168,15 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
               {error && <p className={ALERT}>{error}<button onClick={()=>void chooseGroups()}>重新加载</button></p>}
             </>}
             {phase === 'wechat' && <>
-              <h2 className="font-semibold text-ink">导入微信记录 <span className="text-xs font-normal text-muted">可选</span></h2>
-              {!wechat ? <div className={STATUS}>{spinner}正在查找本机已导出的微信记录…</div>
-                : wechat.length ? <>
-                  <p className="text-xs leading-5 text-ink-soft">勾选要分析的群。仅导入现有快照中的文字和群公告，不含图片、文件和系统消息。</p>
-                  {wechat.map(g => <label key={g.id} className="flex cursor-pointer items-center gap-3 rounded-xl border border-line p-3">
-                    <input type="checkbox" checked={selected.includes(g.id)} disabled={finishing}
-                      onChange={e => setSelected(e.target.checked ? [...selected, g.id] : selected.filter(id => id !== g.id))} />
-                    <span className="min-w-0 break-words text-sm font-medium">{g.name}
-                      <small className="block font-normal text-ink-soft">{g.dates.join(' 至 ')} · {g.count} 条可分析</small>
-                    </span>
-                  </label>)}
-                  <p className="text-xs leading-5 text-ink-soft">确认后，所选群消息和时间将与 QQ 消息一起交给 {destination?.model} 分析，可能产生费用。</p>
-                  <button className={PRIMARY} disabled={finishing || !selected.length} onClick={() => void checkFinish(selected)}>
-                    {finishing ? spinner : null}导入并进入学业助手
-                  </button>
-                </> : !error && <p className={STATUS}>未找到可用的微信记录。可将已导出的 snapshot*.json 放入 %LOCALAPPDATA%\CSUCompanion\wechat-import 后重新查找，也可跳过。</p>}
+              <WeChatSetupStep
+                token={token}
+                model={destination?.model}
+                baseUrl={destination?.baseUrl}
+                finishing={finishing}
+                onBack={() => void chooseGroups()}
+                onFinish={(ids) => checkFinish(ids)}
+              />
               {error && <p role="alert" className={ALERT}>{error}</p>}
-              <button className={SECONDARY} disabled={finishing} onClick={() => void checkFinish([])}>跳过微信，进入学业助手</button>
-              <div className="flex justify-between text-xs text-accent-strong">
-                <button disabled={finishing || !wechat} onClick={() => void chooseGroups()}>返回 QQ 群</button>
-                <button disabled={finishing || !wechat} onClick={() => void chooseWechat()}>重新查找</button>
-              </div>
             </>}
           </section>
         </main>

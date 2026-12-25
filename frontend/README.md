@@ -4,6 +4,8 @@ React 19 + TypeScript + Vite 7 + Tailwind CSS 4 + lucide-react + Tauri 2 的本�
 
 候选标记仅保留在当前页面会话，不写入 localStorage 或 IndexedDB。学业任务由本机启动器写入 `%LOCALAPPDATA%\CSUCompanion\academic.sqlite3`（测试可注入临时库）。浏览器启动器从本机读取已导出的真实 QQ 快照，Tauri 桌面版由用户选取文件。覆盖状态始终显示为 `unverified`。
 
+微信本地读取（2026-12-25）：首次引导第 5 步与侧栏「同步微信消息」通过 `frontend/plugins/wechat` 只读本机已登录微信 4.x 的本地库，列出真实群（按最近发言降序）并就所选群读取文字/群公告、本机解码图片并 OCR；真实读取结果与明文快照统一写入 `academic.sqlite3` 的 `analysis_state['wechat_import']`，后续分析、微信记录检索、任务来源和手机导出群名共用。正式启动器运行期间默认每 60 秒按本地库变化签名自动轮询已保存群（默认不修改当前选择；失败/忙时下轮重试）。微信读取不写入 QQ v1 workspace 消息列表，也不伪装成 QQ。详见 [微信真实读取接入说明](../../docs/35-微信真实读取接入说明.md)。
+
 ## 安装与运行
 
 ```powershell
@@ -64,8 +66,14 @@ src/mobile/                     移动端界面与本地存储
 android/                        Capacitor Android 工程
 src/App.tsx                     会话状态、响应式逐级导航
 launcher.py                     标准库本地启动器
+wechat_import.py                微信明文快照 + 真实读取统一保存/合并/检索/预览
+plugins/wechat/                 真实读取引擎与 wechat/* 插件服务（status/overview/groups/sync/analyze）
 academic.py                     旧启动入口兼容层，业务实现位于 ../backend/academic.py
 ../backend/                     桌面服务入口、学业业务、课表规则及后端测试
+src/components/WeChatSetupStep.tsx  首次引导第 5 步（真实读取 + 明文快照回退）
+src/components/WeChatSyncPanel.tsx  侧栏微信同步/分析面板
+src/components/WeChatHistory.tsx、SavedWeChat.tsx  微信保存记录检索与离线群摘要
+src/data/wechatSync.ts          微信插件 HTTP 客户端与 overview 解析
 src-tauri/                      Tauri 2 最小可构建配置（图标已随项目提供于 src-tauri/icons/）
 tests/                          Vitest 与桌面接入层测试
 ```

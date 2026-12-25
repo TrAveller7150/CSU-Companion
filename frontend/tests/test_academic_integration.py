@@ -238,6 +238,35 @@ class AcademicLauncherIntegrationTests(unittest.TestCase):
             _, messages = self.server.batch.synced_notices(db, {})
             self.assertEqual([m["text"] for m in messages], ["合成通知正文"])
 
+    def test_setup_keeps_real_saved_wechat_without_snapshot_selection(self):
+        from contextlib import closing
+
+        import wechat_import
+
+        wechat_import.merge_saved(self.db_path, [{
+            "groupId": "123@chatroom", "groupAlias": "123@chatroom", "accountAlias": "wechat-local",
+            "name": "真实读取的测试群", "messageCount": 3, "lastSyncAt": 1798167847,
+            "source": "wechat-local",
+            "messages": [{
+                "id": "a" * 64, "text": "真实读取的合成通知", "sentAt": 1790000000,
+                "groupAlias": "123@chatroom", "accountAlias": "wechat-local",
+            }],
+        }])
+        self.server.school.setup()
+        with closing(self.server.school._connect()) as db, db:
+            db.execute("INSERT INTO school_meta VALUES ('verified','1')")
+        online = dict(online=True, account={"id": "a"}, synced=[dict(accountId="a", messageCount=2)])
+        with mock.patch.object(self.server.batch, "model_selected", return_value=True), \
+             mock.patch.object(self.server.qq_service, "overview", return_value=online):
+            self.assertTrue(self.request("setup-finish", {})[1]["ready"])
+        preview = self.request("wechat-sources", {})[1]
+        self.assertEqual(preview["imported"], ["真实读取的测试群"])
+        self.assertEqual(preview["saved"][0]["projectableCount"], 1)
+        self.assertEqual(preview["saved"][0]["messageCount"], 3)
+        with closing(self.server.batch.connect()) as db:
+            _, messages = self.server.batch.synced_notices(db, {})
+        self.assertEqual([m["text"] for m in messages], ["真实读取的合成通知"])
+
     def test_setup_requires_api(self):
         with mock.patch.object(launcher.academic,'_post_json') as post:
             self.assertEqual(self.request('setup-model',launcher.batch.LOCAL)[1]['error'],'model_required')

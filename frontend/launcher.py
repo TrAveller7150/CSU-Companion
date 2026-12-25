@@ -33,6 +33,7 @@ import academic  # noqa: E402
 import timetable  # noqa: E402
 import llama_wrapper  # noqa: E402
 import qq_sync  # noqa: E402
+from plugins import PluginError, load_builtin_plugins  # noqa: E402
 
 PRIMARY_SNAPSHOT_NAME = "CSU-class-7d.json"
 FALLBACK_SNAPSHOT_NAME = "Suki-24h-history.json"
@@ -41,6 +42,7 @@ SNAPSHOT_ROUTE_PREFIX = "/__snapshot/"
 MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
 API_ROUTE_PREFIX = "/api/"
 MAX_API_BODY_BYTES = 8192
+MAX_PLUGIN_BODY_BYTES = 64 * 1024
 MAX_ACADEMIC_BODY_BYTES = 64 * 1024
 BATCH_ACTIONS = ("answer", "status", "run", "pause", "resume", "configure", "setup-model", "ignore", "undo-auto", "study")
 import planner
@@ -499,10 +501,14 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
         message: str,
         *,
         extra_headers: Mapping[str, str] | None = None,
+        hint: str = "",
     ) -> None:
+        payload: dict[str, Any] = {"ok": False, "apiVersion": 1, "code": code, "message": message}
+        if hint:
+            payload["hint"] = hint
         self._send_json(
             status,
-            {"ok": False, "apiVersion": 1, "code": code, "message": message},
+            payload,
             include_body=True,
             extra_headers=extra_headers,
         )
@@ -522,6 +528,11 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
             self._api_error(400, "invalid_request", "接口不接受查询参数。")
             return
         action = path[len(prefix) :]
+        plugin_name, separator, plugin_action = action.partition("/")
+        plugin = server.plugins.get(plugin_name) if separator or action in server.plugins else None
+        if plugin is not None:
+            self._dispatch_plugin(plugin, plugin_action, include_body)
+            return
         if action not in (
             "bootstrap",
             "qq/overview",
@@ -617,6 +628,76 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
             return
         except Exception:
             self._api_error(500, "internal_error", "本机同步服务内部错误。")
+            return
+        self._send_json(200, result, include_body=include_body)
+
+    def _dispatch_plugin(self, plugin: Any, action: str, include_body: bool) -> None:
+        """Dispatch ``/api/<token>/<plugin>/<action>`` to an isolated feature module."""
+        if self.command not in ("GET", "POST"):
+            self._api_error(
+                405,
+                "method_not_allowed",
+                "插件接口仅接受 GET 或 POST。",
+                extra_headers={"Allow": "GET, POST"},
+            )
+            return
+        body: dict[str, Any] = {}
+        if self.command == "POST":
+            content_type = self.headers.get("Content-Type") or ""
+            media_type = content_type.split(";", 1)[0].strip().lower()
+            if media_type != "application/json":
+                self.close_connection = True
+                self._api_error(415, "invalid_content_type", "请求内容必须为 JSON。")
+                return
+            length_header = self.headers.get("Content-Length")
+            if length_header is None:
+                self._api_error(411, "length_required", "请求缺少内容长度。")
+                return
+            try:
+                length = int(length_header)
+            except (TypeError, ValueError):
+                self._api_error(400, "invalid_request", "请求内容长度无效。")
+                return
+            if length < 0:
+                self._api_error(400, "invalid_request", "请求内容长度无效。")
+                return
+            if length > MAX_PLUGIN_BODY_BYTES:
+                self.close_connection = True
+                self._api_error(413, "payload_too_large", "插件请求内容超过长度上限。")
+                return
+            try:
+                raw = self.rfile.read(length)
+            except OSError:
+                self._api_error(400, "invalid_request", "无法读取请求内容。")
+                return
+            if len(raw) != length:
+                self._api_error(400, "invalid_request", "请求内容不完整。")
+                return
+            try:
+                body = parse_api_json_body(raw)
+            except (ValueError, json.JSONDecodeError):
+                self._api_error(400, "invalid_json", "请求内容不是有效的 JSON 对象。")
+                return
+            if not isinstance(body, dict):
+                self._api_error(400, "invalid_json", "请求内容必须是 JSON 对象。")
+                return
+        try:
+            result = plugin.handle(action, body, self.command)
+        except PluginError as exc:
+            extra = {"Allow": "GET, POST"} if exc.http_status == 405 else None
+            self._api_error(
+                exc.http_status,
+                exc.code,
+                exc.message,
+                extra_headers=extra,
+                hint=getattr(exc, "hint", ""),
+            )
+            return
+        except Exception:  # noqa: BLE001 - never leak stack traces/tokens
+            self._api_error(500, "internal_error", "插件内部错误。")
+            return
+        if not isinstance(result, Mapping):
+            self._api_error(500, "internal_error", "插件返回格式无效。")
             return
         self._send_json(200, result, include_body=include_body)
 
@@ -779,6 +860,7 @@ class MessageCenterServer(ThreadingHTTPServer):
         qq_service: Any | None = None,
         academic_db_path: str | Path | None = None,
         llama_supervisor: Any | None = None,
+        plugins: Mapping[str, Any] | None = None,
     ) -> None:
         self.dist_root = dist_root
         self.snapshot_route = snapshot_route
@@ -797,6 +879,7 @@ class MessageCenterServer(ThreadingHTTPServer):
         if isinstance(self.qq_service, qq_sync.QqSyncService):
             import qq_images
             self.qq_service.image_handler = lambda *args: qq_images.start(self.batch, *args)
+        self.plugins = dict(plugins) if plugins is not None else load_builtin_plugins(self)
         super().__init__(server_address, MessageCenterHandler)
         self.port = int(self.server_address[1])
 
@@ -813,6 +896,13 @@ class MessageCenterServer(ThreadingHTTPServer):
 
     def server_close(self) -> None:
         try:
+            for plugin in getattr(self, "plugins", {}).values():
+                close = getattr(plugin, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception:  # noqa: BLE001 - shutdown must continue
+                        pass
             self.school.close()
             self.batch.stop.set()
             supervisor = getattr(self, "llama_supervisor", None)
@@ -830,6 +920,7 @@ def create_server(
     qq_service: Any | None = None,
     academic_db_path: str | Path | None = None,
     llama_supervisor: Any | None = None,
+    plugins: Mapping[str, Any] | None = None,
 ) -> tuple[MessageCenterServer, str]:
     """绑定 127.0.0.1 随机端口；返回 (server, 快照/API 共用的随机令牌)。"""
     root = Path(dist_dir).resolve(strict=True)
@@ -854,6 +945,7 @@ def create_server(
         qq_service=qq_service,
         academic_db_path=academic_db_path,
         llama_supervisor=llama_supervisor,
+        plugins=plugins,
     )
     return server, token
 
@@ -934,6 +1026,13 @@ def serve(args,event=None):
             )
 
     try:
+        for plugin in getattr(server, "plugins", {}).values():
+            starter = getattr(plugin, "start_auto_poll", None)
+            if callable(starter):
+                try:
+                    starter()
+                except Exception:
+                    pass
         threading.Thread(target=server.batch.schedule, daemon=True).start()
         threading.Thread(target=reminders.run, args=(server.academic_db_path, server.batch.stop,
                          lambda: webbrowser.open(browser_url(port, token), new=2)), daemon=True).start()
