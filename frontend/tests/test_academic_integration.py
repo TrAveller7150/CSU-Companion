@@ -229,6 +229,12 @@ class AcademicLauncherIntegrationTests(unittest.TestCase):
             for _ in range(2):
                 self.assertTrue(finish([group["id"]])["ready"])
         self.assertEqual(self.request("wechat-sources", {})[1]["imported"], ["测试群"])
+        feed = self.request("saved-messages", {})[1]
+        self.assertEqual([g["name"] for g in feed["groups"]], ["测试群"])
+        self.assertEqual([m["text"] for m in feed["groups"][0]["messages"]], ["合成通知正文"])
+        self.assertEqual(set(feed["groups"][0]["messages"][0]), {"text", "sentAt", "id"})
+        self.assertEqual(self.request("saved-messages", {"version":feed["version"]})[1],
+                         {"version":feed["version"]})
         results = self.request("wechat-search", {"query": "测试群 通知"})[1]["items"]
         self.assertEqual([m["text"] for m in results], ["合成通知正文"])
         self.assertNotIn("groupAlias", results[0])

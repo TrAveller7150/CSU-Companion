@@ -3,7 +3,7 @@
 export const SUPPORTED_PLATFORMS = ['qq'] as const;
 export const SUPPORTED_COVERAGE = 'unverified' as const;
 
-export type Platform = (typeof SUPPORTED_PLATFORMS)[number];
+export type Platform = (typeof SUPPORTED_PLATFORMS)[number] | 'wechat';
 export type Coverage = typeof SUPPORTED_COVERAGE;
 
 export interface QqMessage {
@@ -14,7 +14,7 @@ export interface QqMessage {
 
 export interface QqPackage {
   version: 1;
-  platform: Platform;
+  platform: 'qq';
   accountAlias: string;
   groupAlias: string;
   start: number;

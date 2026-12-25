@@ -3,6 +3,7 @@
  * 纯函数实现，不读写浏览器存储，也不发起网络请求。
  */
 
+import { localDayKey } from '../lib/format';
 import { parseQqPackageText } from './qq';
 import { createManualCandidate, detectCandidates } from './rules';
 import type {
@@ -11,6 +12,7 @@ import type {
   LoadedPackage,
   MessageRecord,
   QqPackage,
+  QqMessage,
   SourceGroup,
   WorkspaceState,
 } from './types';
@@ -186,6 +188,23 @@ export function importQQFiles(state: WorkspaceState, files: readonly ImportFile[
 }
 
 /** 从已载入的包派生来源群；按最近发言降序，时间相同保留首次出现顺序。 */
+export interface SavedGroup {
+  accountAlias: string;
+  groupAlias: string;
+  name: string;
+  messages: QqMessage[];
+}
+
+export function savedMessages(groups: SavedGroup[]): MessageRecord[] {
+  return groups.flatMap(({accountAlias, groupAlias, messages}) => {
+    const sourceKey = buildSourceKey('wechat', accountAlias, groupAlias);
+    return messages.map(m => ({
+      ...m, accountAlias, groupAlias, sourceKey, platform: 'wechat' as const,
+      key: buildMessageKey('wechat', accountAlias, groupAlias, m.id), sourceFiles: [],
+    }));
+  });
+}
+
 export function deriveSources(state: WorkspaceState, recent?: ReadonlyMap<string, number>): SourceGroup[] {
   const latest = new Map(recent);
   const groups = new Map<string, SourceGroup>();
@@ -209,11 +228,15 @@ export function deriveSources(state: WorkspaceState, recent?: ReadonlyMap<string
     }
   }
   for (const message of state.messages) {
-    const group = groups.get(message.sourceKey);
-    if (group) {
-      group.messageCount += 1;
-      latest.set(group.key, Math.max(latest.get(group.key) ?? 0, message.sentAt));
-    }
+    const { sourceKey, platform, accountAlias, groupAlias, sentAt } = message;
+    const group = groups.get(sourceKey) ?? {
+      key: sourceKey, platform, accountAlias, groupAlias, messageCount: 0, start: sentAt, endExclusive: sentAt + 1,
+    };
+    group.messageCount += 1;
+    group.start = Math.min(group.start, sentAt);
+    group.endExclusive = Math.max(group.endExclusive, sentAt + 1);
+    groups.set(sourceKey, group);
+    latest.set(sourceKey, Math.max(latest.get(sourceKey) ?? 0, sentAt));
   }
   return Array.from(groups.values()).sort((a, b) => (latest.get(b.key) ?? 0) - (latest.get(a.key) ?? 0));
 }
@@ -318,12 +341,15 @@ export function filterAndSortMessages(
   messages: readonly MessageRecord[],
   sourceKey: string,
   query: string,
+  names?: ReadonlyMap<string, string>,
 ): MessageRecord[] {
-  const normalizedQuery = query.trim().toLowerCase();
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const filtered = messages.filter((message) => {
     if (sourceKey !== 'all' && message.sourceKey !== sourceKey) return false;
-    if (normalizedQuery === '') return true;
-    return message.text.toLowerCase().includes(normalizedQuery);
+    if (!terms.length) return true;
+    const text = (message.text + ' ' + localDayKey(message.sentAt) + ' ' +
+      (message.platform === 'wechat' ? '微信' : 'QQ') + ' ' + (names?.get(message.sourceKey) ?? '')).toLowerCase();
+    return terms.every(term => text.includes(term));
   });
   return filtered.sort(compareMessagesDescending);
 }

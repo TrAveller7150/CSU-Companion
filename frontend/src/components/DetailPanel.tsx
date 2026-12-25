@@ -92,7 +92,7 @@ export function DetailPanel({
                   原文
                 </h2>
                 <span className="rounded-md border border-line bg-white px-2 py-0.5 text-[10px] text-muted">
-                  QQ 群消息
+                  {message.platform === 'wechat' ? '微信群消息' : 'QQ 群消息'}
                 </span>
               </div>
               <div className="quote-surface relative overflow-hidden rounded-xl border border-line p-4 shadow-[0_1px_2px_rgba(20,20,50,.03)] sm:p-5">

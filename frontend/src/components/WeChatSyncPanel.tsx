@@ -1,4 +1,3 @@
-import { WeChatHistory } from './WeChatHistory';
 import { postAcademic } from './AcademicPanel';
 import { SavedWeChat } from './SavedWeChat';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -35,7 +34,7 @@ import { formatLocalDateTime, localDayKey } from '../lib/format';
 
 export interface WeChatSyncPanelProps {
   token: string;
-  /** 提交分析后通知侧栏立即刷新现有 academic/status。 */
+  onSaved: () => void;
   onAnalysisStarted?: () => void;
 }
 
@@ -86,7 +85,7 @@ function autoPollLabel(auto: WeChatAutoPoll): string {
   return parts.join(' · ');
 }
 
-export function WeChatSyncPanel({ token, onAnalysisStarted }: WeChatSyncPanelProps) {
+export function WeChatSyncPanel({ token, onSaved, onAnalysisStarted }: WeChatSyncPanelProps) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [status, setStatus] = useState<WeChatStatus | null>(null);
   const [imported, setImported] = useState<{ imported: string[]; count: number }>();
@@ -299,6 +298,7 @@ export function WeChatSyncPanel({ token, onAnalysisStarted }: WeChatSyncPanelPro
       analyze,
       types: [...WECHAT_DEFAULT_TYPES],
     });
+    if (result.ok) onSaved();
     if (!mounted.current) return;
     if (!result.ok) {
       setError(weChatErrorText(result));
@@ -382,8 +382,7 @@ export function WeChatSyncPanel({ token, onAnalysisStarted }: WeChatSyncPanelPro
               )}
               aria-hidden="true"
             />
-            微信本地消息
-            {status ? <span className="font-normal tracking-normal">· v{status.plugin.version}</span> : null}
+            微信连接状态
           </span>
           <button
             type="button"
@@ -450,13 +449,6 @@ export function WeChatSyncPanel({ token, onAnalysisStarted }: WeChatSyncPanelPro
         ) : null}
       </section>
 
-      {(phase === 'ready' || phase === 'cached') && (
-        <div className="flex items-center justify-between gap-2 text-[10px] text-muted">
-          <span>已保存的文字和群公告可在同一入口检索，也会自动参与现有学业分析。</span>
-          <WeChatHistory token={token} />
-        </div>
-      )}
-
       {status?.autoPoll && (
         <p className="text-[10px] leading-4 text-muted" role="status" title="后台自动轮询状态；可在启动器环境变量 CSU_WECHAT_AUTO_POLL=0 关闭">
           {autoPollLabel(status.autoPoll)}
@@ -467,7 +459,6 @@ export function WeChatSyncPanel({ token, onAnalysisStarted }: WeChatSyncPanelPro
         <section className="space-y-3 rounded-xl border border-line bg-white p-4 text-sm">
           <h3 className="font-semibold">已导入 {imported.imported.length} 个微信群</h3>
           <p>{imported.imported.join('、')}</p>
-          <WeChatHistory token={token} />
           <p className="text-xs text-ink-soft">{imported.count} 条文字和公告已纳入学业分析。可在左侧「提取全部新增消息」重试未完成的分析。</p>
           <button type="button" className="text-accent-strong" disabled={busy} onClick={() => void loadAll(true)}>尝试读取本机微信</button>
         </section>
@@ -710,7 +701,7 @@ export function WeChatSyncPanel({ token, onAnalysisStarted }: WeChatSyncPanelPro
               <p className="mt-1.5 text-[10px] text-muted">请先在上方勾选要同步的课程群。</p>
             ) : null}
             {!analyze ? (
-              <p className="mt-1.5 text-[10px] text-muted">未勾选「同步后交给 AI 分析」时只写本地快照，之后可点「分析已有快照」。</p>
+              <p className="mt-1.5 text-[10px] text-muted">取消勾选仅跳过本次即时分析。已保存的消息仍可能在后续批量分析时发送至配置的模型。</p>
             ) : null}
           </section>
 

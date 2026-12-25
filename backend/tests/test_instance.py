@@ -10,10 +10,11 @@ from pathlib import Path
 class InstanceTest(unittest.TestCase):
     def test_reopen_and_release(self):
         with tempfile.TemporaryDirectory() as root:
-            cmd=[sys.executable,'-u','-c',
+            # Terminate the Python process directly, not the Windows venv redirector.
+            cmd=[sys._base_executable,'-u','-c',
                  "import launcher; launcher.webbrowser.open=lambda *a,**kw:print('opened'); "
                  "raise SystemExit(launcher.main(['--no-browser']))"]
-            opts=dict(cwd=Path(__file__).resolve().parents[2] / "frontend",env=dict(os.environ,LOCALAPPDATA=root,PYTHONUTF8='1'),stdout=subprocess.PIPE,encoding='utf8')
+            opts=dict(cwd=Path(__file__).resolve().parents[2] / "frontend",env=dict(os.environ,LOCALAPPDATA=root,PYTHONUTF8='1',CSU_WECHAT_AUTO_POLL='0'),stdout=subprocess.PIPE,encoding='utf8')
             for i in range(2):
                 with subprocess.Popen(cmd,**opts) as first:
                     try:

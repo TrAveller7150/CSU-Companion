@@ -90,7 +90,7 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
   }
 
   const spinner = <Loader2 size={15} className="shrink-0 animate-spin" aria-hidden="true" />;
-  const step = phase === 'wechat' ? 5 : phase === 'groups' ? 4 : phase === 'model' ? 3 : phase === 'school' ? 2 : 1;
+  const step = phase === 'wechat' || phase === 'groups' ? 4 : phase === 'model' ? 3 : phase === 'school' ? 2 : 1;
 
   return (
     <div className="app-shell fixed inset-0 z-50 overflow-y-auto">
@@ -102,8 +102,8 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
           </header>
           <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">完成五步，开始使用</h1>
           <p className="mt-2 text-sm leading-6 text-ink-soft">连接 QQ、同步教务、配置模型，再选择要分析的 QQ 群和微信群。</p>
-          <ol aria-label="首次启动步骤" className="mt-6 grid grid-cols-5 gap-1 rounded-2xl bg-canvas p-1">
-            {[{ n: 1, label: '登录 QQ' }, { n: 2, label: '同步教务' }, { n: 3, label: '配置模型' }, { n: 4, label: 'QQ 群' }, { n: 5, label: '微信群' }].map(({ n, label }) => (
+          <ol aria-label="首次启动步骤" className="mt-6 grid grid-cols-4 gap-1 rounded-2xl bg-canvas p-1">
+            {[{ n: 1, label: '登录 QQ' }, { n: 2, label: '同步教务' }, { n: 3, label: '配置模型' }, { n: 4, label: '同步群聊' }].map(({ n, label }) => (
               <li key={n} aria-current={step === n ? 'step' : undefined} className={`flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-xs font-medium ${step === n ? 'bg-white text-ink shadow-sm' : step > n ? 'bg-white text-good' : 'text-muted'}`}>
                 <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] ${step > n ? 'bg-good-soft text-good' : step === n ? 'bg-accent-soft text-accent-strong' : 'border border-line bg-white'}`}>{step > n ? <Check size={12} aria-hidden="true" /> : n}</span>
                 <span className="truncate">{label}</span>
@@ -151,6 +151,9 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
                   <ModelSettings token={token} status={{ baseUrl: '', model: '', hasKey: false }} setup onSaved={chooseGroups} />
                 </div>
               </>
+            )}
+            {(phase === 'groups' || phase === 'wechat') && (
+              <p className="text-sm font-medium text-ink">{phase === 'groups' ? '1 / 2 · QQ 群' : '2 / 2 · 微信群（可跳过）'}</p>
             )}
             {phase === 'groups' && <>
               <p className="text-xs leading-5 text-ink-soft">勾选班群和课程群，至少导入一个有消息的群。{destination && `已选模型 ${destination.model}，消息及相关学业信息将发送至 ${destination.baseUrl}，可能产生费用。`}</p>

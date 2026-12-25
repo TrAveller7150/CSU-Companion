@@ -1,3 +1,5 @@
+import { postAcademic } from './components/AcademicPanel';
+import { savedMessages, type SavedGroup } from './domain/workspace';
 import { Setup } from './components/Setup';
 import { Dashboard } from './components/Dashboard';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -62,7 +64,13 @@ export default function App() {
     setReady(true);
   }, []);
   const isTauri = isTauriRuntime();
-  const [workspace, setWorkspace] = useState(createEmptyWorkspace);
+  const [qqWorkspace, setWorkspace] = useState(createEmptyWorkspace);
+  const [savedGroups, setSavedGroups] = useState<SavedGroup[]>([]);
+  const [feedRevision, reloadFeed] = useState(0);
+  const feedVersion = useRef('');
+  const workspace = useMemo(() => ({
+    ...qqWorkspace, messages: [...qqWorkspace.messages, ...savedMessages(savedGroups)],
+  }), [qqWorkspace, savedGroups]);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [launcherToken] = useState<string | null>(() =>
     isTauriRuntime() ? null : readSnapshotTokenFromHash(window.location.hash || window.history.state?.snapshot || ''),
@@ -85,7 +93,7 @@ export default function App() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>(() => !launcherToken ? 'sources'
     : !window.location.hash && window.history.state?.calendar ? 'calendar' : 'home');
-  const [panel, setPanel] = useState<'settings' | 'review' | 'screenshot' | 'wechat' | null>(null);
+  const [panel, setPanel] = useState<'settings' | 'review' | 'screenshot' | null>(null);
   const [revision, setRevision] = useState(0);
   const refreshPlan = useCallback(() => setRevision(n => n + 1), []);
   const home = mobilePane === 'home' && launcherToken !== null;
@@ -102,11 +110,39 @@ export default function App() {
   const busy = isImporting || snapshotLoading || sync.syncing;
   const syncAvailable = !isTauri && launcherToken !== null;
 
+  useEffect(() => {
+    if (!ready || !launcherToken) return;
+    const controller = new AbortController();
+    let loading = false;
+    async function refreshFeed() {
+      if (loading || !launcherToken || document.hidden) return;
+      loading = true;
+      const result = await postAcademic<{version:string; groups?:SavedGroup[]}>(
+        launcherToken, 'saved-messages', { version:feedVersion.current }, controller.signal);
+      loading = false;
+      if (controller.signal.aborted) return;
+      if (!result.ok) {
+        setNotice({tone:'error', title:'未能刷新已导入的微信消息', lines:[result.error]});
+      } else if (result.data.groups) {
+        feedVersion.current = result.data.version;
+        setSavedGroups(result.data.groups);
+      }
+    }
+    void refreshFeed();
+    const timer = window.setInterval(refreshFeed, 60000);
+    document.addEventListener('visibilitychange', refreshFeed);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshFeed);
+    };
+  }, [ready, launcherToken, feedRevision]);
+
   const { sources, sortedGroups } = useMemo(() => {
     const account = sync.account?.alias ?? '';
     const times = new Map(sync.groups.map(g => [g.alias, g.lastMessageAt ?? 0]));
     for (const m of workspace.messages) {
-      if (m.accountAlias === account) times.set(m.groupAlias, Math.max(times.get(m.groupAlias) ?? 0, m.sentAt));
+      if (m.platform === 'qq' && m.accountAlias === account) times.set(m.groupAlias, Math.max(times.get(m.groupAlias) ?? 0, m.sentAt));
     }
     const recent = new Map(Array.from(times, ([group, t]) => [buildSourceKey('qq', account, group), t]));
     const sortedGroups = sync.groups
@@ -115,12 +151,14 @@ export default function App() {
     return { sources: deriveSources(workspace, recent), sortedGroups };
   }, [workspace, sync.account, sync.groups]);
   const stats = useMemo(() => deriveStats(workspace, sources), [workspace, sources]);
-  const visibleMessages = useMemo(
-    () => filterAndSortMessages(workspace.messages, sourceFilter, query),
-    [workspace.messages, sourceFilter, query],
-  );
-  const groupName = (item: { accountAlias: string; groupAlias: string }) =>
+  const groupName = (item: { platform?: string; accountAlias: string; groupAlias: string }) =>
+    (item.platform !== 'qq' && savedGroups.find(g => g.accountAlias === item.accountAlias && g.groupAlias === item.groupAlias)?.name) ||
     sync.synced.find(r => r.accountAlias === item.accountAlias && r.groupAlias === item.groupAlias)?.groupName || item.groupAlias;
+  const visibleMessages = useMemo(
+    () => filterAndSortMessages(workspace.messages, sourceFilter, query,
+      new Map(sources.map(source => [source.key, groupName(source)]))),
+    [workspace.messages, sourceFilter, query, sources, sync.synced, savedGroups],
+  );
   const [groupsOpen, setGroupsOpen] = useState(false);
 
   const activeSource = sources.find(source => source.key === sourceFilter);
@@ -220,7 +258,7 @@ export default function App() {
     };
   }, [launcherToken, ready]);
 
-  const sourceDisplay = sync.online ? 'QQ 已连接' : syncAvailable ? '本机记录' : '离线浏览';
+  const sourceDisplay = activeSource ? (activeSource.platform === 'wechat' ? '微信' : 'QQ') : syncAvailable ? '本机群聊记录' : '离线浏览';
   const emptySourceNote = busy ? '正在加载…' : syncAvailable
     ? '选择课程群，同步最近 30 天的消息。' : '导入消息，或使用「打开消息中心」连接 QQ。';
   const handleSyncQueryChange = (value: string) => {
@@ -280,7 +318,7 @@ export default function App() {
     syncLockRef.current = true;
     const failed: string[] = [];
     const errors: string[] = [];
-    let next = workspace, synced = sync.synced, added = 0, count = 0;
+    let next = qqWorkspace, synced = sync.synced, added = 0, count = 0;
     try {
       for (const [i, id] of sync.selected.entries()) {
         const name = sync.groups.find(g => g.groupId === id)?.groupName || id;
@@ -344,7 +382,7 @@ export default function App() {
         throw new ImportBatchError('validation', readIssues);
       }
 
-      const outcome = importQQFiles(workspace, readFiles);
+      const outcome = importQQFiles(qqWorkspace, readFiles);
       outcome.summary.newMessageKeys.forEach(key => backupKeys.current.add(key));
       setWorkspace(outcome.state);
       setNotice({
@@ -405,7 +443,7 @@ export default function App() {
 
   const handleToggleManual = () => {
     if (!selectedMessage) return;
-    setWorkspace((previous) => toggleManualCandidate(previous, selectedMessage.key));
+    setWorkspace(previous => ({ ...previous, manualCandidateKeys: toggleManualCandidate(workspace, selectedMessage.key).manualCandidateKeys }));
   };
 
   const syncPanel: QqSyncPanelProps | null = syncAvailable
@@ -458,6 +496,7 @@ export default function App() {
           calendar={calendar}
           onCalendar={() => setMobilePane('calendar')}
           syncVersion={syncVersion}
+          onMessagesSaved={() => reloadFeed(n => n + 1)}
           onTaskSaved={refreshPlan}
           stats={stats}
           sources={sources}
@@ -508,7 +547,7 @@ export default function App() {
               query={query}
               onQueryChange={setQuery}
               activeSourceLabel={activeSourceLabel}
-              groupName={groupName}
+              groupName={m => (m.platform === 'wechat' ? '微信 · ' : 'QQ · ') + groupName(m)}
               selectedKey={selectedKey}
               onSelectMessage={handleSelectMessage}
               manualCandidateKeys={workspace.manualCandidateKeys}

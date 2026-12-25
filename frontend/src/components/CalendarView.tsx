@@ -1,4 +1,3 @@
-import { WeChatHistory } from './WeChatHistory';
 import { LabIndex } from './calendar/LabIndex';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
@@ -518,7 +517,6 @@ export function CalendarView({
               <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
               分析结果
             </button>
-            <WeChatHistory token={token} />
             <button
               type="button"
               onClick={prepareTransfer}

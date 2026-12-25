@@ -169,7 +169,7 @@ export function MessageList({
               type="text"
               value={query}
               onChange={(event) => onQueryChange(event.target.value)}
-              placeholder="搜索消息原文…"
+              placeholder="搜索群名、日期或原文…"
               autoComplete="off"
               spellCheck={false}
               className="focus-ring h-9 w-full rounded-lg border border-line bg-[#f8f8fc] pl-8 pr-8 text-[12.5px] text-ink outline-none transition-colors placeholder:text-muted/80 hover:border-[#d7d9e6] focus:border-accent-line focus:bg-white"
@@ -210,7 +210,7 @@ export function MessageList({
                 className="primary-button focus-ring mt-4 inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-[12px] font-medium text-white transition-[filter,transform] duration-150 disabled:opacity-60 disabled:shadow-none"
               >
                 <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                {busy ? '正在处理…' : syncAvailable ? '选择 QQ 群' : '导入消息'}
+                {busy ? '正在处理…' : syncAvailable ? '同步群聊' : '导入消息'}
               </button>
             </div>
           </div>

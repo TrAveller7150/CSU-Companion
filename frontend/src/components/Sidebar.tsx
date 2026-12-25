@@ -1,21 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ScreenshotImport } from './ScreenshotImport';
 import { StudyQuestions, type StudyContext } from './StudyQuestions';
-import { House, ImagePlus, CalendarDays, Inbox, Layers, MessageCircle, MessageSquareText, Plus, Settings2, Sparkles, X } from 'lucide-react';
+import { House, ImagePlus, CalendarDays, Inbox, Layers, MessageSquareText, Plus, Settings2, Sparkles, X } from 'lucide-react';
 import type { WorkspaceStats } from '../domain/workspace';
 import type { MessageRecord, SourceGroup } from '../domain/types';
 import { cx } from '../lib/cx';
 import { formatLocalDateTime } from '../lib/format';
 import { QqSyncPanel, type QqSyncPanelProps } from './QqSyncPanel';
-import { WeChatSyncPanel } from './WeChatSyncPanel';
 import { AcademicPanel, academicErrorMessage, postAcademic, type Review } from './AcademicPanel';
 import { ReviewQuestion } from './ReviewQuestion';
 import { ModelSettings } from './ModelSettings';
 
+const WeChatSyncPanel = lazy(() => import('./WeChatSyncPanel').then(m => ({ default: m.WeChatSyncPanel })));
+
 interface SidebarProps {
-  panel: 'settings' | 'review' | 'screenshot' | 'wechat' | null;
-  setPanel: (panel: 'settings' | 'review' | 'screenshot' | 'wechat' | null) => void;
+  panel: 'settings' | 'review' | 'screenshot' | null;
+  setPanel: (panel: 'settings' | 'review' | 'screenshot' | null) => void;
   home: boolean;
   onHome: () => void;
   syncVersion: number;
@@ -23,6 +24,7 @@ interface SidebarProps {
   calendar: boolean;
   onCalendar: () => void;
   onTaskSaved: () => void;
+  onMessagesSaved: () => void;
   stats: WorkspaceStats;
   sources: SourceGroup[];
   activeSourceKey: string;
@@ -56,7 +58,9 @@ interface Status {
 
 export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImport, busy,
   syncVersion, sync, token, messages, groupsOpen, setGroupsOpen, groupName,
-  panel, setPanel, home, onHome, onPending, calendar, onCalendar, onTaskSaved }: SidebarProps) {
+  panel, setPanel, home, onHome, onPending, calendar, onCalendar, onTaskSaved, onMessagesSaved }: SidebarProps) {
+  const [visitedWechat, setVisitedWechat] = useState(false);
+  const [sourceTab, setSourceTab] = useState<'qq' | 'wechat'>('qq');
   const [status, setStatus] = useState<Status>();
   const [item, setItem] = useState<Review | null>(null);
   const [error, setError] = useState('');
@@ -98,6 +102,8 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
   }, [panel, groupsOpen]);
 
   function close() {
+    setSourceTab('qq');
+    setVisitedWechat(false);
     setPanel(null);
     setGroupsOpen(false);
     setItem(null);
@@ -194,7 +200,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
         </div>
         <button className="primary-button focus-ring flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-white disabled:opacity-60"
           disabled={busy} onClick={sync ? () => setGroupsOpen(true) : onImport}>
-          <Plus size={16} />{sync ? '选择 QQ 群同步' : '导入消息'}
+          <Plus size={16} />{sync ? '同步群聊' : '导入消息'}
         </button>
         {token && <div className="mt-4 border-b border-line pb-4">
           <button className={cx(row, home && 'bg-accent-soft font-medium text-accent-strong')}
@@ -205,9 +211,6 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           </button>
           <button className={row} disabled={!status} onClick={() => setPanel('screenshot')}>
             <ImagePlus size={16} />截图与口头通知
-          </button>
-          <button className={row} onClick={() => setPanel('wechat')}>
-            <MessageCircle size={16} />同步微信消息
           </button>
           <button className={row} onClick={() => setPanel('review')}>
             <Inbox size={16} />分析结果<span className="ml-auto rounded-md bg-accent-soft px-2 text-accent-strong">{pending.length + (status?.study?.questions.length ?? 0)}</span>
@@ -226,10 +229,10 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           {(error || status?.problem) && <p role="alert" className="px-3 text-xs text-danger">{error || academicErrorMessage(status?.problem ?? '')}</p>}
         </div>}
         <h2 className="mb-1 mt-5 px-3 text-xs text-muted">我的群聊</h2>
-        {[{ key: 'all', label: '全部来源', count: stats.messageCount }, ...sources.map(s => ({key: s.key, label: groupName(s), count: s.messageCount}))].map(s => (
+        {[{ key: 'all', platform:'all', label: '全部来源', count: stats.messageCount }, ...sources.map(s => ({key: s.key, platform:s.platform, label: groupName(s), count: s.messageCount}))].map(s => (
           <button key={s.key} className={cx(row, !home && !calendar && activeSourceKey === s.key && 'bg-accent-soft font-medium text-accent-strong')}
             aria-pressed={!home && !calendar && activeSourceKey === s.key} onClick={() => onSelectSource(s.key)} title={s.label}>
-            {s.key === 'all' ? <Layers size={16} /> : <span className="w-4 text-center text-accent">#</span>}
+            {s.key === 'all' ? <Layers size={16} /> : <span className={cx('shrink-0 rounded px-1 py-0.5 text-[10px] font-medium', s.platform === 'wechat' ? 'bg-emerald-50 text-emerald-700' : 'bg-blue-50 text-blue-700')}>{s.platform === 'wechat' ? '微信' : 'QQ'}</span>}
             <span className="min-w-0 flex-1 truncate">{s.label}</span><span className="text-xs tabular-nums">{s.count}</span>
           </button>
         ))}
@@ -241,23 +244,37 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
         </button>
       </div>
       {activity && !panel && !groupsOpen && createPortal(<div className="fixed inset-x-4 bottom-5 z-50 mx-auto max-w-md">{activity}</div>, document.body)}
-      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '截图与口头通知' : panel === 'wechat' ? '同步微信消息' : panel === 'settings' ? '模型与 API Key' : '分析结果'}
+      {createPortal(<dialog ref={dialog} onCancel={close} aria-label={groupsOpen ? '同步群聊' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}
         className="m-auto max-h-[90dvh] w-[560px] max-w-[94vw] overflow-y-auto rounded-2xl border border-line bg-white text-ink shadow-xl backdrop:bg-slate-900/25">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-white px-5 py-3">
-          <h2 className="text-base font-semibold">{groupsOpen ? '选择 QQ 群' : panel === 'screenshot' ? '截图与口头通知' : panel === 'wechat' ? '同步微信消息' : panel === 'settings' ? '模型与 API Key' : '分析结果'}</h2>
+          <h2 className="text-base font-semibold">{groupsOpen ? '同步群聊' : panel === 'screenshot' ? '截图与口头通知' : panel === 'settings' ? '模型与 API Key' : '分析结果'}</h2>
           <button aria-label="关闭" onClick={close} className="rounded-lg p-2 hover:bg-canvas"><X size={17}/></button>
         </header>
         <div className="p-5">
           {panel === 'screenshot' && token && status && <ScreenshotImport token={token}
             destination={status.hasKey ? status.baseUrl : ''}
             onReview={review => { setItem(review); setPanel('review'); }} />}
-          {panel === 'wechat' && token && <WeChatSyncPanel token={token} onAnalysisStarted={() => { void refresh(); }} />}
           {activity && (panel || groupsOpen) && <div className="mb-4">{activity}</div>}
           {groupsOpen && sync && <>
+            <div className="mb-4 flex gap-1 rounded-xl bg-canvas p-1" role="group" aria-label="消息来源">
+              {(['qq','wechat'] as const).map(platform => (
+                <button key={platform} aria-pressed={sourceTab === platform}
+                  disabled={sync.syncing}
+                  onClick={() => { setSourceTab(platform); if (platform === 'wechat') setVisitedWechat(true); }}
+                  className={cx('focus-ring flex-1 rounded-lg py-2 text-sm font-medium', sourceTab === platform ? 'bg-white text-accent-strong shadow-sm' : 'text-ink-soft')}>
+                  {platform === 'qq' ? 'QQ 群' : '微信群'}
+                </button>
+              ))}
+            </div>
             <p className="mb-3 rounded-lg bg-canvas px-3 py-2 text-xs leading-5 text-ink-soft">
-              {status?.paused ? '分析已暂停，继续后处理新消息。' : '同步后自动分析所有已同步群的未处理消息。'}{status?.hasKey ? `消息正文、发送时间、同日邻近消息及相关学业上下文将发往 ${status.baseUrl}，可能产生费用。` : '请先在「模型与 API Key」配置模型。'}
+              {status?.paused ? '分析已暂停，继续后处理新消息。' : '同步的消息可在「我的群聊」中统一搜索。'}{status?.hasKey ? `消息正文、发送时间、同日邻近消息及相关学业上下文将发往 ${status.baseUrl}，可能产生费用。` : '请先在「模型与 API Key」配置模型。'}
             </p>
-            {status ? <QqSyncPanel {...sync} /> : <p>{error || '正在检查模型配置…'}</p>}
+            {visitedWechat && token && <div hidden={sourceTab !== 'wechat'}>
+              <Suspense fallback={<p>正在加载微信群…</p>}>
+                <WeChatSyncPanel token={token} onSaved={onMessagesSaved} onAnalysisStarted={() => { wasRunning.current = true; void refresh(); }} />
+              </Suspense>
+            </div>}
+            {sourceTab === 'qq' && (status ? <QqSyncPanel {...sync} /> : <p>{error || '正在检查模型配置…'}</p>)}
           </>}
           {panel === 'settings' && <>
             {token && status ? <ModelSettings token={token} status={status} onSaved={() => {
