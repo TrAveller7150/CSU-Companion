@@ -52,6 +52,7 @@ export interface TimetableData {
 }
 
 export interface TaskSource {
+  imageId?: string;
   group: string;
   sentAt: number;
   text: string;
@@ -170,7 +171,7 @@ function normalizeSources(value: unknown): TaskSource[] | undefined {
     const sentAt = typeof item.sentAt === 'number' ? item.sentAt : NaN;
     const text = asText(item.text);
     if (!group || !Number.isFinite(sentAt) || !text.trim()) continue;
-    sources.push({ group, sentAt, text });
+    sources.push({ group, sentAt, text, ...(typeof item.imageId==='string' && {imageId:item.imageId}) });
   }
   return sources;
 }

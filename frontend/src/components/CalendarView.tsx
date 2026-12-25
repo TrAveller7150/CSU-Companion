@@ -18,6 +18,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { ImageEvidence } from './ImageEvidence';
 import { postAcademic } from './AcademicPanel';
 import { cx } from '../lib/cx';
 import { formatLocalDateTime } from '../lib/format';
@@ -62,7 +63,7 @@ type DetailItem =
   | { kind: 'task'; task: CalendarTask }
   | { kind: 'remark'; content: string };
 
-function SourceList({ sources }: { sources?: TaskSource[] }) {
+function SourceList({ sources, token }: { sources?: TaskSource[]; token:string }) {
   if (!sources || sources.length === 0) return null;
   return (
     <ul className="space-y-1.5">
@@ -77,6 +78,7 @@ function SourceList({ sources }: { sources?: TaskSource[] }) {
               {formatLocalDateTime(source.sentAt, true)}
             </span>
           </p>
+          {source.imageId && <ImageEvidence token={token} key={source.imageId} id={source.imageId}/>}
           <details className="mt-1 text-[11.5px] text-ink-soft">
             <summary className="cursor-pointer select-none text-accent-strong">
               查看原文
@@ -670,7 +672,7 @@ export function CalendarView({
                         </span>
                       </p>
                       <div className="mt-1.5">
-                        <SourceList sources={change.sources} />
+                        <SourceList token={token} sources={change.sources} />
                       </div>
                     </li>
                   ))}
@@ -1018,7 +1020,7 @@ export function CalendarView({
                       <div>
                         <dt className="text-[11.5px] text-muted">来源</dt>
                         <dd className="mt-1">
-                          <SourceList sources={detailTask.sources} />
+                          <SourceList token={token} sources={detailTask.sources} />
                         </dd>
                       </div>
                     ) : null}

@@ -20,6 +20,67 @@ def key(m):
     return m['accountAlias'],m['groupAlias'],m['id']
 
 
+def course_notice(m, images, course, table, first):
+    sent = day(m)
+    week = (sent-first).days//7+1
+    text = re.sub(r'\s+', '', m['text'])
+    if not course or not 1 <= week <= 26 or re.search('取消|不是|不上|暂定|[?？]',text):
+        return
+    makeup = re.fullmatch(r'请+本周([一二三四五六日])没有上(.{2,5})老师实验课的同学[，,]下周\1补上一次[。！!]?',text)
+    if makeup:
+        names = {c['course'] for c in table['courses'] if c.get('teacher')==makeup[2]}
+        if len(names)==1:
+            target = sent+timedelta(days=7-sent.weekday()+'一二三四五六日'.index(makeup[1]))
+            return dict(draft=dict(course=names.pop(),kind='other',title='实验补课（仅缺席者） · '+str(target),
+                        deadline=target.isoformat(),requirements='仅本周未参加该次实验的同学需要补课，节次未说明。'),
+                        facts=dict(risk='optional'))
+        return
+    profile = table.get('profile') or {}
+    number = profile.get('number')
+    if not number or '今天下午' not in text:
+        return
+    matches = []
+    if '实验课' in text and not re.search('可能|如果|不去|改期|推迟|无需|不用|不需要',text):
+        for a,b,start,end,room in re.findall(r'(\d+)[-–至](\d+)班[（(]([57])[-–]?([68])节[)）]在(\d{3,4})',text):
+            if int(a)<=int(number)<=int(b):
+                matches.append((int(start),int(end),room,None))
+    elif '以上安排' in text and '做实验' in text and profile.get('year'):
+        cohort = int(profile['year'])%100*100+int(number)
+        for image in images:
+            if not 0 <= int(m['sentAt'])-int(image['sentAt']) <= 1800:
+                continue
+            dates = re.findall(r'(?m)^(\d{1,2})[.月/](\d{1,2})日?\s*$',image['text'])
+            if dates and any((int(a),int(b))!=(sent.month,sent.day) for a,b in dates):
+                continue
+            period = None
+            room = None
+            lines = image['text'].splitlines()
+            for i,line in enumerate(lines):
+                slot = re.fullmatch(r'([57])[-–]([68])节',line.strip())
+                if slot:
+                    period = tuple(map(int,slot.groups()))
+                    room = None
+                header = re.match(r'^(\d{3})[-—一]\d+人',line)
+                if header:
+                    room = header[1]
+                classes = re.fullmatch(r'软件(\d{4})[-–](\d{2}|\d{4})',line.strip())
+                if not classes or not room or not period:
+                    continue
+                end = int(classes[2]) + (cohort//100*100 if len(classes[2])==2 else 0)
+                if int(classes[1])<=cohort<=end and re.fullmatch(r'\d*'+re.escape(course)+'实验[一二三四五六七八九十0-9]+',
+                        ''.join(lines[i+1:i+3]).strip()):
+                    matches.append((*period,room,image))
+    if len(matches)!=1:
+        return
+    start,end,room,image = matches[0]
+    if not any(c['course']==course and sent.isoweekday()==c.get('dayOfWeek') and week in c['weeks']
+               and (start,end)==(c['periodStart'],c['periodEnd']) for c in table['courses']):
+        return
+    return dict(draft=dict(course=course,kind='lab',title='实验课 · '+str(sent),deadline=str(sent),
+                location=room,requirements=f'按班级分组，第{start}–{end}节，机房 {room}。'),
+                slot=dict(date=str(sent),start=start,end=end),evidence=image)
+
+
 def reconcile(batch,db,table,groups,labels,messages):
     if not table.get('firstMonday') or not messages:
         return
@@ -30,6 +91,7 @@ def reconcile(batch,db,table,groups,labels,messages):
     handled = set()
     confirmed_notices.recover(batch,db,rows,table,first,handled)
 
+    images = {}
     previous = {}
     for m in rows:
         pair = key(m)[:2]
@@ -37,6 +99,28 @@ def reconcile(batch,db,table,groups,labels,messages):
         previous[pair] = m
         kind, course = groups[pair]
         if kind != '课程群':
+            continue
+        if m['id'].startswith('ocr-'):
+            images.setdefault(pair,[]).append(m)
+            continue
+        notice = course_notice(m,images.get(pair,[]),course,table,first)
+        if notice:
+            marker = (*pair,'course-notice-'+m['id'])
+            handled.add(key(m))
+            draft = notice['draft']
+            if db.execute('SELECT 1 FROM analysis WHERE account=? AND grp=? AND mid=?',marker).fetchone():
+                continue
+            evidence = notice.pop('evidence',None)
+            existing = db.execute("SELECT id FROM tasks WHERE course=? AND kind=? AND substr(deadline,1,10)=? "
+                                  "AND (kind='lab' OR title=?)",(draft['course'],draft['kind'],draft['deadline'],draft['title'])).fetchone()
+            if existing:
+                continue
+            task = academic._handle_save(dict(message=m,**notice),batch.server.academic_db_path,automatic=True)['task']
+            with db:
+                if evidence:
+                    academic._insert_history(db,task_id=task['id'],version=1,action='update',changes=[('notice','','机房分组')],
+                                             message=evidence,created_at=academic._now_iso())
+                db.execute('INSERT OR IGNORE INTO analysis VALUES(?,?,?,NULL)',marker)
             continue
         slot = lab_time.reply(q, m, course, courses, first)
         if not slot:
@@ -242,4 +326,7 @@ def sources(server,tasks):
             label = '手动修正' if mid.startswith('manual-') else names.get((account,group)) or group or '手动录入'
             if mid.startswith('ocr-'):
                 label += ' · 截图识别'
-            by_id[task].setdefault('sources',[]).append(dict(group=label,sentAt=academic._parse_timestamp(sent),text=text))
+            source = dict(group=label,sentAt=academic._parse_timestamp(sent),text=text)
+            if mid.startswith('ocr-') and group.endswith('@chatroom'):
+                source['imageId'] = mid
+            by_id[task].setdefault('sources',[]).append(source)

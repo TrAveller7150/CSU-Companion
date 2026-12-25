@@ -569,7 +569,7 @@ export default function App() {
               mobilePane === 'detail' ? 'flex' : 'hidden',
             )}
           >
-            <DetailPanel
+            <DetailPanel token={launcherToken}
               message={selectedMessage}
               groupName={selectedMessage ? groupName(selectedMessage) : ''}
               candidates={candidates}

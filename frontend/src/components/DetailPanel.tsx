@@ -15,7 +15,10 @@ import { CANDIDATE_FULL_LABELS } from '../domain/rules';
 import { cx } from '../lib/cx';
 import { formatLocalDateTime } from '../lib/format';
 
+import { ImageEvidence } from './ImageEvidence';
+
 interface DetailPanelProps {
+  token?: string|null;
   message: MessageRecord | null;
   groupName: string;
   candidates: CandidateItem[];
@@ -39,6 +42,7 @@ function CandidateIcon({ kind }: { kind: CandidateDisplayKind }) {
 }
 
 export function DetailPanel({
+  token,
   message,
   groupName,
   candidates,
@@ -95,6 +99,7 @@ export function DetailPanel({
                   {message.platform === 'wechat' ? '微信群消息' : 'QQ 群消息'}
                 </span>
               </div>
+              {message.platform==='wechat' && <ImageEvidence token={token} id={message.id} key={message.key}/>}
               <div className="quote-surface relative overflow-hidden rounded-xl border border-line p-4 shadow-[0_1px_2px_rgba(20,20,50,.03)] sm:p-5">
                 <div className="accent-rail absolute inset-y-0 left-0 w-[3px]" aria-hidden="true" />
                 <p className="whitespace-pre-wrap break-words pl-2 text-[15px] leading-[1.85] tracking-[0.005em] text-ink">

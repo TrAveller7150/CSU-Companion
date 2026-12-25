@@ -73,6 +73,7 @@ export function MessageList({
   emptySourceNote,
   syncAvailable,
 }: MessageListProps) {
+  const ocrCount=visibleMessages.filter(m=>m.platform==='wechat' && m.id.startsWith('ocr-')).length;
   const manualSet = useMemo(() => new Set(manualCandidateKeys), [manualCandidateKeys]);
 
   const dayGroups = useMemo<DayGroup[]>(() => {
@@ -135,7 +136,7 @@ export function MessageList({
                 {activeSourceLabel}
               </h1>
               <span className="shrink-0 rounded-md border border-line bg-[#fafafd] px-1.5 py-0.5 text-[10px] font-medium text-ink-soft tabular-nums">
-                {visibleMessages.length} 条
+                {visibleMessages.length} 条{ocrCount>0 && ` · 微信图片识别 ${ocrCount} 条`}
               </span>
             </div>
             <p
@@ -268,7 +269,7 @@ export function MessageList({
                       >
                         <div className="flex items-center gap-2">
                           <span className="min-w-0 truncate text-[11px] font-medium text-accent-strong">
-                            {groupName(message)}
+                            {groupName(message)}{message.platform==='wechat' && message.id.startsWith('ocr-') && ' · 图片识别'}
                           </span>
                           <span className="ml-auto shrink-0 font-mono text-[10.5px] tabular-nums text-muted">
                             {formatLocalTime(message.sentAt)}

@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import type { Review } from './AcademicPanel';
 
-export function ReviewQuestion({item,source,onAnswer,onEdit}:{item:Review;source:string;onAnswer:(answer:string,action:'accept'|'ignore'|'reply')=>Promise<void>;onEdit:()=>void}) {
+import { ImageEvidence } from './ImageEvidence';
+
+export function ReviewQuestion({item,source,onAnswer,onEdit,token}:{token?:string|null;item:Review;source:string;onAnswer:(answer:string,action:'accept'|'ignore'|'reply')=>Promise<void>;onEdit:()=>void}) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -30,6 +32,7 @@ export function ReviewQuestion({item,source,onAnswer,onEdit}:{item:Review;source
   return (
     <div className="rounded-xl border border-line bg-canvas p-4 shadow-sm">
       <div className="text-xs text-ink-soft">来源 · {source}</div>
+      {item.message.groupAlias.endsWith('@chatroom') && <ImageEvidence token={token} id={item.message.id} key={item.message.id}/>}
       <div className="mt-2 max-h-36 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-canvas p-3 text-sm leading-6 text-ink">
         {item.message.text}
       </div>

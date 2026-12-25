@@ -126,6 +126,57 @@ class AcademicLauncherIntegrationTests(unittest.TestCase):
         self.thread.start()
         self.addCleanup(self._stop_server)
 
+    def test_image_only_for_saved_message_in_media(self):
+        import hashlib
+        mid = 'ocr-'+hashlib.sha256(b'wechat-ocr\0wx\0g@chatroom\0img').hexdigest()
+        group = dict(accountAlias='wx',groupAlias='g@chatroom',id=mid)
+        root = self.db_path.parent.resolve()/'wechat_plugin'
+        folder = root/'groups'/'g'
+        folder.mkdir(parents=True)
+        media = root/'media'
+        media.mkdir()
+        image = media/'example.png'
+        image.write_bytes(b'\x89PNG\r\n\x1a\nsample')
+        def snapshot(path):
+            item = dict(message_id='img',message_type='image',attachments=[dict(decoded_path=str(path))])
+            (folder/'snapshot.json').write_text(json.dumps(dict(account_alias='wx',conversation=dict(id='g@chatroom'),
+                                                messages=[item])),encoding='utf8')
+        snapshot(image)
+        from message_feed import image_source
+        batch = self.server.batch
+        self.assertIn('error',image_source(batch,mid))
+        with mock.patch('wechat_import.saved',return_value=[dict(messages=[group])]):
+            self.assertIn('image',image_source(batch,mid))
+            self.assertIn('error',image_source(batch,'ocr-missing'))
+            outside = root/'outside.png'
+            image.rename(outside)
+            self.assertIn('error',image_source(batch,mid))
+            snapshot(outside)
+            self.assertIn('error',image_source(batch,mid))
+
+    def test_course_lab_evidence(self):
+        import adjustments
+        from datetime import date
+        table = dict(firstMonday='2026-09-07',profile=dict(year=2024,number=5),
+                     courses=[dict(course='云计算',dayOfWeek=4,weeks=[11,13],periodStart=5,periodEnd=6),
+                              dict(course='数学',teacher='某甲')])
+        def msg(mid,text,day):
+            from datetime import datetime
+            return dict(accountAlias='wx',groupAlias='test',id=mid,text=text,
+                        sentAt=int(datetime.fromisoformat(day+'T10:00:00+08:00').timestamp()))
+        m=msg('a','今天下午的实验课，4-6班（56节）在403，1-3班（78节）在503','2026-11-19')
+        image=msg('ocr-a','12.3\n四\n5-6节\n503-70人\n软件2404-06\n44云计算\n实验二','2026-12-03')
+        other=msg('ocr-b','12.3\n四\n7-8节\n508-50人\n软件2401-2403\n云计算\n实验二','2026-12-03')
+        confirm=msg('b','请大家今天下午按照以上安排做实验','2026-12-03')
+        makeup=msg('c','请请本周二没有上某甲老师实验课的同学，下周二补上一次','2026-12-03')
+        parse=lambda row,images: adjustments.course_notice(row,images,'云计算',table,date(2026,9,7))
+        self.assertEqual(parse(m,[])['draft']['location'],'403')
+        self.assertEqual(parse(confirm,[image,other])['evidence'],image)
+        self.assertIsNone(parse(confirm,[other]))
+        self.assertIsNone(parse(dict(m,text='今天下午不是实验课，4-6班（56节）在403'),[]))
+        self.assertEqual(parse(makeup,[])['draft']['deadline'],'2026-12-08')
+        self.assertEqual(parse(makeup,[])['draft']['course'],'数学')
+
     def _stop_server(self) -> None:
         self.server.shutdown()
         self.thread.join(timeout=3)
