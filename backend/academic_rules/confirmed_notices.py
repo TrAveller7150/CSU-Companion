@@ -51,10 +51,21 @@ def recover(batch, db, rows, table, first, handled):
         if not first<=sent<first+timedelta(weeks=26):
             continue
         text = re.sub(r'\s+', '', m['text']).replace('：',':')
-        if '体测' in text and '不及格' in text and '补考' in text and '下学期' in text:
+        if (re.search(r'体测不及格的?补考将?在下学期',text)
+                and not re.search('取消|暂定|[？?]',text)):
             makeup[pair] = m
+            handled.add((*pair,m['id']))
+            marker = (*pair,'notice-'+m['id'])
+            if (not db.execute('SELECT 1 FROM analysis WHERE account=? AND grp=? AND mid=?',marker).fetchone()
+                    and not db.execute("SELECT 1 FROM tasks WHERE account_alias=? AND course='体育' AND title LIKE '%补考%'",(pair[0],)).fetchone()):
+                draft = dict(course='体育',kind='other',title='下学期体测补考（未及格者）',deadline='',
+                             requirements='已参加体测但未及格者留意下学期补考安排，具体日期待通知。')
+                academic._handle_save(dict(message=m,draft=draft,facts=dict(risk='optional')),
+                                      batch.server.academic_db_path,automatic=True)
+                with db:
+                    db.execute('INSERT OR IGNORE INTO analysis VALUES(?,?,?,NULL)',marker)
             continue
-        retest = re.search(r'体测的?复测时间:(\d+)月(\d+)日的?(\d{1,2}:\d\d-\d{1,2}:\d\d)[，,、](\d{1,2}:\d\d-(\d\d:\d\d))',text)
+        retest = re.search(r'体测的?复测时间:(\d+)月(\d+)日(?:（明天）)?的?(\d{1,2}:\d\d-\d{1,2}:\d\d)[，,、](\d{1,2}:\d\d-(\d\d:\d\d))',text)
         try:
             if retest and not re.search('取消|延期|暂定|[？?]',text):
                 target = date(sent.year,int(retest[1]),int(retest[2]))

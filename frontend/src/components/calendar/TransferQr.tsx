@@ -64,7 +64,7 @@ export function TransferQr({ timetable, tasks, groups, onClose, onDownload }: Pr
       {batch.groups.notes && <label className="mt-1 block text-xs text-indigo-700">
         <input type="checkbox" checked={includeNotes} onChange={e=>{
           setImages([]);setIndex(0);setError('');setIncludeNotes(e.target.checked);
-        }}/> 携带专业、班级、课程别名和报告分工（手机 v1.4+）
+        }}/> 携带专业、班级、课程别名、报告分工和课程记忆（合计最多 1000 字）
       </label>}
       {count ? (
         <img src={images[index]} alt="离线课表二维码" draggable={false}

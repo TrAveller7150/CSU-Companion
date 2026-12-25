@@ -1,0 +1,117 @@
+{
+  "get_schedule": {
+    "type": "function",
+    "function": {
+      "name": "get_schedule",
+      "description": "查普通课、实验和考试，date到until含首尾，period 可填 morning/afternoon/evening，kind 可填 course/lab/exam。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string"
+          },
+          "period": {
+            "type": "string"
+          },
+          "course": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "get_tasks": {
+    "type": "function",
+    "function": {
+      "name": "get_tasks",
+      "description": "查未完成待办，可按日期范围或课程过滤。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string"
+          },
+          "course": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  "create_event": {
+    "type": "function",
+    "function": {
+      "name": "create_event",
+      "description": "新增一项。kind 用 lab、exam、homework、other。课表用 start/end 节次或 time 大节开始时刻。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "course": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "end": {
+            "type": "integer"
+          },
+          "location": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "course",
+          "title",
+          "kind"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "ask_user": {
+    "type": "function",
+    "function": {
+      "name": "ask_user",
+      "description": "缺少必要信息、多个目标或条件未确定时提出一个具体问题。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

@@ -24,6 +24,17 @@ public class PhoneAiTest {
         try(java.io.InputStream stream=c.getAssets().open("academic-prompt.txt")) { assertTrue(stream.available()>500); }
     }
 
+    @Test public void sharedAgentTools() throws Exception {
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        try (java.io.InputStream stream=c.getAssets().open("agent-tools.json");
+             java.util.Scanner scan=new java.util.Scanner(stream,"UTF-8")) {
+            JSONObject tools=new JSONObject(scan.useDelimiter("\\A").next());
+            assertEquals(4,tools.toJSONArray(tools.names()).length());
+            assertEquals("create_event",tools.getJSONObject("create_event").getJSONObject("function").getString("name"));
+            assertFalse(tools.has("cancel_event"));
+        }
+    }
+
     @Test public void redactsAndBoundsMemory() throws Exception {
         JSONObject info=new JSONObject().put("aliases",new JSONObject().put("VIS","可视化技术"))
             .put("semesterCourses",new JSONArray().put("可视化技术")).put("firstMonday","2026-09-07")

@@ -116,6 +116,16 @@ public class AnalysisPlugin extends Plugin {
                 }
                 if(rows.length()==0 || rows.length()>45)
                     throw new PhoneModel.ModelError("请提供 1 至 45 行有效通知");
+                if (call.getBoolean("command",false)) {
+                    JSONObject fn=PhoneModel.command(getContext(),PhoneModel.open(p.getString("token","")),
+                        p.getString("model",""),PhoneModel.input(info,"",rows));
+                    JSObject command=new JSObject();
+                    command.put("id",UUID.randomUUID().toString());
+                    command.put("name",fn.getString("name"));
+                    command.put("args",new JSONObject(fn.getString("arguments")));
+                    call.resolve(command);
+                    return;
+                }
                 JSONArray events=PhoneModel.request(getContext(),PhoneModel.open(p.getString("token","")),
                     p.getString("model",""),PhoneModel.input(info,"",rows));
                 JSObject result=new JSObject();

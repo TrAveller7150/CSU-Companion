@@ -73,11 +73,16 @@ class AdjustmentsTest(unittest.TestCase):
                           (9,'体测不及格的补考将在下学期刚开学时进行，仅测试长跑')])
         tasks=self.replay()
         self.assertEqual(sorted(t['slot']['date'] for t in tasks if t.get('slot')),['2026-12-18','2027-01-08'])
-        fitness,=[t for t in tasks if t['kind']=='other']
+        fitness,=[t for t in tasks if '复测' in t['title']]
+        makeup,=[t for t in tasks if '补考' in t['title']]
+        self.assertFalse(makeup['deadline'])
+        self.assertIn('下学期',makeup['title'])
         self.assertEqual(fitness['deadline'],'2026-12-26 15:30')
         self.assertIn('下学期',fitness['requirements'])
-        self.assertEqual(len(self.replay()),3)
+        self.assertEqual(len(self.replay()),4)
         self.b.handle('undo-auto',dict(id=fitness['id']))
+        self.assertEqual(len(self.replay()),3)
+        self.b.handle('undo-auto',dict(id=makeup['id']))
         self.assertEqual(len(self.replay()),2)
 
     def test_exam_requires_consistent_evidence(self):

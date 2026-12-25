@@ -163,7 +163,7 @@ export function NoticeTest({ onBack, groups }: { onBack: () => void; groups?: Gr
   return (
     <main className="notice-test">
       <header><button aria-label="返回" onClick={onBack}><ArrowLeft size={20} /></button>
-        <h1>群通知</h1><span>v1.4.2</span>
+        <h1>群通知</h1><span>v1.5.2</span>
       </header>
       <section className="probe-card">
         <h2>{connected ? <CheckCircle2 size={18} /> : <Bell size={18} />}

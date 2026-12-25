@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { applyLessons, interpret, contextFor, recoverEarlyLab, type Analysis } from '../src/mobile/phoneAi';
+import { reconcile, applyLessons, interpret, contextFor, recoverEarlyLab, type Analysis } from '../src/mobile/phoneAi';
 import type { Snapshot } from '../src/mobile/store';
 
 const snapshot: Snapshot = {
@@ -7,6 +7,12 @@ const snapshot: Snapshot = {
   lessons:['分布式与云计算','可视化技术','计算机视觉'].map(course=>({course,date:'2026-12-22', start:1,end:2,kind:'course',title:'',location:''})),
   tasks:[],
 };
+it('同步遇到跨课程冲突时保留手机证据并要求核对',()=>{
+  const [d]=interpret({...batch,rows:[['2026-12-21 10:00','明天早八计算机视觉实验课']],events:[{...event,ids:[0],course:'计算机视觉'}]},snapshot);
+  const changed=reconcile(snapshot,[{...d,status:'accepted'}]);
+  expect(changed[0].status).toBe('pending');
+  expect(changed[0].evidence).toBe(d.evidence);
+});
 it('集中实验仅抵消能逐周对齐的原课时，保留其他课程和源课表',()=>{
   const original=['2026-12-18','2026-12-25','2027-01-01','2027-01-08'].map(date=>({...snapshot.lessons[2],date}));
   const s={...snapshot,lessons:[...original,snapshot.lessons[1]]};

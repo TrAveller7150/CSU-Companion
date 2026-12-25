@@ -133,7 +133,13 @@ export function CalendarView({
     const saved = await postAcademic<{imported: string[]}>(token, 'wechat-sources', { importedOnly: true });
     if (saved.ok) wx = cleanNames([...wx, ...saved.data.imported]);
     const result = await postAcademic<{study:StudyContext}>(token,'status',{});
-    setTransfer({ wx, qq: cleanNames(qqNames), notes:result.ok ? studyNotes(result.data.study,timetable.firstMonday) : '' });
+    const prefs = await postAcademic<{notes?:Record<string,string>}>(token,'agent',{preferences:'read'});
+    const lines = Object.entries(prefs.ok ? prefs.data.notes || {} : {}).map(([c,n])=>c+'：'+n.replace(/[\r\n]+/g,' '));
+    let notes = result.ok ? studyNotes(result.data.study,timetable.firstMonday) : '';
+    for (const line of lines) {
+      if (notes.length+line.length+1<=1000) notes=[notes,line].filter(Boolean).join('\n');
+    }
+    setTransfer({ wx, qq: cleanNames(qqNames), notes });
     setPreparing(false);
   }
   const [monday, setMonday] = useState<string>(() =>

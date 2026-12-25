@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Sparkles, Settings2 } from 'lucide-react';
 import { formatLocalDateTime, localDayKey } from '../lib/format';
-import { applyLessons, contextFor, interpret, recoverEarlyLab, type Analysis, type Decision } from './phoneAi';
+import { reconcile, applyLessons, contextFor, interpret, recoverEarlyLab, type Analysis, type Decision } from './phoneAi';
 import { includeAiTask, loadSnapshot, removePhoneTask, type Snapshot } from './store';
+import { execute, type Command } from './mobileAgent';
 import './ai.css';
 
 type Status = {
@@ -16,6 +17,7 @@ const native = registerPlugin<{
   status():Promise<Status>;
   control(data:{action:Action;id?:string}):Promise<void>;
   configure(data:{key:string;model:string}):Promise<void>;
+  analyze(data:{text:string;time:number;command:true}):Promise<Command>;
   analyze(data:{text:string;time:number}):Promise<Analysis>;
 }>('PhoneAnalysis');
 
@@ -94,9 +96,11 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
 
   useEffect(()=>{
     active.current=true;
-    onDecisions(latest.current);
+    const checked=reconcile(snapshot,latest.current);
+    if (checked.some((d,i)=>d!==latest.current[i])) commit(checked);
+    else onDecisions(latest.current);
     return ()=>{active.current=false;};
-  },[onDecisions]);
+  },[onDecisions,commit,snapshot.exportedAt]);
   useEffect(()=>{
     if(!Capacitor.isNativePlatform()) return;
     let cancelled=false;
@@ -164,12 +168,22 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
       </div>
     </section>}
     {busy && <p role="status">{busy}…</p>}
-    {(error||feedback) && <p role={error?'alert':'status'}>{error||feedback}</p>}
+    {(error||feedback) && <p className="ai-evidence" role={error?'alert':'status'}>{error||feedback}</p>}
     {configured && <section className="probe-card">
-      <h2>分析一条通知</h2>
+      <h2>查询、补充或分析通知</h2>
       <textarea rows={4} maxLength={4000} value={text} placeholder="粘贴连续对话，或写下老师口头通知的安排" onChange={e=>setText(e.target.value)}/>
       <label>原消息日期<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
       <p>会将这段文字、北京时间日期、课表课程名、个人记忆和相关待办摘要发给 DeepSeek。课程变更需要核实。</p>
+      <button disabled={!!busy||!date||!text.trim()} onClick={()=>void run('正在理解指令',async()=>{
+        const call=await native.analyze({text,time:Date.parse(date+'T12:00:00+08:00'),command:true});
+        const saved=loadSnapshot();
+        if(!active.current || !saved || saved.exportedAt!==snapshot.exportedAt) return '课表已经更新，请重新查询';
+        const result=execute(call,{...saved,lessons:applyLessons(saved,latest.current)},text);
+        if(typeof result==='string') return result;
+        commit([result,...latest.current]);
+        setText('');
+        return '请在下方核实新增安排';
+      })}>查询或新增一项</button>
       <button className="probe-start" disabled={!!busy||!date||!text.trim()} onClick={()=>void run('正在分析通知',async()=>{
         const batch=await native.analyze({text,time:Date.parse(date+'T12:00:00+08:00')});
         const count=receive(batch);

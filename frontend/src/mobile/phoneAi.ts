@@ -181,6 +181,18 @@ export function recoverEarlyLab(d:Decision,snapshot:Snapshot,memory:string) {
     return {...lab,id:d.id,location:d.location,status:'accepted' as const};
 }
 
+// Keep phone evidence when a later desktop snapshot introduces a conflict.
+export function reconcile(snapshot:Snapshot, decisions:Decision[]) {
+  return decisions.map(d=>{
+    if (d.status!=='accepted' || !d.slots.length) return d;
+    const conflict=d.slots.some(s=>snapshot.lessons.some(l=>overlaps(s,l) &&
+      !(l.course===d.course && ((l.kind==='course' && s.start<=l.start && s.end>=l.end) ||
+        (l.kind===d.kind && s.start===l.start && s.end===l.end &&
+          (!l.location || !d.location || l.location===d.location))))));
+    return conflict ? {...d,status:'pending' as const,auto:false,question:'电脑同步的课表与此安排冲突，请核对时间和地点。'} : d;
+  });
+}
+
 export function applyLessons(snapshot:Snapshot, decisions:Decision[]) {
   let lessons = snapshot.lessons;
   for (const d of decisions) {
