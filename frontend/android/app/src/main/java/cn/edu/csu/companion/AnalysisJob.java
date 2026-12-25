@@ -28,17 +28,23 @@ public final class AnalysisJob extends JobService {
         return text.matches("(?s).*(紧急|立即|临时|取消|调课|停课|改到|提前|(?:今天|今日|今晚|明早|马上).*(?:实验|考试|截止|上课|提交)).*");
     }
 
-    static synchronized void collect(Context c, String platform, String group, JSONArray samples) throws JSONException {
+    static boolean shortLab(String text) {
+        return text.matches("(?:[^：:\\n]{1,25}[：:]\\s*)?(今天|明天|后天)(上午|早上|下午|晚上)(上|是)?(实验课|上机课)[。！!]*");
+    }
+
+    static synchronized void collect(Context c, String platform, String group, JSONArray samples, int added) throws JSONException {
         SharedPreferences p=prefs(c);
         long since=p.getLong("enabledAt",0);
         if (since==0) return;
         JSONArray queue=new JSONArray(p.getString("queue","[]"));
+        JSONArray results=new JSONArray(p.getString("results","[]"));
+        int resultCount=results.length();
         int before=queue.length();
-        for (int i=0;i<samples.length();i++) {
+        for (int i=Math.max(0,samples.length()-added);i<samples.length();i++) {
             JSONObject m=samples.getJSONObject(i);
             long time=m.getLong("time");
             String text=m.getString("text");
-            if (!m.optBoolean("verified") || !group.equals(m.optString("group")) || time<since ||
+            if (!group.equals(m.optString("group")) || time<since ||
                 time>System.currentTimeMillis()+60000 || PhoneModel.skip(text)) continue;
             boolean duplicate=false;
             for(int j=0;j<queue.length();j++) {
@@ -46,8 +52,22 @@ public final class AnalysisJob extends JobService {
                 if (old.getString("platform").equals(platform) && old.getString("group").equals(group)
                     && old.getLong("time")==time && old.getString("text").equals(text)) {duplicate=true;break;}
             }
-            if (!duplicate) queue.put(m.put("platform",platform).put("arrival",System.currentTimeMillis()));
+            if (duplicate) continue;
+            if (!m.optBoolean("verified")) {
+                if (!shortLab(text)) continue;
+                // Local-only samples never enter the remote queue or its nearby context.
+                String id="local-"+platform+"-"+time+"-"+group.hashCode()+"-"+text.hashCode();
+                boolean known=false;
+                for(int j=0;j<results.length();j++) if (id.equals(results.getJSONObject(j).optString("id"))) known=true;
+                if (!known && results.length()<200) results.put(new JSONObject().put("id",id)
+                    .put("platform",platform).put("group",group).put("localOnly",true)
+                    .put("rows",new JSONArray().put(new JSONArray().put(PhoneModel.stamp(time)).put(text)))
+                    .put("events",new JSONArray()));
+                continue;
+            }
+            queue.put(m.put("platform",platform).put("arrival",System.currentTimeMillis()));
         }
+        if (results.length()!=resultCount) p.edit().putString("results",results.toString()).apply();
         if (queue.length()==before) return;
         while(queue.length()>200) {
             int pos=0;
@@ -84,7 +104,7 @@ public final class AnalysisJob extends JobService {
     static long due(List<JSONObject> block) {
         long latest=0, earliest=Long.MAX_VALUE;
         for(JSONObject m:block) {
-            if (urgent(m.optString("text"))) return 0;
+            if (urgent(m.optString("text")) || shortLab(m.optString("text"))) return 0;
             latest=Math.max(latest,m.optLong("arrival"));
             earliest=Math.min(earliest,m.optLong("arrival"));
         }

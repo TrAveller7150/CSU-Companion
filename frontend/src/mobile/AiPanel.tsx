@@ -178,7 +178,8 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
     </section>}
     <section className="probe-card">
       <h2>群通知自动分析 · {status?.enabled?'已开启':'已关闭'}</h2>
-      <p>{status?.listening?'监听已连接':'请在「群通知」选择群并开始监听'}。仅发送开启后系统明确标识的目标群通知及相关上下文。紧急通知优先，普通消息等两分钟合并。系统可能延迟执行。</p>
+      <p>{status?.listening?'监听已连接':'请在「群通知」选择群并开始监听'}。仅发送开启后系统明确标识的目标群通知及相关上下文。只有群名时，实验课短通知仅在本机识别，结果列在下方。紧急通知优先，普通消息等两分钟合并。系统可能延迟执行。</p>
+      {items.some(d=>d.source.endsWith("仅本机识别")) && <p>本机已识别实验通知，未发送给模型。请在下方核实。</p>}
       <small>{status?.running?'AI 正在分析':(status?.pending??0)+' 条排队中'}{status?.last?' · 上次处理 '+formatLocalDateTime(status.last):''}</small>
       {status?.overflow && <p>通知队列已满，可能漏收，请扫码补充。</p>}
       {status?.error && <p role="alert">{status.error}，已暂停重试。</p>}

@@ -71,7 +71,7 @@ function Results({ name, report: r, open }: { name: string; report: Report; open
         <span><b>{r.readable}</b>读到的文字</span>
       </div>
       <p>{hint}</p>
-      {r.samples.some(s=>!s.verified) && <p>部分通知缺少群聊标识，不能自动发送。可复制下方原文到「AI 助手」。</p>}
+      {r.samples.some(s=>!s.verified) && <p>部分通知只有群名。开启自动分析后，明确的实验课短通知在本机提取并交你核实，其他内容请复制到「AI 助手」。</p>}
       {r.last > 0 && <small>最近通知 {time(r.last)} · 合并摘要 {r.summary} · 无正文 {r.hidden}</small>}
       {r.group.split('\n').map(group => {
         const c = r.channels.find(item => item.name === group);
@@ -163,7 +163,7 @@ export function NoticeTest({ onBack, groups }: { onBack: () => void; groups?: Gr
   return (
     <main className="notice-test">
       <header><button aria-label="返回" onClick={onBack}><ArrowLeft size={20} /></button>
-        <h1>群通知</h1><span>v1.4.0</span>
+        <h1>群通知</h1><span>v1.4.1</span>
       </header>
       <section className="probe-card">
         <h2>{connected ? <CheckCircle2 size={18} /> : <Bell size={18} />}

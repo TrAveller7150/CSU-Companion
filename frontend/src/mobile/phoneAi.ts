@@ -8,7 +8,7 @@ type Event = {
   facts?: {risk?: string; condition?: string};
 };
 export type Analysis = {
-  id: string; group: string; platform: string; rows: Row[]; nearby?: Row[]; events: Event[];
+  id: string; group: string; platform: string; localOnly?:boolean; rows: Row[]; nearby?: Row[]; events: Event[];
 };
 type Slot = { date:string; start:number; end:number };
 export type Decision = {
@@ -93,6 +93,15 @@ function separateActions(batch:Analysis, snapshot:Snapshot) {
     if (lab) lab.ids=[...new Set([...lab.ids,i-1])];
     else if (courses.length===1) events.push({ids:[i-1,i],kind:'lab',title:'实验课',course:courses[0],high:true,deadline:''});
   }
+  batch.rows.forEach(([,text],i)=>{
+    const short=text.trim().match(/^(?:[^：:\n]{1,25}[：:]\s*)?(今天|明天|后天)(上午|早上|下午|晚上)(?:上|是)?(?:实验课|上机课)[。！!]*$/);
+    if (!short || batch.rows.slice(i+1).some(([,s])=>/取消|不上|改期|推迟/.test(s))) return;
+    const existing=events.find(e=>e.ids.includes(i) && e.kind==='lab');
+    if (existing && existing.ids.length>1) return;
+    const title=(short[2]==='早上'?'上午':short[2])+'实验课';
+    if (existing) existing.title=title;
+    else events.push({ids:[i],kind:'lab',title,course:courses.length===1?courses[0]:'',deadline:'',high:false});
+  });
   return events;
 }
 
@@ -106,7 +115,7 @@ export function interpret(batch:Analysis, snapshot:Snapshot):Decision[] {
       .filter(([,s])=>!/^(\[文件\]|.*\.(pdf|docx?|xlsx?|pptx?|zip)$)/i.test(s.trim()));
     const last = rows.filter(([,s])=>!/[?？]\s*$/.test(s)).at(-1);
     if (!last || !safe(e.title) || /^(?:收到|谢谢|好的|OK|\+1)[!！。]*$/i.test(last[1].trim())) continue;
-    const source = (batch.platform==='wx'?'微信 · ':batch.platform==='qq'?'QQ · ':'')+batch.group;
+    const source = (batch.platform==='wx'?'微信 · ':batch.platform==='qq'?'QQ · ':'')+batch.group+(batch.localOnly?' · 仅本机识别':'');
     const nearby = (batch.nearby??[]).filter(([,s])=>/[?？]$/.test(s)).slice(0,1);
     const prior = rows.length===1 && /实验课|上机/.test(last[1]) ? nearby : [];
     const evidence = [...prior,...rows].map(([t,s])=>t+' '+s).join('\n');
@@ -120,7 +129,7 @@ export function interpret(batch:Analysis, snapshot:Snapshot):Decision[] {
     if (!ranges.length) ranges.push(...periods(text));
     const scheduled = kind==='exam'||kind==='lab';
     const slots = scheduled ? dates.flatMap(date=>ranges.map(([start,end])=>({date,start,end}))) : [];
-    const deadline = parsed && dates.includes(parsed.date) ? parsed.date + (parsed.time && text.replace(/：/g,':').includes(parsed.time) ? ' '+parsed.time : '') : '';
+    const deadline = scheduled && !parsed && dates.length===1 ? dates[0] : parsed && dates.includes(parsed.date) ? parsed.date + (parsed.time && text.replace(/：/g,':').includes(parsed.time) ? ' '+parsed.time : '') : '';
     const block = kind==='lab' && text.includes('集中') && text.replace(/\s/g,'').match(/(\d{1,2})周[-—至~]第?(\d{1,2})周每周2课时/);
     let replacedWeeks:string[]|undefined;
     if (block && +block[1]>=1 && +block[2]<=30 && +block[2]>=+block[1]) {
@@ -129,7 +138,7 @@ export function interpret(batch:Analysis, snapshot:Snapshot):Decision[] {
         slots.reduce((n,s)=>n+s.end-s.start+1,0)===weeks.length*2) replacedWeeks=weeks;
     }
     const conflict = slots.some(s=>snapshot.lessons.some(l=>overlaps(s,l) && (l.course!==course || l.kind!=='course')));
-    const unclear = e.high!==true || /取消|改期|停课|不上|改到|延期|无需|不必/.test(text)
+    const unclear = batch.localOnly || e.high!==true || /取消|改期|停课|不上|改到|延期|无需|不必/.test(text)
       || (kind==='lab' && !/实验课|上机|做实验/.test(text))
       || (kind==='exam' && !/考试|测验|期末|补考/.test(text)) || !!safe(e.question) || !!safe(e.facts?.condition)
       || e.facts?.risk==='optional' || (!scheduled && !course) || /(?:自愿|按需参加|有意向|有需要|可选)/.test(text) || kind==='change' || /[…]$/.test(last[1])
@@ -138,7 +147,7 @@ export function interpret(batch:Analysis, snapshot:Snapshot):Decision[] {
       || snapshot.tasks.some(t=>t.title===safe(e.title) && t.course===course && t.deadline!==deadline);
     decisions.push({id:batch.id+':'+i, kind,course,title:safe(e.title),deadline,slots,replacedWeeks,
       auto:!unclear,location:safe(e.location),source,evidence,status:'pending',
-      question: conflict?'与现有课表冲突，请核对原文。':safe(e.question)||safe(e.requirements)});
+      question: scheduled && !slots.length && deadline ? '已确定日期，具体节次待核实。可先加入待办。' : conflict?'与现有课表冲突，请核对原文。':safe(e.question)||safe(e.requirements)});
   }
   return decisions;
 }

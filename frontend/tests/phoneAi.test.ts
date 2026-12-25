@@ -22,6 +22,14 @@ it('识别明确年月日和点分日期，不能把时钟当日期',()=>{
     expect(d.deadline).toBe('2026-12-31');
   }
 });
+it('测试群明早实验不因缺课程或模型空结果消失，不猜节次',()=>{
+  const b:Analysis={id:'m',platform:'qq',group:'测试群',rows:[['2026-12-22 22:20','明天早上上实验课']],events:[]};
+  const [d]=interpret(b,snapshot);
+  expect(d).toMatchObject({deadline:'2026-12-23',slots:[],auto:false,kind:'lab'});
+  expect(d.title).toContain('上午');
+  for(const s of ['明天早上不上实验课','明天早上上实验课吗？','[文件]明天早上上实验课.pdf'])
+    expect(interpret({...b,rows:[[b.rows[0][0],s]]},snapshot)).toEqual([]);
+});
 const event = {ids:[0,1],kind:'lab',course:'分布式与云计算',title:'上机',deadline:'',high:true};
 const batch: Analysis = {id:'1',group:'分布式与云计算2026',platform:'wx',rows:[
   ['2026-12-22 09:00','今天下午第一节是实验课还是正常上课？'],['2026-12-22 09:01','今天下午实验课']],events:[event]};

@@ -38,6 +38,37 @@ public class PhoneAiTest {
         assertFalse(PhoneModel.skip("今天下午实验课"));
     }
 
+    @Test public void titleOnlyNotificationStaysLocal() throws Exception {
+        Context base=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Context isolated=new android.content.ContextWrapper(base) {
+            @Override public android.content.SharedPreferences getSharedPreferences(String name,int mode) {
+                return base.getSharedPreferences("test-short-lab",mode);
+            }
+        };
+        android.content.SharedPreferences prefs=AnalysisJob.prefs(isolated);
+        long now=System.currentTimeMillis();
+        JSONArray samples=new JSONArray().put(new JSONObject().put("time",now).put("group","测试群")
+            .put("text","明天早上上实验课").put("verified",false));
+        prefs.edit().clear().apply();
+        try {
+            AnalysisJob.collect(isolated,"qq","测试群",samples,1);
+            assertFalse(prefs.contains("results"));
+            prefs.edit().putLong("enabledAt",now).apply();
+            AnalysisJob.collect(isolated,"qq","测试群",samples,1);
+            AnalysisJob.collect(isolated,"qq","测试群",samples,1);
+            JSONArray results=new JSONArray(prefs.getString("results","[]"));
+            assertEquals(1,results.length());
+            assertTrue(results.getJSONObject(0).getBoolean("localOnly"));
+            assertFalse(prefs.contains("queue"));
+        } finally { prefs.edit().clear().apply(); }
+    }
+
+    @Test public void shortLabEvidence() {
+        assertTrue(AnalysisJob.shortLab("老师：明天早上上实验课"));
+        assertFalse(AnalysisJob.shortLab("明天早上不上实验课"));
+        assertFalse(AnalysisJob.shortLab("明天早上上实验课吗？"));
+    }
+
     @Test public void priorityPreservesContext() throws Exception {
         JSONArray items=new JSONArray();
         for(int i=0;i<4;i++) items.put(new JSONObject().put("time",1700000000000L+i)
