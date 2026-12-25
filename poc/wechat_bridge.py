@@ -66,6 +66,7 @@ def _load_snapshot(data: Any) -> dict[str, Any]:
         raise BridgeError("快照缺少 conversation.id")
     if not isinstance(data.get("account_alias"), str) or not data["account_alias"].strip():
         raise BridgeError("快照缺少非空 account_alias")
+    account_alias = data["account_alias"].strip()
     messages = data.get("messages")
     if not isinstance(messages, list):
         raise BridgeError("快照 messages 必须是数组")
@@ -78,6 +79,9 @@ def _load_snapshot(data: Any) -> dict[str, Any]:
         _require_message(message, where=f"messages[{index}]")
         if str(message.get("conversation_id") or "") != str(conversation["id"]):
             raise BridgeError(f"messages[{index}] 的 conversation_id 与快照会话不一致")
+        message_account = str(message.get("account_alias") or "").strip()
+        if message_account and message_account != account_alias:
+            raise BridgeError(f"messages[{index}] 的 account_alias 与快照不一致")
         stamp = _timestamp_epoch(message["timestamp"])
         if not start <= stamp < end:
             raise BridgeError(f"messages[{index}] 的 timestamp 不在快照声明范围内")
@@ -142,6 +146,7 @@ def load_messages(path: Path) -> tuple[dict[str, Any], dict[str, Any], str]:
                 raise BridgeError(f"不是受支持的微信导出：{path}")
 
     messages: list[dict[str, Any]] = []
+    by_id: dict[str, dict[str, Any]] = {}
     for line_number, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
@@ -150,7 +155,11 @@ def load_messages(path: Path) -> tuple[dict[str, Any], dict[str, Any], str]:
         except ValueError as error:
             raise BridgeError(f"{path}:{line_number} 不是有效 JSON") from error
         _require_message(message, where=f"{path}:{line_number}")
-        messages.append(message)
+        # new-out is an append-only change feed.  A message that was corrected
+        # later in the same file supersedes its earlier version; keeping both
+        # would trip the duplicate-id conflict check below.
+        by_id[str(message["message_id"])] = message
+    messages = list(by_id.values())
     if not messages:
         raise BridgeError(f"输入没有消息：{path}")
     conversation_ids = {str(message.get("conversation_id") or "") for message in messages}
@@ -160,12 +169,16 @@ def load_messages(path: Path) -> tuple[dict[str, Any], dict[str, Any], str]:
     conversation_name = next(
         (str(m.get("conversation_name") or "") for m in messages if m.get("conversation_name")), ""
     )
+    accounts = {str(m.get("account_alias") or "").strip() for m in messages} - {""}
+    if len(accounts) > 1:
+        raise BridgeError("JSONL 中出现了多个 account_alias，拒绝混用")
+    account_alias = next(iter(accounts), "")
     return (
         {
             "messages": messages,
             "conversation_id": conversation_id,
             "conversation_name": conversation_name,
-            "account_alias": "",
+            "account_alias": account_alias,
         },
         {"kind": "jsonl", "path": str(path)},
         "jsonl",

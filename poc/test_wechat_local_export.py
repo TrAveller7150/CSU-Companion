@@ -17,6 +17,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -355,6 +356,24 @@ class DecodeHelpersTests(unittest.TestCase):
         second = {"message_id": "wechat:g:1", "content": "B", "content_hash": "y"}
         self.assertNotEqual(wx._message_fingerprint(first), wx._message_fingerprint(second))
 
+    def test_fingerprint_ignores_local_paths_and_display_names(self):
+        base = {
+            "message_id": "wechat:g:1", "timestamp": "2026-12-20T09:00:00+08:00",
+            "sender_id": "wxid_demo", "sender_name": "旧昵称", "message_type": "image",
+            "content": "[图片]",
+            "attachments": [{"type": "image", "size": 10, "resource_stem": "a" * 32,
+                             "local_path": r"C:\old\pic.dat", "decoded_path": r"C:\old\pic.png"}],
+        }
+        moved = deepcopy(base)
+        moved["sender_name"] = "新昵称"
+        moved["account_alias"] = "wechat-local"
+        moved["attachments"][0]["local_path"] = r"D:\new\pic.dat"
+        moved["attachments"][0]["decoded_path"] = r"D:\new\pic.png"
+        self.assertEqual(wx._message_fingerprint(base), wx._message_fingerprint(moved))
+        edited = deepcopy(base)
+        edited["content"] = "改过的内容"
+        self.assertNotEqual(wx._message_fingerprint(base), wx._message_fingerprint(edited))
+
     def test_resource_stem_from_packed_info(self):
         packed = b"\x12\x22\x0a\x20" + RESOURCE_STEM.encode("ascii")
         self.assertEqual(wx.resource_stem_from_packed_info(packed), RESOURCE_STEM)
@@ -568,6 +587,19 @@ class IncrementalStateTests(unittest.TestCase):
         )
         with self.assertRaises(wx.WechatLocalError):
             other.one_shot(start=T, end=T + 3600)
+
+    def test_state_refuses_other_account_alias(self):
+        self.runner.one_shot(start=T, end=T + 3600)
+        other = wx.ExportRunner(
+            self.fx.source(), group="合成课程群", out=self.out, state=self.state,
+            new_out=self.new_out, account_alias="another-account",
+        )
+        with self.assertRaises(wx.WechatLocalError):
+            other.one_shot(start=T, end=T + 3600)
+        state = json.loads(self.state.read_text(encoding="utf-8"))
+        self.assertEqual(state["account_alias"], "wechat-local")
+        self.assertTrue(all(m.get("account_alias") == "wechat-local"
+                            for m in self._lines()))
 
     def test_existing_feed_deduplicates_if_state_was_lost(self):
         self.runner.one_shot(start=T, end=T + 3600)

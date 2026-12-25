@@ -201,6 +201,40 @@ class ProjectionTests(unittest.TestCase):
         with self.assertRaises(bridge.BridgeError):
             bridge.parse_types("text,nope")
 
+    def test_jsonl_correction_keeps_latest_version(self):
+        old = message("wechat:g:1", "text", "旧正文", T + 10)
+        new = message("wechat:g:1", "text", "更正后的正文", T + 20)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "feed.jsonl"
+            path.write_text(
+                "\n".join(json.dumps(item, ensure_ascii=False) for item in (old, new)),
+                encoding="utf-8",
+            )
+            loaded, _source, kind = bridge.load_messages(path)
+            self.assertEqual(kind, "jsonl")
+            self.assertEqual(len(loaded["messages"]), 1)
+            self.assertEqual(loaded["messages"][0]["content"], "更正后的正文")
+            projected, _ = bridge.project_messages(
+                loaded["messages"], account_alias="wechat-local", group_alias=GROUP,
+                include_types={"text"}, conversation_id=GROUP,
+            )
+            self.assertEqual([item["text"] for item in projected], ["更正后的正文"])
+
+    def test_jsonl_preserves_custom_account_alias(self):
+        messages = [message("wechat:g:1", "text", "周五交实验报告", T + 10)]
+        messages[0]["account_alias"] = "wechat-student-2"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "feed.jsonl"
+            path.write_text("\n".join(json.dumps(item, ensure_ascii=False) for item in messages),
+                            encoding="utf-8")
+            loaded, _source, _kind = bridge.load_messages(path)
+            self.assertEqual(loaded["account_alias"], "wechat-student-2")
+            projected, _ = bridge.project_messages(
+                loaded["messages"], account_alias=loaded["account_alias"], group_alias=GROUP,
+                include_types={"text"}, conversation_id=GROUP,
+            )
+            self.assertEqual(projected[0]["accountAlias"], "wechat-student-2")
+
     def test_cli_dry_run_writes_projection_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

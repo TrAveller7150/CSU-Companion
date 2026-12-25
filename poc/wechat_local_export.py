@@ -672,8 +672,29 @@ def interpret_message(
 
 
 def _message_fingerprint(message: Mapping[str, Any]) -> str:
-    payload = {key: value for key, value in message.items() if key != "content_hash"}
-    return hashlib.sha256(_json_bytes(payload).encode("utf-8")).hexdigest()
+    """Hash the stable, user-visible content that would matter to analysis.
+
+    Display names, local ids, shard names and attachment paths are deliberately
+    excluded.  Moving ``--media-dir`` or downloading a thumbnail must not make
+    an otherwise unchanged message look edited.
+    """
+    attachment_keys = ("type", "name", "md5", "size", "width", "height", "hd_size", "extension", "resource_stem")
+    view = {
+        "message_id": message.get("message_id"),
+        "timestamp": message.get("timestamp"),
+        "sender_id": message.get("sender_id"),
+        "message_type": message.get("message_type"),
+        "content": message.get("content"),
+        "event": message.get("event"),
+        "quoted_message": message.get("quoted_message"),
+        "forwarded_messages": message.get("forwarded_messages") or [],
+        "attachments": [
+            {key: item.get(key) for key in attachment_keys if item.get(key) is not None}
+            for item in (message.get("attachments") or [])
+            if isinstance(item, Mapping)
+        ],
+    }
+    return hashlib.sha256(_json_bytes(view).encode("utf-8")).hexdigest()
 
 
 def resource_stem_from_packed_info(packed_info: Any) -> Optional[str]:
@@ -742,7 +763,11 @@ def _enrich_media(
     if sample_path is None:
         logger.warning("未找到可用的 V2 图片样本，跳过图片解密。")
         return
-    key_info = media.find_key(sample_path.read_bytes(), account_root)
+    try:
+        key_info = media.find_key(sample_path.read_bytes(), account_root)
+    except Exception as exc:  # noqa: BLE001 - optional media enrichment
+        logger.warning("推导图片密钥失败，跳过图片解密：%s", exc)
+        return
     if key_info is None:
         logger.warning("未能从本机微信配置推导图片密钥，跳过图片解密。")
         return
@@ -763,10 +788,13 @@ def _enrich_media(
         if thumb_path:
             raw = Path(thumb_path)
             if raw.is_file():
-                result = media.decode_image_file(
-                    raw, aes_key=aes_key, xor_key=xor_key,
-                    destination_stem=group_dir / f"{safe_stem}_thumb",
-                )
+                try:
+                    result = media.decode_image_file(
+                        raw, aes_key=aes_key, xor_key=xor_key,
+                        destination_stem=group_dir / f"{safe_stem}_thumb",
+                    )
+                except Exception as exc:  # noqa: BLE001 - keep the message export
+                    result = {"ok": False, "error": f"解码异常：{exc}"}
                 if result.get("ok"):
                     thumb_saved = result
                     attachment["thumbnail_decoded_path"] = result["path"]
@@ -779,10 +807,13 @@ def _enrich_media(
         if full_path:
             raw = Path(full_path)
             if raw.is_file():
-                result = media.decode_image_file(
-                    raw, aes_key=aes_key, xor_key=xor_key,
-                    destination_stem=group_dir / safe_stem, ffmpeg=ffmpeg_path,
-                )
+                try:
+                    result = media.decode_image_file(
+                        raw, aes_key=aes_key, xor_key=xor_key,
+                        destination_stem=group_dir / safe_stem, ffmpeg=ffmpeg_path,
+                    )
+                except Exception as exc:  # noqa: BLE001 - keep the message export
+                    result = {"ok": False, "error": f"解码异常：{exc}"}
                 if result.get("ok"):
                     full_saved = result
                     attachment["decoded_path"] = result["path"]
@@ -1169,7 +1200,10 @@ class WechatLocalSource:
             profile = contacts.get(sender_raw, {}) or {}
             sender_name = profile.get("display_name") or sender_raw or "未知成员"
 
-        identity_part = str(int(server_id)) if server_id not in (None, "", 0) else f"local-{local_id}"
+        identity_part = (
+            str(int(server_id)) if server_id not in (None, "", 0)
+            else f"{shard}:local-{local_id}"
+        )
         message: dict[str, Any] = {
             "platform": "wechat",
             "conversation_id": group_id,
@@ -1319,7 +1353,7 @@ def build_snapshot(
         "coverage": {
             "state": "unverified",
             "source": "local_wechat_readonly",
-            "complete": True,
+            "scan_complete": True,
             "note": "本地库只读导出；未与微信界面逐条计数或服务端历史交叉核对。",
         },
         "stats": outcome["stats"],
@@ -1327,11 +1361,12 @@ def build_snapshot(
     }
 
 
-def _load_state(path: Path, group_id: str) -> dict[str, Any]:
+def _load_state(path: Path, group_id: str, account_alias: str) -> dict[str, Any]:
     if not path.exists():
         return {
             "schema": STATE_SCHEMA,
             "conversation_id": group_id,
+            "account_alias": account_alias,
             "seen": {},
             "updated_at": None,
         }
@@ -1341,6 +1376,11 @@ def _load_state(path: Path, group_id: str) -> dict[str, Any]:
     if state.get("conversation_id") != group_id:
         raise WechatLocalError(
             f"状态文件属于另一个会话（{state.get('conversation_id')!r}），不能用于 {group_id!r}：{path}"
+        )
+    state_account = state.get("account_alias")
+    if state_account not in (None, "") and state_account != account_alias:
+        raise WechatLocalError(
+            f"状态文件属于另一个账号别名（{state_account!r}），不能用于 {account_alias!r}：{path}"
         )
     if not isinstance(state.get("seen"), dict):
         raise WechatLocalError(f"状态文件缺少 seen 映射：{path}")
@@ -1419,7 +1459,10 @@ class ExportRunner:
         now = now if now is not None else int(time.time())
         outcome = self.source.scan_once(self.group, start, end)
         messages = outcome["messages"]
-        state = _load_state(self.state_path, outcome["group_id"])
+        for message in messages:
+            message["account_alias"] = self.account_alias
+            message["content_hash"] = _message_fingerprint(message)
+        state = _load_state(self.state_path, outcome["group_id"], self.account_alias)
         seen: dict[str, Any] = state["seen"]
 
         new_messages: list[dict[str, Any]] = []
@@ -1459,6 +1502,7 @@ class ExportRunner:
         state.update({
             "schema": STATE_SCHEMA,
             "conversation_id": outcome["group_id"],
+            "account_alias": self.account_alias,
             "updated_at": stamp,
             "last_scan": {
                 "range_start": epoch_to_iso(start),
