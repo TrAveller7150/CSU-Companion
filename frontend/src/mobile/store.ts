@@ -6,6 +6,7 @@ export function cleanNames(names: string[]) {
 
 export type Snapshot = {
   groups?: GroupNames;
+  studyNotes?: string;
   format: 'csu-companion';
   version: 1;
   semester: string;
@@ -72,7 +73,9 @@ function isoUtcMillis(value: unknown, label: string): number {
 
 function validateSnapshot(value: unknown): Snapshot {
   if (!isRecord(value)) throw new Error('快照必须是对象');
-  assertExactKeys(value, 'groups' in value ? [...ROOT_KEYS, 'groups'] : ROOT_KEYS, '快照');
+  assertExactKeys(value, [...ROOT_KEYS, ...['groups','studyNotes'].filter(k=>k in value)], '快照');
+  if ('studyNotes' in value && (typeof value.studyNotes !== 'string' || value.studyNotes.length>1000))
+    throw new Error('学业记忆格式无效');
   let groups: GroupNames | undefined;
   if ('groups' in value) {
     const g = value.groups;
@@ -127,7 +130,7 @@ function validateSnapshot(value: unknown): Snapshot {
     if (typeof done !== 'boolean') throw new Error(`${label}的 done 必须是布尔值`);
     return { id, kind: kind as Task['kind'], course, title, deadline, done };
   });
-  return { format: 'csu-companion', version: 1, semester, firstMonday, exportedAt, lessons, tasks, ...(groups && { groups }) };
+  return { format: 'csu-companion', version: 1, semester, firstMonday, exportedAt, lessons, tasks, ...(typeof value.studyNotes==='string' && {studyNotes:value.studyNotes}), ...(groups && { groups }) };
 }
 
 function parseEnvelope(raw: string | null): StoreEnvelope | null {
@@ -231,6 +234,13 @@ export function addPhoneTask(title: string, course: string, deadline: string) {
   const task: Task = { title:title.trim(), course:course.trim(), deadline, done:false, id:'phone:' + Date.now(), kind:'other' };
   return changePhoneTasks(tasks => {
     if (tasks.some(t => sameTask(t, task))) throw new Error('已存在相同待办');
+    return [...tasks, task];
+  });
+}
+
+export function includeAiTask(task: Task) {
+  return changePhoneTasks(tasks => {
+    if (tasks.some(t => t.id === task.id || sameTask(t,task))) return tasks;
     return [...tasks, task];
   });
 }

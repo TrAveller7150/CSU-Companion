@@ -82,13 +82,14 @@ public class NoticePlugin extends Plugin {
                         call.reject("请先授权通知使用权");
                         return;
                     }
+                    AnalysisJob.pause(getContext());
                     break;
                 case "reconnect":
                     if (!allowed()) { call.reject("请先授权通知使用权"); return; }
                     break;
-                case "stop": NoticeProbe.stop(prefs); break;
+                case "stop": AnalysisJob.pause(getContext()); NoticeProbe.stop(prefs); break;
                 case "clear": NoticeChannels.reset(); NoticeProbe.clear(prefs); break;
-                case "reset": NoticeChannels.reset(); NoticeProbe.reset(prefs); break;
+                case "reset": AnalysisJob.pause(getContext()); NoticeChannels.reset(); NoticeProbe.reset(prefs); break;
                 default: call.reject("不支持的操作"); return;
             }
         }

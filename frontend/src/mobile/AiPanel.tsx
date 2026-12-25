@@ -1,0 +1,212 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Sparkles, Settings2 } from 'lucide-react';
+import { formatLocalDateTime, localDayKey } from '../lib/format';
+import { applyLessons, contextFor, interpret, type Analysis, type Decision } from './phoneAi';
+import { includeAiTask, loadSnapshot, removePhoneTask, type Snapshot } from './store';
+import './ai.css';
+
+type Status = {
+  configured:boolean; enabled:boolean; listening:boolean; model:string; running:boolean;
+  pending:number; last:number; overflow:boolean; error:string; results:Analysis[];
+};
+type Action = 'enable'|'pause'|'retry'|'forget'|'ack';
+const native = registerPlugin<{
+  context(data:{info:ReturnType<typeof contextFor>}):Promise<void>;
+  status():Promise<Status>;
+  control(data:{action:Action;id?:string}):Promise<void>;
+  configure(data:{key:string;model:string}):Promise<void>;
+  analyze(data:{text:string;time:number}):Promise<Analysis>;
+}>('PhoneAnalysis');
+
+function failure(e:unknown) {
+  return e instanceof Error ? e.message : '操作未完成，请重试';
+}
+
+function taskId(d:Decision) { return 'phone:ai:'+d.id; }
+
+export function AiPanel({snapshot,onSave,visible,onDecisions}:{
+  snapshot:Snapshot; onSave:(s:Snapshot)=>void; visible:boolean; onDecisions:(d:Decision[])=>void;
+}) {
+  const term = 'csu:ai:'+snapshot.semester+':'+snapshot.firstMonday;
+  const [status,setStatus]=useState<Status>();
+  const [memory,setMemory]=useState(()=>localStorage.getItem(term+':notes')??'');
+  const [draft,setDraft]=useState(memory);
+  const [items,setItems]=useState<Decision[]>(()=>{
+    try { return JSON.parse(localStorage.getItem(term)??'[]'); } catch { return []; }
+  });
+  const latest=useRef(items);
+  const [busy,setBusy]=useState('');
+  const [feedback,setFeedback]=useState('');
+  const [error,setError]=useState('');
+  const [text,setText]=useState('');
+  const [date,setDate]=useState(()=>localDayKey(Date.now()/1000));
+  const [config,setConfig]=useState(false);
+  const [key,setKey]=useState('');
+  const [model,setModel]=useState('');
+  const [consent,setConsent]=useState(false);
+  const active=useRef(true);
+
+  const commit=useCallback((next:Decision[])=>{
+    localStorage.setItem(term,JSON.stringify(next));
+    latest.current=next;
+    setItems(next);
+    onDecisions(next);
+  },[term,onDecisions]);
+
+  const saveTask=useCallback((d:Decision)=>{
+    if (d.slots.length) return;
+    const saved=includeAiTask({id:taskId(d),kind:d.kind,course:d.course,title:d.title,deadline:d.deadline,done:false});
+    onSave(saved);
+  },[onSave]);
+
+  const receive=useCallback((batch:Analysis)=>{
+    const current=loadSnapshot();
+    if (!current || !active.current || term!=='csu:ai:'+current.semester+':'+current.firstMonday) return;
+    const next=[...latest.current];
+    let count=0;
+    for (const d of interpret(batch,{...current,lessons:applyLessons(current,next)})) {
+      if (next.some(old=>old.id===d.id || (old.course===d.course && old.title===d.title &&
+        old.deadline===d.deadline && old.kind===d.kind && JSON.stringify(old.slots)===JSON.stringify(d.slots) &&
+        (old.status==='accepted'||old.evidence===d.evidence)))) continue;
+      if (d.slots.some(slot=>next.some(old=>old.status==='accepted' && old.slots.some(s=>
+        s.date===slot.date && s.start<=slot.end && slot.start<=s.end)))) d.auto=false;
+      if (d.auto) {
+        saveTask(d);
+        d.status='accepted';
+      }
+      next.unshift(d);
+      count++;
+    }
+    if (count) commit(next);
+    return count;
+  },[commit,saveTask,term]);
+
+  const refresh=useCallback(async()=>{
+    const data=await native.status();
+    if (!active.current) return;
+    setStatus(data);
+    for(const batch of data.results) {
+      if(receive(batch)===undefined) return;
+      await native.control({action:'ack',id:batch.id});
+    }
+  },[receive]);
+
+  useEffect(()=>{
+    active.current=true;
+    onDecisions(latest.current);
+    return ()=>{active.current=false;};
+  },[onDecisions]);
+  useEffect(()=>{
+    if(!Capacitor.isNativePlatform()) return;
+    let cancelled=false;
+    const check=()=>{ if (!document.hidden && !cancelled) void refresh().catch(e=>setError(failure(e))); };
+    void native.context({info:contextFor(snapshot,memory)}).then(check).catch(e=>setError(failure(e)));
+    const interval=window.setInterval(check,visible?4000:15000);
+    document.addEventListener('visibilitychange',check);
+    return ()=>{cancelled=true;clearInterval(interval);document.removeEventListener('visibilitychange',check);};
+  },[snapshot,memory,refresh,visible]);
+
+  async function run(label:string, action:()=>Promise<string>) {
+    if(busy) return;
+    setError(''); setFeedback(''); setBusy(label);
+    try {
+      const message=await action();
+      if (!active.current) return;
+      setFeedback(message);
+      await refresh();
+    } catch(e) {setError(failure(e));}
+    finally {setBusy('');}
+  }
+
+  function control(action:Action) {
+    if(action==='enable' && !window.confirm('将后续选中且系统确认是群聊的通知正文、时间与学业上下文发往 DeepSeek，可能产生费用。确定开启？')) return;
+    if(action==='pause' && !window.confirm('关闭将清除排队中的通知，已经发出的请求无法撤回。继续？')) return;
+    if(action==='forget' && !window.confirm('删除本机密钥并关闭自动分析？已保存的学业记录不受影响。')) return;
+    void run('正在更新设置',async()=>{
+      await native.control({action});
+      if(action==='forget') {setKey('');setConsent(false);}
+      return '已更新';
+    });
+  }
+
+  function decide(d:Decision,accept:boolean) {
+    try {
+      if(accept) saveTask(d);
+      else if(snapshot.tasks.some(t=>t.id===taskId(d))) onSave(removePhoneTask(taskId(d)));
+      commit(latest.current.map(v=>v.id===d.id?{...v,status:accept?'accepted':'ignored'}:v));
+    } catch(e) {setError(failure(e));}
+  }
+
+  if (!visible) return null;
+  const configured=status?.configured;
+  const pending=items.filter(d=>d.status==='pending');
+  const accepted=items.filter(d=>d.status==='accepted');
+  return <main className="notice-test ai-view">
+    <header><Sparkles size={21}/><h1>学业助手</h1>
+      <button onClick={()=>setConfig(!config)}><Settings2 size={17}/> 模型设置</button></header>
+    {!Capacitor.isNativePlatform() && <p>请在 Android 安装包中使用手机模型。</p>}
+    {(config || !configured) && <section className="probe-card">
+      <h2>DeepSeek · 手机独立配置</h2>
+      <p>密钥加密保存在这台手机中，不通过扫码同步。验证会发送一条合成消息，可能产生少量费用。</p>
+      <input aria-label="模型" placeholder="模型名称" value={model||status?.model||'deepseek-flash'}
+        onChange={e=>setModel(e.target.value)}/>
+      <input type="password" autoComplete="off" placeholder="输入 API Key" aria-label="API Key" value={key} onChange={e=>setKey(e.target.value)}/>
+      <label><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>同意连接 api.deepseek.com 验证</label>
+      <div className="probe-actions">
+        <button className="probe-start" disabled={!key.trim()||!consent||!!busy} onClick={()=>void run('正在验证密钥',async()=>{
+          await native.configure({key,model:model||status?.model||'deepseek-flash'});
+          setKey('');setConsent(false);setConfig(false);
+          return '连接成功，自动分析默认关闭';
+        })}>验证并保存</button>
+        {configured && <button disabled={!!busy} onClick={()=>control('forget')}>删除密钥</button>}
+      </div>
+    </section>}
+    {busy && <p role="status">{busy}…</p>}
+    {(error||feedback) && <p role={error?'alert':'status'}>{error||feedback}</p>}
+    {configured && <section className="probe-card">
+      <h2>分析一条通知</h2>
+      <textarea rows={4} maxLength={4000} value={text} placeholder="粘贴连续对话，或写下老师口头通知的安排" onChange={e=>setText(e.target.value)}/>
+      <label>原消息日期<input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label>
+      <p>会将这段文字、北京时间日期、课表课程名、个人记忆和相关待办摘要发给 DeepSeek。课程变更需要核实。</p>
+      <button className="probe-start" disabled={!!busy||!date||!text.trim()} onClick={()=>void run('正在分析通知',async()=>{
+        const batch=await native.analyze({text,time:Date.parse(date+'T12:00:00+08:00')});
+        const count=receive(batch);
+        if(count) setText('');
+        return count?'已整理 '+count+' 项，请查看下方结果':'没有新的明确事务，原文已保留在输入框';
+      })}>发送并分析</button>
+    </section>}
+    <section className="probe-card">
+      <h2>群通知自动分析 · {status?.enabled?'已开启':'已关闭'}</h2>
+      <p>{status?.listening?'监听已连接':'请在「群通知」选择群并开始监听'}。仅发送开启后系统明确标识的目标群通知及相关上下文。紧急通知优先，普通消息等两分钟合并。系统可能延迟执行。</p>
+      <small>{status?.running?'AI 正在分析':(status?.pending??0)+' 条排队中'}{status?.last?' · 上次处理 '+formatLocalDateTime(status.last):''}</small>
+      {status?.overflow && <p>通知队列已满，可能漏收，请扫码补充。</p>}
+      {status?.error && <p role="alert">{status.error}，已暂停重试。</p>}
+      <div className="probe-actions">
+        <button disabled={!!busy||(!status?.enabled && (!configured||!status?.listening))} onClick={()=>control(status?.enabled?'pause':'enable')}>
+          {status?.enabled?'关闭自动分析':'开启自动分析'}</button>
+        {status?.error && <button disabled={!!busy} onClick={()=>control('retry')}>重试</button>}
+      </div>
+    </section>
+    <details className="probe-card"><summary>个人记忆 · {snapshot.semester}</summary>
+      {snapshot.studyNotes && <p className="ai-evidence">电脑导入 · {snapshot.studyNotes}</p>}
+      <p>保存本人班级、分工和课程别名。每次分析会附带这些说明，请勿填写密码、姓名或学号。别名可写成「机器学习=科学计算与数学建模」。</p>
+      <textarea rows={4} maxLength={500} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="例如：软件工程 2405 班，课程项目由组长提交"/>
+      <button disabled={!!busy} onClick={()=>{try{localStorage.setItem(term+':notes',draft);setMemory(draft);setFeedback('个人记忆已更新');}catch(e){setError(failure(e));}}}>保存记忆</button>
+    </details>
+    <h2>需要核实 · {pending.length}</h2>
+    {[...pending,...accepted].map((d,i)=><div key={d.id}>
+      {i===pending.length && <h2>已加入 · {accepted.length}</h2>}
+      <section className="probe-card">
+        <small>{d.source} · {d.course}</small><h2>{d.title}</h2>
+        <strong>{d.slots.length?d.slots.map(s=>s.date+' 第'+s.start+'–'+s.end+'节').join('、'):d.deadline||'未设时间'} {d.location}</strong>
+        {d.question && <p>{d.question}</p>}
+        <details><summary>查看原文</summary><p className="ai-evidence">{d.evidence}</p></details>
+        <div className="probe-actions">
+          {d.status==='pending' && <button onClick={()=>decide(d,true)}>{d.slots.length?'加入课表':d.kind==='change'?'记为变更提醒':'加入待办'}</button>}
+          <button onClick={()=>decide(d,false)}>{d.status==='pending'?'忽略':'撤销加入'}</button>
+        </div>
+      </section>
+    </div>)}
+  </main>;
+}

@@ -58,7 +58,7 @@ final class NoticeProbe {
     }
 
     // Keep only a bounded preview. A notification update can repeat previous messages.
-    private static void sample(JSONObject stats, String group, String text, long time, boolean stamped) throws JSONException {
+    private static void sample(JSONObject stats, String group, String text, long time, boolean stamped, boolean verified) throws JSONException {
         if (text.isEmpty() || PLACEHOLDER.matcher(UNREAD.matcher(text).replaceAll("")).matches()) {
             count(stats, "hidden");
             return;
@@ -71,7 +71,7 @@ final class NoticeProbe {
                 && Math.abs(time - previous.getLong("time")) <= (stamped ? 0 : 10000)) return;
         }
         if (samples.length() >= 20) samples.remove(0);
-        samples.put(new JSONObject().put("group", group).put("time", time).put("text", preview));
+        samples.put(new JSONObject().put("group", group).put("time", time).put("text", preview).put("verified", verified));
         count(stats, "readable");
     }
 
@@ -116,12 +116,12 @@ final class NoticeProbe {
                         Bundle message = (Bundle) messages[i];
                         long timestamp = message.getLong("time");
                         if (timestamp > 0 && timestamp < prefs.getLong("since", 0)) continue;
-                        sample(stats, match, value(message, "text"), timestamp > 0 ? timestamp : now, timestamp > 0);
+                        sample(stats, match, value(message, "text"), timestamp > 0 ? timestamp : now, timestamp > 0, groupEvidence(n, match));
                     }
                 } else {
                     String text = value(extras, Notification.EXTRA_BIG_TEXT);
                     if (text.isEmpty()) text = value(extras, Notification.EXTRA_TEXT);
-                    sample(stats, match, text, now, false);
+                    sample(stats, match, text, now, false, groupEvidence(n, match));
                 }
             }
         }

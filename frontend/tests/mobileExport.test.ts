@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
+  studyNotes,
   MOBILE_EXPORT_FORMAT,
   buildMobileExport,
   buildMobileExportJson,
@@ -15,6 +16,20 @@ import type {
   TimetableData,
 } from '../src/domain/calendar';
 import { CalendarView } from '../src/components/CalendarView';
+
+it('仅选择携带时输出本学期最小记忆，保留旧包兼容性', () => {
+  const t=makeTimetable();
+  const study={term:t.firstMonday,profile:{major:'软件工程',year:2024,number:5},answers:[{course:'SOA',answer:'team'}],
+    groups:[{accountAlias:'账号',groupAlias:'私有群名',kind:'课程群',course:'SOA'}],questions:[],scope:[],
+    aliases:[{alias:'机器学习',course:'科学计算与数学建模'}]};
+  const notes=studyNotes(study,t.firstMonday);
+  expect(notes).toContain('组员负责');
+  expect(notes).toContain('机器学习=科学计算与数学建模');
+  expect(notes).not.toContain('私有群名');
+  expect(studyNotes(study,'2025-01-01')).toBe('');
+  expect(parseSnapshot(buildMobileExportJson(t,[],new Date(),undefined,notes)).studyNotes).toEqual(notes);
+  expect(parseSnapshot(buildMobileExportJson(t,[])).studyNotes).toBeUndefined();
+});
 
 it('transfers only normalized group names and accepts old snapshots', () => {
   const groups = { wx: [' 实验群 ', '实验群'], qq: ['班群', ''] };

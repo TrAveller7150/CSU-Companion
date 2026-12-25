@@ -15,6 +15,7 @@ import {
   GraduationCap,
   ListChecks,
   MapPin,
+  Sparkles,
   ScanLine,
   RefreshCw,
   Upload,
@@ -25,6 +26,8 @@ import { addPhoneTask, removePhoneTask, isPhoneTask, loadSnapshot, parseSnapshot
 import type { Snapshot } from './store';
 import { WeekTable } from './WeekTable';
 import { QrScan } from './QrScan';
+import { AiPanel } from './AiPanel';
+import { applyLessons, type Decision } from './phoneAi';
 import { NoticeTest } from './NoticeTest';
 import './mobile.css';
 
@@ -462,10 +465,10 @@ function TaskItem({
       </button>
       <div className="task-content">
         <div className="task-meta">
-          <span className={`kind-pill task-kind-${task.kind}`}>{isPhoneTask(task) ? '手机补录' : TASK_KIND_LABEL[task.kind]}</span>
+          <span className={`kind-pill task-kind-${task.kind}`}>{task.id.startsWith('phone:ai:') ? 'AI · '+TASK_KIND_LABEL[task.kind] : isPhoneTask(task) ? '手机补录' : TASK_KIND_LABEL[task.kind]}</span>
           <span className={`deadline-state tone-${state.tone}`}>{state.relative}</span>
         </div>
-        {isPhoneTask(task) && <button className="remove-phone" onClick={() => onRemove(task)}>删除补录</button>}
+        {isPhoneTask(task) && !task.id.startsWith('phone:ai:') && <button className="remove-phone" onClick={() => onRemove(task)}>删除补录</button>}
         <p className="task-title">{title}</p>
         {course && course !== title ? <p className="task-course">{course}</p> : null}
         <p className="task-deadline">
@@ -639,6 +642,8 @@ function PreviewSheet({
             </div>
           </div>
 
+          {snapshot.studyNotes && <details><summary>包含学业记忆，启用 AI 后将用于分析</summary>
+            <p className="ai-evidence">{snapshot.studyNotes}</p></details>}
           <p className="preview-hint">{snapshot.groups && `含微信 ${snapshot.groups.wx.length} 个、QQ ${snapshot.groups.qq.length} 个群名，导入后可在「群通知」勾选。`}同学期会保留手机补录和已标记的完成状态。</p>
 
           {error ? (
@@ -686,7 +691,7 @@ export function App() {
   const [clock, setClock] = useState<Clock>(getBeijingNow);
   const [selectedDate, setSelectedDate] = useState(clock.date);
   const [viewMode, setViewMode] = useState<'week' | 'day'>('week');
-  const [tab, setTab] = useState<'schedule' | 'tasks' | 'notices'>('schedule');
+  const [tab, setTab] = useState<'schedule' | 'tasks' | 'notices' | 'ai'>('schedule');
   const [toast, setToast] = useState<ToastState | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toastIdRef = useRef(0);
@@ -719,10 +724,13 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  const [decisions,setDecisions] = useState<Decision[]>([]);
+  const lessons = useMemo(()=>snapshot ? applyLessons(snapshot,decisions) : [],[snapshot,decisions]);
+  const reviewCount = decisions.filter(d=>d.status==='pending').length;
   const lessonsByDate = useMemo(() => {
     const map = new Map<string, Lesson[]>();
     if (snapshot) {
-      for (const lesson of snapshot.lessons) {
+      for (const lesson of lessons) {
         const existing = map.get(lesson.date);
         if (existing) existing.push(lesson);
         else map.set(lesson.date, [lesson]);
@@ -738,7 +746,7 @@ export function App() {
       }
     }
     return map;
-  }, [snapshot]);
+  }, [snapshot,lessons]);
 
   const lessonDates = useMemo(
     () => Array.from(lessonsByDate.keys()).sort(),
@@ -901,7 +909,9 @@ export function App() {
       {tab === 'notices' && <NoticeTest groups={snapshot?.groups} onBack={() => setTab('schedule')} />}
       {snapshot ? (
         <>
-          {tab !== 'notices' && <>
+          <AiPanel key={snapshot.semester+snapshot.firstMonday} snapshot={snapshot} onSave={setSnapshot}
+            visible={tab==='ai'} onDecisions={setDecisions}/>
+          {tab !== 'notices' && tab !== 'ai' && <>
           <header className="topbar">
             <div className="topbar-inner">
               <h1 className="topbar-title">{tab === 'schedule' ? '课表' : '待办'}</h1>
@@ -1015,7 +1025,7 @@ export function App() {
                     ) : (
                       <WeekTable
                         dates={weekDates}
-                        lessons={snapshot.lessons}
+                        lessons={lessons}
                         today={today}
                         onDay={openDay}
                       />
@@ -1142,6 +1152,11 @@ export function App() {
                   ) : null}
                 </span>
                 <span>待办</span>
+              </button>
+              <button type="button" className={`nav-item ${tab === 'ai' ? 'is-active' : ''}`}
+                aria-current={tab==='ai'?'page':undefined} onClick={()=>setTab('ai')}>
+                <span className="nav-icon-wrap"><Sparkles size={20}/>{reviewCount>0 && <span className="nav-badge">{reviewCount}</span>}</span>
+                <span>AI 助手</span>
               </button>
               <button type="button" className={`nav-item ${tab === 'notices' ? 'is-active' : ''}`}
                 aria-current={tab === 'notices' ? 'page' : undefined}

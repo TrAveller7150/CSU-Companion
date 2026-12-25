@@ -35,6 +35,9 @@ public class NoticeListener extends NotificationListenerService {
             synchronized (NoticeProbe.class) {
                 if (!store.getBoolean("running", false) || sbn.getPostTime() < store.getLong("since", 0)) return;
                 String group = NoticeProbe.record(store, pkg, n, sbn.getPostTime());
+                if (group != null && NoticeProbe.groupEvidence(n, group)) {
+                    AnalysisJob.collect(this, key, group, NoticeProbe.report(store, key).getJSONArray("samples"));
+                }
                 if (Build.VERSION.SDK_INT < 26 || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
                 Ranking rank = new Ranking();
                 NotificationChannel channel = getCurrentRanking().getRanking(sbn.getKey(), rank) ? rank.getChannel() : null;

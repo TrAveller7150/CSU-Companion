@@ -4,7 +4,6 @@ import static org.junit.Assert.*;
 
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Process;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -22,19 +21,11 @@ public class ExampleInstrumentedTest {
     }
 
     @Test
-    public void noInternetPermission() throws Exception {
-        Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        PackageInfo info = appContext.getPackageManager().getPackageInfo(
-            appContext.getPackageName(), PackageManager.GET_PERMISSIONS);
-        if (info.requestedPermissions != null) {
-            for (String permission : info.requestedPermissions) {
-                assertNotEquals("INTERNET permission must not be requested",
-                    android.Manifest.permission.INTERNET, permission);
-            }
-        }
-        assertEquals(PackageManager.PERMISSION_DENIED,
-            appContext.checkPermission(android.Manifest.permission.INTERNET,
-                Process.myPid(), Process.myUid()));
+    public void internetForModelRequiresTls() {
+        Context c = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        assertEquals(PackageManager.PERMISSION_GRANTED, c.checkPermission(android.Manifest.permission.INTERNET,
+            Process.myPid(), Process.myUid()));
+        assertFalse(android.security.NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted());
     }
 
     @Test

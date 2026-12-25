@@ -1,0 +1,25 @@
+.ai-view > h2, .ai-view > div > h2 {
+  margin: 22px 0 8px;
+  font-size: 15px;
+  color: var(--ink-soft);
+}
+.ai-view .probe-card { display: grid; gap: 10px; }
+.ai-view .probe-card p { margin: 0; }
+.ai-view input:not([type=checkbox]), .ai-view textarea {
+  font: inherit;
+  font-size: 14px;
+  background: #f8f8fc;
+  border: 1px solid #dfdfeb;
+  border-radius: 10px;
+  min-width: 0;
+  padding: 11px;
+  width: 100%;
+}
+.ai-view label { font-size: 13px; }
+.ai-view label input[type=date] { flex: 1; }
+.ai-view summary { cursor: pointer; font-size: 14px; color: var(--accent-strong); }
+.ai-view button svg { vertical-align: middle; }
+.ai-view [role=alert] { color: #b22b41; }
+.ai-view [role=status] { color: var(--accent-strong); }
+.ai-evidence { white-space: pre-wrap; font-size: 13px; }
+.probe-sample { user-select: text; -webkit-user-select: text; }

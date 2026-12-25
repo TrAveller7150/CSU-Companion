@@ -21,7 +21,8 @@ import {
 import { postAcademic } from './AcademicPanel';
 import { cx } from '../lib/cx';
 import { formatLocalDateTime } from '../lib/format';
-import { downloadMobileExport, mobileExportError } from '../lib/mobileExport';
+import type { StudyContext } from './StudyQuestions';
+import { studyNotes, downloadMobileExport, mobileExportError } from '../lib/mobileExport';
 import { cleanNames, type GroupNames } from '../mobile/store';
 import { TransferQr } from './calendar/TransferQr';
 import { WeekGrid } from './calendar/WeekGrid';
@@ -111,7 +112,7 @@ export function CalendarView({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [transfer, setTransfer] = useState<GroupNames>();
+  const [transfer, setTransfer] = useState<GroupNames & {notes?: string}>();
   const [preparing, setPreparing] = useState(false);
 
   async function prepareTransfer() {
@@ -129,7 +130,8 @@ export function CalendarView({
     } catch { /* The optional WeChat plugin may be offline. */ }
     const saved = await postAcademic<{imported: string[]}>(token, 'wechat-sources', { importedOnly: true });
     if (saved.ok) wx = cleanNames([...wx, ...saved.data.imported]);
-    setTransfer({ wx, qq: cleanNames(qqNames) });
+    const result = await postAcademic<{study:StudyContext}>(token,'status',{});
+    setTransfer({ wx, qq: cleanNames(qqNames), notes:result.ok ? studyNotes(result.data.study,timetable.firstMonday) : '' });
     setPreparing(false);
   }
   const [monday, setMonday] = useState<string>(() =>
@@ -404,7 +406,7 @@ export function CalendarView({
     }
   }
 
-  function handleExportMobile(): void {
+  function handleExportMobile(notes?:string): void {
     setActionError(null);
     setNotice(null);
     const error = mobileExportError(timetable);
@@ -413,7 +415,7 @@ export function CalendarView({
       return;
     }
     try {
-      const fileName = downloadMobileExport(timetable, tasks, new Date(), transfer);
+      const fileName = downloadMobileExport(timetable, tasks, new Date(), transfer, notes);
       setNotice(`已导出 ${fileName}，请在手机端导入该 JSON 文件查看。`);
     } catch (error) {
       setActionError(
@@ -537,7 +539,7 @@ export function CalendarView({
         </p>
         {transfer && (
           <TransferQr groups={transfer} timetable={timetable} tasks={tasks} onClose={() => setTransfer(undefined)}
-            onDownload={() => { setTransfer(undefined); handleExportMobile(); }} />
+            onDownload={notes => { setTransfer(undefined); handleExportMobile(notes); }} />
         )}
 
         {(!hasTimetable || showImport) && <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl bg-canvas px-3 py-2">

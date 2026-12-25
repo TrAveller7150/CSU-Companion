@@ -6,16 +6,17 @@ import { makeFrames } from '../../lib/qrTransfer';
 import type { GroupNames } from '../../mobile/store';
 
 interface Props {
-  groups: GroupNames;
+  groups: GroupNames & {notes?:string};
   timetable: TimetableData;
   tasks: CalendarTask[];
   onClose: () => void;
-  onDownload: () => void;
+  onDownload: (notes?:string) => void;
 }
 
 export function TransferQr({ timetable, tasks, groups, onClose, onDownload }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [images, setImages] = useState<string[]>([]);
+  const [includeNotes,setIncludeNotes] = useState(false);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [error, setError] = useState('');
@@ -27,7 +28,7 @@ export function TransferQr({ timetable, tasks, groups, onClose, onDownload }: Pr
     el.showModal();
     let closed = false;
     async function prepare() {
-      const frames = await makeFrames(buildMobileExportJson(batch.timetable, batch.tasks, new Date(), batch.groups));
+      const frames = await makeFrames(buildMobileExportJson(batch.timetable, batch.tasks, new Date(), batch.groups, includeNotes ? batch.groups.notes : undefined));
       const { default: qr } = await import('qrcode');
       const urls = [];
       for (const frame of frames) {
@@ -40,7 +41,7 @@ export function TransferQr({ timetable, tasks, groups, onClose, onDownload }: Pr
       if (!closed) setError(e instanceof Error ? e.message : '生成失败，请改用文件导入');
     });
     return () => { closed = true; el.close(); };
-  }, [batch]);
+  }, [batch, includeNotes]);
 
   const count = images.length;
   useEffect(() => {
@@ -60,6 +61,11 @@ export function TransferQr({ timetable, tasks, groups, onClose, onDownload }: Pr
       <button type="button" aria-label="关闭" className="absolute right-3 top-3 rounded-lg p-2 hover:bg-slate-100" onClick={onClose}><X size={18} /></button>
       <h2 className="text-lg font-bold">扫码导入课表与待办</h2>
       <p className="mt-1 text-sm text-slate-600">在手机端点「扫码导入」，对准整张码即可</p>
+      {batch.groups.notes && <label className="mt-1 block text-xs text-indigo-700">
+        <input type="checkbox" checked={includeNotes} onChange={e=>{
+          setImages([]);setIndex(0);setError('');setIncludeNotes(e.target.checked);
+        }}/> 携带专业、班级、课程别名和报告分工（手机 v1.4+）
+      </label>}
       {count ? (
         <img src={images[index]} alt="离线课表二维码" draggable={false}
           className="mx-auto my-1 block aspect-square w-full [image-rendering:pixelated]" />
@@ -76,7 +82,7 @@ export function TransferQr({ timetable, tasks, groups, onClose, onDownload }: Pr
       )}
       <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-slate-100 pt-3 text-xs">
         <span className="text-slate-500">含课表、待办及群名（微信 {groups.wx.length} · QQ {groups.qq.length}），请勿分享</span>
-        <button type="button" className="inline-flex items-center gap-1 text-indigo-700" onClick={onDownload}>
+        <button type="button" className="inline-flex items-center gap-1 text-indigo-700" onClick={()=>onDownload(includeNotes ? batch.groups.notes : undefined)}>
           <Download size={14} />改用 JSON 文件
         </button>
       </div>

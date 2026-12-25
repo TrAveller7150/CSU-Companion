@@ -14,7 +14,7 @@ interface Report {
   hidden: number;
   last: number;
   channels: { name: string; shared: boolean; dedicated: boolean; verified: boolean; attempts: number }[];
-  samples: { group?: string; text: string; time: number }[];
+  samples: { group?: string; text: string; time: number; verified?:boolean }[];
 }
 
 interface Status {
@@ -71,6 +71,7 @@ function Results({ name, report: r, open }: { name: string; report: Report; open
         <span><b>{r.readable}</b>读到的文字</span>
       </div>
       <p>{hint}</p>
+      {r.samples.some(s=>!s.verified) && <p>部分通知缺少群聊标识，不能自动发送。可复制下方原文到「AI 助手」。</p>}
       {r.last > 0 && <small>最近通知 {time(r.last)} · 合并摘要 {r.summary} · 无正文 {r.hidden}</small>}
       {r.group.split('\n').map(group => {
         const c = r.channels.find(item => item.name === group);
@@ -84,7 +85,7 @@ function Results({ name, report: r, open }: { name: string; report: Report; open
       })}
       {r.samples.length > 0 && <details>
         <summary>查看通知分组（本机预览）</summary>
-        <p>按群和日期整理，紧急通知优先列出，普通消息等待两分钟。当前仅预览，不发送给模型。</p>
+        <p>按群和日期整理。这里显示监听样本，实际分析进度请查看「AI 助手」。</p>
         {noticeBatches(r.samples).map(({messages, status}) => (
           <div className="probe-sample" key={messages[0].group + String(messages[0].time)}>
             <strong>{messages[0].group} · {status === 'urgent' ? '优先查看' : status === 'waiting' ? '等待后续消息' : '可批量分析'}</strong>
@@ -95,7 +96,7 @@ function Results({ name, report: r, open }: { name: string; report: Report; open
       {r.samples.length > 0 && <details>
         <summary>查看本机样本（{r.samples.length}）</summary>
         {r.samples.slice().reverse().map((s, i) => (
-          <div className="probe-sample" key={i}><small>{s.group} · {time(s.time)}</small><div>{s.text}</div></div>
+          <div className="probe-sample" key={i}><small>{s.group} · {time(s.time)} · {s.verified ? '已确认群聊' : '仅本机，群标识不足'}</small><div>{s.text}</div></div>
         ))}
       </details>}
     </section>
@@ -162,7 +163,7 @@ export function NoticeTest({ onBack, groups }: { onBack: () => void; groups?: Gr
   return (
     <main className="notice-test">
       <header><button aria-label="返回" onClick={onBack}><ArrowLeft size={20} /></button>
-        <h1>群通知测试</h1><span>v1.3.0</span>
+        <h1>群通知</h1><span>v1.4.0</span>
       </header>
       <section className="probe-card">
         <h2>{connected ? <CheckCircle2 size={18} /> : <Bell size={18} />}
@@ -170,18 +171,18 @@ export function NoticeTest({ onBack, groups }: { onBack: () => void; groups?: Gr
             : state.running ? '正在后台监听' : '已连接，监听已暂停'}
         </h2>
         <p>系统未发通知时会漏收。无法单独静音的群可以保持免打扰，定期扫码补充，紧急事务请在「待办」手动添加。</p>
-        <p>系统授权允许访问全部通知。开始后仅统计选定应用的通知，只保存群名匹配的最近 20 条预览，每条最多 240 字。不上传，不调用模型。</p>
+        <p>系统授权允许访问全部通知。开始后仅统计选定应用的通知，只保存群名匹配的最近 20 条预览，每条最多 240 字。默认不上传。若在「AI 助手」开启自动分析，符合条件的新通知将另行入队并发送给模型。</p>
         <button className="probe-link" disabled={busy} onClick={() => run('settings')}>
           {state?.allowed ? '管理系统授权' : '打开通知使用权设置'}
         </button>
         {state?.allowed && !state.connected && <>
-          <p>开始测试会请求系统连接。看到「正在后台监听」后再发消息。若仍未连接，请在系统设置中关闭后重新授权。</p>
+          <p>开始或重选群后，请到「AI 助手」单独开启自动分析。看到「正在后台监听」后再发消息。若仍未连接，请在系统设置中关闭后重新授权。</p>
           <button disabled={busy} onClick={() => run('reconnect')}>重新连接监听服务</button>
         </>}
       </section>
       <section className="probe-card">
         {!state?.running && <>
-          <h2>选择测试群</h2>
+          <h2>选择监听群</h2>
           <p>可从电脑导入的群名中多选。请选知情测试群，避免与好友或其他群重名。</p>
           <GroupPicker name="微信" options={groups?.wx ?? []} value={wx} change={v => setDraft({ wx: v, qq })} />
           <GroupPicker name="QQ" options={groups?.qq ?? []} value={qq} change={v => setDraft({ wx, qq: v })} />
@@ -197,7 +198,7 @@ export function NoticeTest({ onBack, groups }: { onBack: () => void; groups?: Gr
             <button disabled={busy} onClick={() => run('stop')}>暂停监听</button>
             <button disabled={busy} onClick={() => run('clear')}>清空本轮</button>
           </> : <button className="probe-start" disabled={busy || !state?.allowed || !(wx.trim() || qq.trim())}
-            onClick={() => run('start')}>开始测试</button>}
+            onClick={() => run('start')}>开始监听</button>}
           {!!state?.since && <button disabled={busy} onClick={() => run('reset')}>停止并删除</button>}
         </div>
         {error && <p role="alert">{error}</p>}

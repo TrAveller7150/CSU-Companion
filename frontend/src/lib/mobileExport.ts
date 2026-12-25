@@ -12,6 +12,20 @@ import type { CalendarTask, TimetableData } from '../domain/calendar';
 import { buildWeekGridEntries } from '../domain/weekGrid';
 import { cleanNames, type GroupNames, type Snapshot } from '../mobile/store';
 
+import type { StudyContext } from '../components/StudyQuestions';
+
+export function studyNotes(study:StudyContext, monday:string):string {
+  if (!study || study.term!==monday) return '';
+  const p=study.profile;
+  const labels:Record<string,string>={needed:'需单独提交',team:'组员负责',no:'无需单独提交'};
+  const lines=[
+    ...(p?[p.major+' '+p.year+'级 '+p.number+'班']:[]),
+    ...study.aliases.map(a=>a.alias+'='+a.course),
+    ...study.answers.filter(a=>labels[a.answer]).map(a=>a.course+'实验报告：'+labels[a.answer]),
+  ];
+  return lines.filter(line=>line.length<=80 && !/[\r\n]|\d{7,}/.test(line)).slice(0,12).join('\n');
+}
+
 export const MOBILE_EXPORT_FORMAT = 'csu-companion';
 
 export type MobileExportLesson = Snapshot['lessons'][number];
@@ -105,6 +119,7 @@ export function buildMobileExport(
   tasks: CalendarTask[],
   now: TimeInput = new Date(),
   groups?: GroupNames,
+  notes?: string,
 ): MobileExportData {
   const validationError = mobileExportError(timetable);
   if (validationError) throw new Error(validationError);
@@ -198,6 +213,7 @@ export function buildMobileExport(
     exportedAt: nowDate.toISOString(),
     lessons,
     tasks: exportedTasks,
+    ...(notes && {studyNotes:notes}),
     ...(groups && { groups: { wx: cleanNames(groups.wx), qq: cleanNames(groups.qq) } }),
   };
 }
@@ -207,8 +223,9 @@ export function buildMobileExportJson(
   tasks: CalendarTask[],
   now: TimeInput = new Date(),
   groups?: GroupNames,
+  notes?: string,
 ): string {
-  return JSON.stringify(buildMobileExport(timetable, tasks, now, groups));
+  return JSON.stringify(buildMobileExport(timetable, tasks, now, groups, notes));
 }
 
 export function downloadMobileExport(
@@ -216,8 +233,9 @@ export function downloadMobileExport(
   tasks: CalendarTask[],
   now: TimeInput = new Date(),
   groups?: GroupNames,
+  notes?: string,
 ): string {
-  const data = buildMobileExport(timetable, tasks, now, groups);
+  const data = buildMobileExport(timetable, tasks, now, groups, notes);
   const fileName = mobileExportFileName(timetable, now);
   const json = JSON.stringify(data);
   const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
