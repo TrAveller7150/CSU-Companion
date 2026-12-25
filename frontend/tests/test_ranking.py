@@ -7,7 +7,7 @@ import math
 import unittest
 from datetime import datetime
 
-import ranking
+from academic_rules import ranking
 
 NOW = datetime(2026, 3, 10, 12, 0)
 WEIGHTS = {

@@ -13,7 +13,7 @@ import type {
   CalendarTask,
   TimetableCourse,
   TimetableData,
-} from '../src/components/CalendarView';
+} from '../src/domain/calendar';
 import { CalendarView } from '../src/components/CalendarView';
 
 it('transfers only normalized group names and accepts old snapshots', () => {

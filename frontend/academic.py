@@ -603,7 +603,7 @@ def _handle_extract(body: Mapping[str, Any], db_path: Any) -> dict[str, Any]:
     if facts:
         result["facts"] = facts
     if draft["kind"] in ("lab", "exam"):
-        from schedule import suggest
+        from academic_rules.schedule import suggest
         slot = suggest(message["text"], draft["deadline"], db_path)
         if slot:
             result["slot"] = slot
@@ -755,7 +755,7 @@ def _handle_save(body: Mapping[str, Any], db_path: Any, *, automatic=False) -> d
                     if automatic:
                         connection.execute("INSERT INTO auto_added(task_id) VALUES(?)", (new_id,))
                     if body.get("slot") is not None:
-                        from schedule import place
+                        from academic_rules.schedule import place
                         place(connection, new_id, values["kind"], body["slot"])
                     changes = [(field, "", values[field]) for field in fields]
                     _insert_history(
@@ -980,7 +980,7 @@ def handle(action: Any, body: Any, db_path: Any) -> dict[str, Any]:
         if not isinstance(body, Mapping):
             raise _ApiError("invalid_body")
         if action in ("complete", "unschedule"):
-            from schedule import update
+            from academic_rules.schedule import update
             return update(action, body, db_path)
         if action == "extract":
             return _handle_extract(body, db_path)

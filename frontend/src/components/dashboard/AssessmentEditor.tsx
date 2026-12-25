@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ImagePlus, Loader2, Plus, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
-import { postAcademic } from './AcademicPanel';
-import { cx } from '../lib/cx';
+import { postAcademic } from '../AcademicPanel';
+import { cx } from '../../lib/cx';
 
 interface Row { name: string; weight: string; count: string }
 type RuleItem = { name: string; weight: number; count?: number; equal?: true };

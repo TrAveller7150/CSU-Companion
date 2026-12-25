@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react';
-import type { CalendarTask, TimetableData } from './CalendarView';
-import { buildMobileExportJson } from '../lib/mobileExport';
-import { makeFrames } from '../lib/qrTransfer';
-import type { GroupNames } from '../mobile/store';
+import type { CalendarTask, TimetableData } from '../../domain/calendar';
+import { buildMobileExportJson } from '../../lib/mobileExport';
+import { makeFrames } from '../../lib/qrTransfer';
+import type { GroupNames } from '../../mobile/store';
 
 interface Props {
   groups: GroupNames;

@@ -1,14 +1,14 @@
 import { SchoolSync } from './SchoolSync';
-import { ReviewPlan } from './ReviewPlan';
+import { ReviewPlan } from './dashboard/ReviewPlan';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, CalendarDays, Check, ChevronRight, ListChecks, Menu, SlidersHorizontal, X } from 'lucide-react';
 import { postAcademic } from './AcademicPanel';
-import { AssessmentEditor } from './AssessmentEditor';
-import { TaskEditor, type Task } from './TaskEditor';
-import { LessonEditor, type PlanTable } from './LessonEditor';
-import { addDaysIso, beforeDate, beijingTodayIso, deadlineDisplay, formatDeadlineLabel, mondayOfWeekIso, normalizeAcademicTasks, weekDatesFromMonday } from './CalendarView';
-import type { DeadlineUrgency } from './CalendarView';
-import { BLOCK_TIMES, buildWeekGridEntries } from './WeekGrid';
+import { AssessmentEditor } from './dashboard/AssessmentEditor';
+import { TaskEditor, type Task } from './dashboard/TaskEditor';
+import { LessonEditor, type PlanTable } from './dashboard/LessonEditor';
+import { addDaysIso, beforeDate, beijingTodayIso, deadlineDisplay, formatDeadlineLabel, mondayOfWeekIso, normalizeAcademicTasks, weekDatesFromMonday } from '../domain/calendar';
+import type { DeadlineUrgency } from '../domain/calendar';
+import { BLOCK_TIMES, buildWeekGridEntries } from '../domain/weekGrid';
 import { cx } from '../lib/cx';
 
 const goals = {balanced:'均衡', research:'保研', graduate:'毕业'};

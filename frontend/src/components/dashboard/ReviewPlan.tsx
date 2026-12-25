@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
-import { postAcademic } from './AcademicPanel';
+import { postAcademic } from '../AcademicPanel';
 interface Suggestion { id: number; version: number; title: string; quote: string; workload: string; reason: string; question?: string; }
 function isSuggestion(value: unknown): value is Suggestion {
   if (typeof value !== 'object' || value === null) return false;

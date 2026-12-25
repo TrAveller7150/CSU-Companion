@@ -4,7 +4,7 @@ from pathlib import Path
 from datetime import date
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import lab_time
+from academic_rules import lab_time
 
 
 class LabReplyTest(unittest.TestCase):

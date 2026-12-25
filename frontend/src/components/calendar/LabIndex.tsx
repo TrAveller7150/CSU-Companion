@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
-import type { CalendarTask } from './CalendarView';
-import { weekNumberForDate, beijingTodayIso } from './CalendarView';
-import { isScheduledPlacement } from './WeekGrid';
+import type { CalendarTask } from '../../domain/calendar';
+import { weekNumberForDate, beijingTodayIso, isScheduledPlacement } from '../../domain/calendar';
 
 export function LabIndex({ tasks, firstMonday, onJump }: { tasks: CalendarTask[]; firstMonday: string; onJump: (date: string) => void }) {
   const [open, setOpen] = useState(false);

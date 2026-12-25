@@ -414,9 +414,3 @@ export function upsertQqSyncRecord(
   );
   return [record, ...rest];
 }
-
-export function describeQqSyncSource(records: readonly QqSyncRecord[]): string | null {
-  if (records.length === 0) return null;
-  const total = records.reduce((sum, record) => sum + record.messageCount, 0);
-  return `QQ 同步 · ${records.length} 个群 · ${total} 条`;
-}

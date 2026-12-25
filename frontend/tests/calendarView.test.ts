@@ -22,8 +22,8 @@ import {
   weekDatesFromMonday,
   weekNumberForDate,
   weekdayLabelForIso,
-} from '../src/components/CalendarView';
-import type { CalendarTask, TimetableCourse } from '../src/components/CalendarView';
+} from '../src/domain/calendar';
+import type { CalendarTask, TimetableCourse } from '../src/domain/calendar';
 
 function makeCourse(overrides: Partial<TimetableCourse> = {}): TimetableCourse {
   return {

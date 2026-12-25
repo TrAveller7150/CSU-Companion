@@ -5,11 +5,11 @@ from contextlib import closing
 from datetime import date, timedelta
 
 import academic
-import confirmed_notices
+from academic_rules import confirmed_notices
 import inbox
-import lab_time
+from academic_rules import lab_time
 import qq_sync
-import schedule
+from academic_rules import schedule
 
 
 def day(m):

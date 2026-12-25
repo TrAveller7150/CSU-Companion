@@ -7,9 +7,9 @@ from uuid import uuid4
 
 import academic
 import llama_wrapper
-import ranking
+from academic_rules import ranking
 import reminders
-import schedule
+from academic_rules import schedule
 import timetable
 
 ACTIONS = ('plan', 'save-strategy', 'save-weights', 'suggest-weights', 'save-plan-task',

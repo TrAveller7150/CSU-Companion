@@ -1,24 +1,24 @@
+import { WeekGrid } from '../src/components/calendar/WeekGrid';
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   BLOCK_TIMES,
-  WeekGrid,
   findWeekGridConflicts,
-  isScheduledPlacement,
   layoutDayEntries,
   periodRows,
   buildWeekGridEntries,
-} from '../src/components/WeekGrid';
+} from '../src/domain/weekGrid';
 import {
   changesForWeek,
+  isScheduledPlacement,
   memoDeadlineStatus,
   memoTasksFor,
   normalizeAcademicTasks,
   normalizeTimetable,
   sortMemoTasks,
-} from '../src/components/CalendarView';
-import type { CalendarTask, TimetableCourse } from '../src/components/CalendarView';
+} from '../src/domain/calendar';
+import type { CalendarTask, TimetableCourse } from '../src/domain/calendar';
 
 function makeCourse(overrides: Partial<TimetableCourse> = {}): TimetableCourse {
   return {

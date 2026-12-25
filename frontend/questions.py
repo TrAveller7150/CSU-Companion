@@ -5,11 +5,11 @@ from contextlib import closing
 from datetime import datetime, timedelta
 
 import academic
-import lab_time
+from academic_rules import lab_time
 import memory
 import timetable
 import reminders
-import schedule
+from academic_rules import schedule
 import study
 
 

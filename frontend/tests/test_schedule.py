@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import academic
-import schedule
+from academic_rules import schedule
 import screenshots
 import timetable
 

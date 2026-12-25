@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Loader2, Sparkles } from 'lucide-react';
-import { postAcademic } from './AcademicPanel';
+import { postAcademic } from '../AcademicPanel';
 
 export interface Task {
   id: number;

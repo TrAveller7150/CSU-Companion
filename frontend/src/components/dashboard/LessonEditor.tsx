@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { postAcademic } from './AcademicPanel';
-import { beijingTodayIso, type TimetableCourse } from './CalendarView';
+import { postAcademic } from '../AcademicPanel';
+import { beijingTodayIso, type TimetableCourse } from '../../domain/calendar';
 
 interface Lesson {
   date: string;

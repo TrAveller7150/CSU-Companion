@@ -6,8 +6,8 @@ from contextlib import closing
 
 import study
 import memory
-import lab_time
-import schedule
+from academic_rules import lab_time
+from academic_rules import schedule
 import reminders
 from datetime import datetime, timedelta
 

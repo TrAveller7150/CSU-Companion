@@ -25,7 +25,6 @@ export interface QqPackage {
 }
 
 export type CandidateKind = 'homework' | 'exam' | 'postponement';
-export type CandidateSource = 'rule' | 'manual';
 
 export interface RuleCandidate {
   source: 'rule';

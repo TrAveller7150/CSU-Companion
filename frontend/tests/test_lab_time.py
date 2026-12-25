@@ -1,7 +1,7 @@
 import unittest
 from datetime import date, datetime, timedelta, timezone
 
-from lab_time import evening, weekly
+from academic_rules.lab_time import evening, weekly
 
 
 class EveningTests(unittest.TestCase):

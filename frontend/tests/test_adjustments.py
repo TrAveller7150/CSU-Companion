@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import academic
 import batch
-import schedule
+from academic_rules import schedule
 import timetable
 
 
@@ -81,7 +81,7 @@ class AdjustmentsTest(unittest.TestCase):
         self.assertEqual(len(self.replay()),2)
 
     def test_exam_requires_consistent_evidence(self):
-        import confirmed_notices
+        from academic_rules import confirmed_notices
         from datetime import date
         for text in ('物理期末考试本周五（12月19日）3-4节','物理期末考试本周五3-4节取消',
                      '历史期末考试本周五3-4节','物理期末考试本周五3-4节，1-2班在401'):

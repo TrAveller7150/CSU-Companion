@@ -54,9 +54,17 @@ src/domain/json.ts, qq.ts        严格 JSON 与 QQ v1 校验
 src/domain/rules.ts             关键词规则与截止时间提示
 src/domain/workspace.ts         补导去重、原子错误、统计、筛选、候选状态
 src/data/snapshotSource.ts      可迁移数据入口：启动器快照 + 本机文件选择
-src/components/                 Sidebar / MessageList / DetailPanel / AcademicPanel / NoticeBanner
+src/domain/calendar.ts          课表与事务校验、日期与教学周、截止时间
+src/domain/weekGrid.ts          周视图排课、冲突检测与布局计算
+src/components/                 页面入口与通用组件
+src/components/calendar/        周课表、实验索引、扫码传输
+src/components/dashboard/       任务、课程、考核与复习计划编辑
+src/lib/                        通用工具、移动端导出与二维码分帧
+src/mobile/                     移动端界面与本地存储
+android/                        Capacitor Android 工程
 src/App.tsx                     会话状态、响应式逐级导航
 launcher.py                     标准库本地启动器
+academic_rules/                 课表调整、实验时间、通知识别与任务排序规则
 academic.py                     学业抽取/保存/历史与 SQLite 存储
 llama_wrapper.py                本地 llama-server 隐藏包装与生命周期管理
 src-tauri/                      Tauri 2 最小可构建配置（图标已随项目提供于 src-tauri/icons/）

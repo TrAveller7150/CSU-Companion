@@ -3,7 +3,7 @@ import re
 from datetime import date, timedelta
 
 import academic
-import schedule
+from academic_rules import schedule
 import study
 
 

@@ -2,13 +2,14 @@ import {
   addDaysIso,
   beijingTodayIso,
   isMondayIso,
+  isScheduledPlacement,
   memoTasksFor,
   mondayOfWeekIso,
   parseBeijingDeadline,
   weekDatesFromMonday,
-} from '../components/CalendarView';
-import type { CalendarTask, TimetableData } from '../components/CalendarView';
-import { buildWeekGridEntries, isScheduledPlacement } from '../components/WeekGrid';
+} from '../domain/calendar';
+import type { CalendarTask, TimetableData } from '../domain/calendar';
+import { buildWeekGridEntries } from '../domain/weekGrid';
 import { cleanNames, type GroupNames, type Snapshot } from '../mobile/store';
 
 export const MOBILE_EXPORT_FORMAT = 'csu-companion';
