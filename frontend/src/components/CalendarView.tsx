@@ -11,6 +11,7 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
+  Download,
   Loader2,
   MapPin,
   RefreshCw,
@@ -20,6 +21,7 @@ import {
 import { postAcademic } from './AcademicPanel';
 import { cx } from '../lib/cx';
 import { formatLocalDateTime } from '../lib/format';
+import { downloadMobileExport, mobileExportError } from '../lib/mobileExport';
 import {
   MAX_PERIOD_COUNT,
   buildWeekGridEntries,
@@ -1070,6 +1072,24 @@ export function CalendarView({
     }
   }
 
+  function handleExportMobile(): void {
+    setActionError(null);
+    setNotice(null);
+    const error = mobileExportError(timetable);
+    if (error) {
+      setActionError(error);
+      return;
+    }
+    try {
+      const fileName = downloadMobileExport(timetable, tasks);
+      setNotice(`已导出 ${fileName}，请在手机端导入该 JSON 文件查看。`);
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : '导出到手机失败，请重试。',
+      );
+    }
+  }
+
   return (
     <div className="scroll-area h-full min-h-0 min-w-0 overflow-y-auto bg-canvas">
       <header className="shrink-0 border-b border-line bg-panel/95 px-4 py-3 backdrop-blur">
@@ -1165,12 +1185,24 @@ export function CalendarView({
               <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
               分析结果
             </button>
+            <button
+              type="button"
+              onClick={handleExportMobile}
+              disabled={loading || Boolean(loadError)}
+              className="focus-ring inline-flex items-center gap-1 rounded-lg border border-accent-line bg-accent-soft px-2.5 py-1.5 text-xs font-medium text-accent-strong hover:bg-accent-soft/70 disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              导出到手机
+            </button>
             {hasTimetable && <button type="button" className="focus-ring rounded-lg border border-line px-3 py-1.5 text-xs hover:bg-canvas"
               onClick={() => {setShowImport(!showImport); setActionError(null); setNotice(null);}}>
               {showImport ? '收起' : '更新课表'}
             </button>}
           </div>
         </div>
+        <p className="mt-2 text-[11px] text-muted">
+          使用提示：点击「导出到手机」下载整学期课表与全部待办的 JSON 文件，在手机端导入即可离线查看。
+        </p>
 
         {(!hasTimetable || showImport) && <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl bg-canvas px-3 py-2">
           <label className="block text-[11.5px] text-muted">

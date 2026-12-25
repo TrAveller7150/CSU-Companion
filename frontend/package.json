@@ -6,16 +6,21 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:mobile": "tsc --noEmit && vite build --config vite.mobile.ts && cap sync android",
+    "apk:debug": "npm run build:mobile && cd android && gradlew.bat assembleDebug",
     "preview": "vite preview",
     "test": "vitest run",
     "tauri": "tauri"
   },
   "dependencies": {
+    "@capacitor/android": "7.6.11",
+    "@capacitor/core": "7.6.11",
     "lucide-react": "^0.468.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "7.6.11",
     "@tailwindcss/vite": "^4.1.11",
     "@tauri-apps/cli": "^2.0.0",
     "@types/react": "^19.1.0",
