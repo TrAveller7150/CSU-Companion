@@ -1,3 +1,4 @@
+import { parseSnapshot } from '../src/mobile/store';
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -14,6 +15,17 @@ import type {
   TimetableData,
 } from '../src/components/CalendarView';
 import { CalendarView } from '../src/components/CalendarView';
+
+it('transfers only normalized group names and accepts old snapshots', () => {
+  const groups = { wx: [' 实验群 ', '实验群'], qq: ['班群', ''] };
+  const json = buildMobileExportJson(makeTimetable(), [], new Date(), groups);
+  const next = parseSnapshot(json);
+  expect(next.groups).toEqual({ wx: ['实验群'], qq: ['班群'] });
+  expect(parseSnapshot(buildMobileExportJson(makeTimetable(), [])).groups).toBeUndefined();
+  for (const bad of [{ ...groups, id: '123' }, { ...groups, qq: ['a\nb'] }, { wx: ['a'] }]) {
+    expect(() => parseSnapshot(JSON.stringify({ ...next, groups: bad }))).toThrow();
+  }
+});
 
 function makeCourse(overrides: Partial<TimetableCourse> = {}): TimetableCourse {
   return {

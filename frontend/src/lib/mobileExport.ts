@@ -9,7 +9,7 @@ import {
 } from '../components/CalendarView';
 import type { CalendarTask, TimetableData } from '../components/CalendarView';
 import { buildWeekGridEntries, isScheduledPlacement } from '../components/WeekGrid';
-import type { Snapshot } from '../mobile/store';
+import { cleanNames, type GroupNames, type Snapshot } from '../mobile/store';
 
 export const MOBILE_EXPORT_FORMAT = 'csu-companion';
 
@@ -103,6 +103,7 @@ export function buildMobileExport(
   timetable: TimetableData,
   tasks: CalendarTask[],
   now: TimeInput = new Date(),
+  groups?: GroupNames,
 ): MobileExportData {
   const validationError = mobileExportError(timetable);
   if (validationError) throw new Error(validationError);
@@ -196,6 +197,7 @@ export function buildMobileExport(
     exportedAt: nowDate.toISOString(),
     lessons,
     tasks: exportedTasks,
+    ...(groups && { groups: { wx: cleanNames(groups.wx), qq: cleanNames(groups.qq) } }),
   };
 }
 
@@ -203,16 +205,18 @@ export function buildMobileExportJson(
   timetable: TimetableData,
   tasks: CalendarTask[],
   now: TimeInput = new Date(),
+  groups?: GroupNames,
 ): string {
-  return JSON.stringify(buildMobileExport(timetable, tasks, now));
+  return JSON.stringify(buildMobileExport(timetable, tasks, now, groups));
 }
 
 export function downloadMobileExport(
   timetable: TimetableData,
   tasks: CalendarTask[],
   now: TimeInput = new Date(),
+  groups?: GroupNames,
 ): string {
-  const data = buildMobileExport(timetable, tasks, now);
+  const data = buildMobileExport(timetable, tasks, now, groups);
   const fileName = mobileExportFileName(timetable, now);
   const json = JSON.stringify(data);
   const blob = new Blob([json], { type: 'application/json;charset=utf-8' });

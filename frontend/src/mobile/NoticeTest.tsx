@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { registerPlugin } from '@capacitor/core';
 import { ArrowLeft, Bell, CheckCircle2 } from 'lucide-react';
+import { cleanNames, type GroupNames } from './store';
 import './noticeTest.css';
 
 interface Report {
@@ -11,13 +12,15 @@ interface Report {
   summary: number;
   hidden: number;
   last: number;
-  samples: { text: string; time: number }[];
+  channels: { name: string; shared: boolean; dedicated: boolean; verified: boolean; attempts: number }[];
+  samples: { group?: string; text: string; time: number }[];
 }
 
 interface Status {
   allowed: boolean;
   connected: boolean;
   running: boolean;
+  dismiss: boolean;
   since: number;
   parseError: boolean;
   wx: Report;
@@ -26,9 +29,9 @@ interface Status {
 
 type Action = 'start' | 'stop' | 'clear' | 'reset';
 const notices = registerPlugin<{
-  settings(): Promise<void>;
+  settings(input?: { key: string; group: string }): Promise<void>;
   status(): Promise<Status>;
-  control(input: { action: Action; wx: string; qq: string }): Promise<Status>;
+  control(input: { action: Action; dismiss: boolean; wx: string; qq: string }): Promise<Status>;
 }>('GroupNotices');
 
 function time(ms: number) {
@@ -37,32 +40,59 @@ function time(ms: number) {
   });
 }
 
-function Results({ name, report: r }: { name: string; report: Report }) {
+function GroupPicker({ name, options, value, change }: {
+  name: string; options: string[]; value: string; change: (next: string) => void;
+}) {
+  const selected = cleanNames(value.split('\n'));
+  return <div className="probe-picker">
+    <strong>{name} · 已选 {selected.length}</strong>
+    {options.map(group => <label key={group}>
+      <input type="checkbox" checked={selected.includes(group)}
+        onChange={e => change((e.target.checked ? [...selected, group] : selected.filter(g => g !== group)).join('\n'))} />
+      {group}
+    </label>)}
+    <textarea rows={2} aria-label={name + '群名'} placeholder="也可手填完整群名，每行一个" value={value}
+      onChange={e => change(e.target.value)} />
+  </div>;
+}
+
+function Results({ name, report: r, open }: { name: string; report: Report; open: (group: string) => void }) {
   const hint = !r.posts ? '还没有收到此应用的系统通知。'
     : !r.matched ? '还没有匹配到群名。请核对通知标题，或检查是否只有合并摘要。'
     : !r.readable ? '群名已匹配，暂未识别到正文。请检查消息详情是否开启。'
     : '已读到通知预览。对照原消息检查是否截断、漏收或重复。';
   return (
     <section className="probe-card">
-      <h2>{name} · {r.group}</h2>
+      <h2>{name} · {r.group.split('\n').length} 个群</h2>
       <div className="probe-metrics">
-        <span><b>{r.posts}</b>应用通知</span>
-        <span><b>{r.matched}</b>群名匹配</span>
-        <span><b>{r.readable}</b>正文样本</span>
+        <span><b>{r.posts}</b>全部通知</span>
+        <span><b>{r.matched}</b>命中所选群</span>
+        <span><b>{r.readable}</b>读到的文字</span>
       </div>
       <p>{hint}</p>
       {r.last > 0 && <small>最近通知 {time(r.last)} · 合并摘要 {r.summary} · 无正文 {r.hidden}</small>}
+      {r.group.split('\n').map(group => {
+        const c = r.channels.find(item => item.name === group);
+        return <div className="probe-sample" key={group}>
+          <strong>{group}</strong>
+          <p>{!c ? '等待本次连接中的群通知' : c.shared ? '发现共用渠道，勿整类静音'
+            : c.dedicated ? '检测到独立会话渠道' : '未确认独立渠道，勿整类静音'}</p>
+          {c && <small>{c.verified ? '有群会话标识' : '群会话标识不足，保留通知'} · 已请求撤销 {c.attempts} 次</small>}
+          {c?.dedicated && <button className="probe-link" onClick={() => open(group)}>检查此会话的系统设置</button>}
+        </div>;
+      })}
       {r.samples.length > 0 && <details>
         <summary>查看本机样本（{r.samples.length}）</summary>
         {r.samples.slice().reverse().map((s, i) => (
-          <div className="probe-sample" key={i}><small>{time(s.time)}</small><div>{s.text}</div></div>
+          <div className="probe-sample" key={i}><small>{s.group} · {time(s.time)}</small><div>{s.text}</div></div>
         ))}
       </details>}
     </section>
   );
 }
 
-export function NoticeTest({ onBack }: { onBack: () => void }) {
+export function NoticeTest({ onBack, groups }: { onBack: () => void; groups?: GroupNames }) {
+  const [dismiss, setDismiss] = useState(false);
   const [state, setState] = useState<Status>();
   const [draft, setDraft] = useState<{ wx: string; qq: string }>();
   const [error, setError] = useState('');
@@ -91,16 +121,21 @@ export function NoticeTest({ onBack }: { onBack: () => void }) {
     };
   }, [busy]);
 
-  async function run(action: Action | 'settings') {
+  async function run(action: Action | 'settings', channel?: { key: string; group: string }) {
     if (action === 'reset' && !window.confirm('停止测试并删除已填群名、统计和样本？')) return;
     if (action === 'clear' && !window.confirm('清空本轮统计和样本，继续监听这两个应用中已选的群？')) return;
     if (action === 'start' && state?.since && !window.confirm('开始新一轮会清空上次记录，继续吗？')) return;
     setBusy(true);
     setError('');
     try {
-      if (action === 'settings') await notices.settings();
+      if (action === 'settings') await notices.settings(channel);
       else {
-        setState(await notices.control({ action, wx: wx.trim(), qq: qq.trim() }));
+        const names = [wx, qq].map(v => v.split('\n').map(n => n.trim()).filter(Boolean));
+        if (action === 'start' && names.some(list => list.some(n => n.length > 100 || n.includes('\0')))) {
+          throw new Error('请检查群名，每行不超过 100 个字符');
+        }
+        setState(await notices.control({ action, dismiss, wx: cleanNames(names[0]).join('\n'), qq: cleanNames(names[1]).join('\n') }));
+        setDismiss(false);
         setDraft(undefined);
       }
     } catch (e) {
@@ -114,7 +149,7 @@ export function NoticeTest({ onBack }: { onBack: () => void }) {
   return (
     <main className="notice-test">
       <header><button aria-label="返回" onClick={onBack}><ArrowLeft size={20} /></button>
-        <h1>群通知测试</h1><span>本机验证</span>
+        <h1>群通知测试</h1><span>v1.2.0</span>
       </header>
       <section className="probe-card">
         <h2>{connected ? <CheckCircle2 size={18} /> : <Bell size={18} />}
@@ -130,13 +165,14 @@ export function NoticeTest({ onBack }: { onBack: () => void }) {
       <section className="probe-card">
         {!state?.running && <>
           <h2>选择测试群</h2>
-          <p>各填一个完整群名，留空即不监听。请选知情测试群，避免与好友或其他群重名。</p>
-          <label>微信<input placeholder="微信测试群名" maxLength={100} value={wx}
-            onChange={e => setDraft({ wx: e.target.value, qq })} /></label>
-          <label>QQ<input placeholder="QQ 测试群名" maxLength={100} value={qq}
-            onChange={e => setDraft({ wx, qq: e.target.value })} /></label>
+          <p>可从电脑导入的群名中多选。请选知情测试群，避免与好友或其他群重名。</p>
+          <GroupPicker name="微信" options={groups?.wx ?? []} value={wx} change={v => setDraft({ wx: v, qq })} />
+          <GroupPicker name="QQ" options={groups?.qq ?? []} value={qq} change={v => setDraft({ wx, qq: v })} />
+          <label className="probe-dismiss"><input type="checkbox" checked={dismiss} onChange={e => setDismiss(e.target.checked)} />
+            实验性撤销所选群的通知</label>
+          <p>仅尝试移除能核实群会话的通知，可能已响铃或振动，也会移除该群的 @ 提醒。建议先不勾选。</p>
         </>}
-        {state?.running && <h2>本轮开始于 {time(state.since)}</h2>}
+        {state?.running && <h2>{state.dismiss ? '实验性撤销已开启' : '仅观察'} · {time(state.since)}</h2>}
         <div className="probe-actions">
           {state?.running ? <>
             <button disabled={busy} onClick={() => run('stop')}>暂停监听</button>
@@ -148,16 +184,16 @@ export function NoticeTest({ onBack }: { onBack: () => void }) {
         {error && <p role="alert">{error}</p>}
         {state?.parseError && <p role="alert">部分通知格式无法读取，可清空本轮后重试。</p>}
       </section>
-      {state?.wx.group && <Results name="微信" report={state.wx} />}
-      {state?.qq.group && <Results name="QQ" report={state.qq} />}
+      {state?.wx.group && <Results name="微信" report={state.wx} open={group => run('settings', { key: 'wx', group })} />}
+      {state?.qq.group && <Results name="QQ" report={state.qq} open={group => run('settings', { key: 'qq', group })} />}
       <section className="probe-card">
         <h2>对照测试</h2>
         <ol>
           <li>保持系统通知和消息详情开启，按 Home 键让助手退到后台。请同学在测试群发普通文字，先确认正常通知能收到。</li>
-          <li>开启群免打扰，清空本轮，锁屏后请同学再发一条，不要 @ 你。</li>
-          <li>关闭群免打扰，将对应系统通知类别设为静音，保留通知显示。清空本轮，锁屏后连发三条不同文字。</li>
+          <li>保持群免打扰关闭，再收一条私聊和另一群的消息。查看目标群是否共用渠道。</li>
+          <li>如系统设置明确显示目标群名，可仅将该会话静音，再核对群消息仍能读取且私聊照常响铃。否则保持原设置。</li>
         </ol>
-        <p>通知更新也会计数。零条只表示本轮没有观察到通知。电脑在线、系统省电或应用隐藏详情都可能影响结果。系统静音可能影响同类别的其他聊天。</p>
+        <p>渠道判断及撤销次数仅统计当前进程内观察到的通知。撤销请求不代表已经静音。</p>
       </section>
     </main>
   );

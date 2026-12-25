@@ -50,7 +50,7 @@ final class NoticeProbe {
     }
 
     // Keep only a bounded preview. A notification update can repeat previous messages.
-    private static void sample(JSONObject stats, String text, long time, boolean stamped) throws JSONException {
+    private static void sample(JSONObject stats, String group, String text, long time, boolean stamped) throws JSONException {
         if (text.isEmpty() || PLACEHOLDER.matcher(UNREAD.matcher(text).replaceAll("")).matches()) {
             count(stats, "hidden");
             return;
@@ -59,23 +59,30 @@ final class NoticeProbe {
         JSONArray samples = stats.getJSONArray("samples");
         for (int i = samples.length() - 1; i >= 0; i--) {
             JSONObject previous = samples.getJSONObject(i);
-            if (preview.equals(previous.getString("text"))
+            if (group.equals(previous.optString("group")) && preview.equals(previous.getString("text"))
                 && Math.abs(time - previous.getLong("time")) <= (stamped ? 0 : 10000)) return;
         }
         if (samples.length() >= 20) samples.remove(0);
-        samples.put(new JSONObject().put("time", time).put("text", preview));
+        samples.put(new JSONObject().put("group", group).put("time", time).put("text", preview));
         count(stats, "readable");
     }
 
-    static synchronized void record(SharedPreferences prefs, String pkg, Notification n, long now)
+    static boolean groupEvidence(Notification n, String target) {
+        return (n.flags & Notification.FLAG_GROUP_SUMMARY) == 0 && n.extras != null
+            && n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)
+            && !target.isEmpty() && target.equals(value(n.extras, Notification.EXTRA_CONVERSATION_TITLE));
+    }
+
+    static synchronized String record(SharedPreferences prefs, String pkg, Notification n, long now)
             throws JSONException {
         String key;
         if ("com.tencent.mm".equals(pkg)) key = "wx";
         else if ("com.tencent.mobileqq".equals(pkg)) key = "qq";
-        else return;
-        if (!prefs.getBoolean("running", false)) return;
+        else return null;
+        if (!prefs.getBoolean("running", false)) return null;
         String target = prefs.getString(key, "");
-        if (target.isEmpty()) return;
+        if (target.isEmpty()) return null;
+        String match = null;
 
         JSONObject stats = report(prefs, key);
         count(stats, "posts");
@@ -86,7 +93,13 @@ final class NoticeProbe {
             Bundle extras = n.extras;
             String title = value(extras, Notification.EXTRA_CONVERSATION_TITLE);
             if (title.isEmpty()) title = value(extras, Notification.EXTRA_TITLE);
-            if (target.equals(title) || target.equals(UNREAD.matcher(title).replaceAll("").trim())) {
+            for (String group : target.split("\\n")) {
+                if (group.equals(title) || group.equals(UNREAD.matcher(title).replaceAll("").trim())) {
+                    match = group;
+                    break;
+                }
+            }
+            if (match != null) {
                 count(stats, "matched");
                 Parcelable[] messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES);
                 if (messages != null && messages.length > 0) {
@@ -95,15 +108,16 @@ final class NoticeProbe {
                         Bundle message = (Bundle) messages[i];
                         long timestamp = message.getLong("time");
                         if (timestamp > 0 && timestamp < prefs.getLong("since", 0)) continue;
-                        sample(stats, value(message, "text"), timestamp > 0 ? timestamp : now, timestamp > 0);
+                        sample(stats, match, value(message, "text"), timestamp > 0 ? timestamp : now, timestamp > 0);
                     }
                 } else {
                     String text = value(extras, Notification.EXTRA_BIG_TEXT);
                     if (text.isEmpty()) text = value(extras, Notification.EXTRA_TEXT);
-                    sample(stats, text, now, false);
+                    sample(stats, match, text, now, false);
                 }
             }
         }
         prefs.edit().putString(key + "Stats", stats.toString()).apply();
+        return match;
     }
 }

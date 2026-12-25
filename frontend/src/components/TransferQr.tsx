@@ -3,29 +3,31 @@ import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react';
 import type { CalendarTask, TimetableData } from './CalendarView';
 import { buildMobileExportJson } from '../lib/mobileExport';
 import { makeFrames } from '../lib/qrTransfer';
+import type { GroupNames } from '../mobile/store';
 
 interface Props {
+  groups: GroupNames;
   timetable: TimetableData;
   tasks: CalendarTask[];
   onClose: () => void;
   onDownload: () => void;
 }
 
-export function TransferQr({ timetable, tasks, onClose, onDownload }: Props) {
+export function TransferQr({ timetable, tasks, groups, onClose, onDownload }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [images, setImages] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [error, setError] = useState('');
   // Keep the same batch if the timetable refreshes while the phone is scanning.
-  const [batch] = useState(() => ({ timetable, tasks }));
+  const [batch] = useState(() => ({ timetable, tasks, groups }));
 
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
     let closed = false;
     async function prepare() {
-      const frames = await makeFrames(buildMobileExportJson(batch.timetable, batch.tasks));
+      const frames = await makeFrames(buildMobileExportJson(batch.timetable, batch.tasks, new Date(), batch.groups));
       const { default: qr } = await import('qrcode');
       const urls = [];
       for (const frame of frames) {
@@ -73,7 +75,7 @@ export function TransferQr({ timetable, tasks, onClose, onDownload }: Props) {
         </div>
       )}
       <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-slate-100 pt-3 text-xs">
-        <span className="text-slate-500">含个人课表和待办，请勿分享</span>
+        <span className="text-slate-500">含课表、待办及群名（微信 {groups.wx.length} · QQ {groups.qq.length}），请勿分享</span>
         <button type="button" className="inline-flex items-center gap-1 text-indigo-700" onClick={onDownload}>
           <Download size={14} />改用 JSON 文件
         </button>

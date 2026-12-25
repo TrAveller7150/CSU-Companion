@@ -22,6 +22,7 @@ import { postAcademic } from './AcademicPanel';
 import { cx } from '../lib/cx';
 import { formatLocalDateTime } from '../lib/format';
 import { downloadMobileExport, mobileExportError } from '../lib/mobileExport';
+import { cleanNames, type GroupNames } from '../mobile/store';
 import { TransferQr } from './TransferQr';
 import {
   MAX_PERIOD_COUNT,
@@ -783,6 +784,7 @@ function SourceList({ sources }: { sources?: TaskSource[] }) {
 }
 
 export interface CalendarViewProps {
+  qqNames?: string[];
   token: string;
   onBack: () => void;
   onReview: () => void;
@@ -790,6 +792,7 @@ export interface CalendarViewProps {
 }
 
 export function CalendarView({
+  qqNames = [],
   token,
   onBack,
   onReview,
@@ -801,7 +804,25 @@ export function CalendarView({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [showTransfer, setShowTransfer] = useState(false);
+  const [transfer, setTransfer] = useState<GroupNames>();
+  const [preparing, setPreparing] = useState(false);
+
+  async function prepareTransfer() {
+    setPreparing(true);
+    let wx: string[] = [];
+    try {
+      const response = await fetch(`/api/${encodeURIComponent(token)}/wechat/status`, {
+        signal: AbortSignal.timeout(3500),
+      });
+      const status = response.ok && await response.json();
+      if (status.ok && Array.isArray(status.syncedGroups)) {
+        wx = cleanNames(status.syncedGroups.flatMap((g: { name?: string; id?: string }) =>
+          g?.name && g.name !== g.id ? [g.name] : []));
+      }
+    } catch { /* The optional WeChat plugin may be offline. */ }
+    setTransfer({ wx, qq: cleanNames(qqNames) });
+    setPreparing(false);
+  }
   const [monday, setMonday] = useState<string>(() =>
     mondayOfWeekIso(beijingTodayIso()),
   );
@@ -1083,7 +1104,7 @@ export function CalendarView({
       return;
     }
     try {
-      const fileName = downloadMobileExport(timetable, tasks);
+      const fileName = downloadMobileExport(timetable, tasks, new Date(), transfer);
       setNotice(`已导出 ${fileName}，请在手机端导入该 JSON 文件查看。`);
     } catch (error) {
       setActionError(
@@ -1189,12 +1210,12 @@ export function CalendarView({
             </button>
             <button
               type="button"
-              onClick={() => setShowTransfer(true)}
-              disabled={loading || Boolean(loadError)}
+              onClick={prepareTransfer}
+              disabled={preparing || loading || Boolean(loadError)}
               className="focus-ring inline-flex items-center gap-1 rounded-lg border border-accent-line bg-accent-soft px-2.5 py-1.5 text-xs font-medium text-accent-strong hover:bg-accent-soft/70 disabled:opacity-50"
             >
               <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-              导出到手机
+              {preparing ? '整理群名…' : '导出到手机'}
             </button>
             {hasTimetable && <button type="button" className="focus-ring rounded-lg border border-line px-3 py-1.5 text-xs hover:bg-canvas"
               onClick={() => {setShowImport(!showImport); setActionError(null); setNotice(null);}}>
@@ -1205,9 +1226,9 @@ export function CalendarView({
         <p className="mt-2 text-[11px] text-muted">
           在手机端扫码即可离线导入课表与待办，也可下载 JSON 文件。
         </p>
-        {showTransfer && (
-          <TransferQr timetable={timetable} tasks={tasks} onClose={() => setShowTransfer(false)}
-            onDownload={() => { setShowTransfer(false); handleExportMobile(); }} />
+        {transfer && (
+          <TransferQr groups={transfer} timetable={timetable} tasks={tasks} onClose={() => setTransfer(undefined)}
+            onDownload={() => { setTransfer(undefined); handleExportMobile(); }} />
         )}
 
         {(!hasTimetable || showImport) && <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl bg-canvas px-3 py-2">

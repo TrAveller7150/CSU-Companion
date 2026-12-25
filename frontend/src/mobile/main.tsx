@@ -605,7 +605,7 @@ function PreviewSheet({
             </div>
           </div>
 
-          <p className="preview-hint">确认后将保存到本机，仅保存在当前设备，离线可用。</p>
+          <p className="preview-hint">{snapshot.groups && `含微信 ${snapshot.groups.wx.length} 个、QQ ${snapshot.groups.qq.length} 个群名，导入后可在「群通知」勾选。`}仅保存在本机。</p>
 
           {error ? (
             <div className="inline-error" role="alert">
@@ -858,7 +858,7 @@ export function App() {
 
   return (
     <div className={`app-shell ${snapshot || tab === 'notices' ? '' : 'onboarding-shell'}`}>
-      {tab === 'notices' && <NoticeTest onBack={() => setTab('schedule')} />}
+      {tab === 'notices' && <NoticeTest groups={snapshot?.groups} onBack={() => setTab('schedule')} />}
       {snapshot ? (
         <>
           {tab !== 'notices' && <>

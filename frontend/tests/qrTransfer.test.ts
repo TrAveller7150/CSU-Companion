@@ -50,6 +50,7 @@ async function framesForBytes(data: Uint8Array): Promise<string[]> {
 describe('二维码离线传输', () => {
   it('实际轮播码带白边渲染后，可以用手机端解码器乱序收齐', async () => {
     const sample = makeSnapshot(16);
+    sample.groups = { wx: ['实验课群'], qq: ['班群', '课程群'] };
     const frames = await makeFrames(JSON.stringify(sample));
     expect(frames.length).toBeGreaterThan(1);
     const collector = new FrameCollector();

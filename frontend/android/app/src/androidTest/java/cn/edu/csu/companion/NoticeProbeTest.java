@@ -26,6 +26,36 @@ public class NoticeProbeTest {
         return n;
     }
 
+    @Test public void sharedChannelsAndReusedShortcutsAreNotIndependent() throws Exception {
+        NoticeChannels info = new NoticeChannels();
+        assertFalse(info.observe("甲", "general", null, false, false));
+        assertNull(info.settingsChannel("甲"));
+        assertTrue(info.observe("乙", "specific", "s1", true, true));
+        assertEquals("specific", info.settingsChannel("乙"));
+        assertFalse(info.observe(null, "specific", "s2", false, false));
+        assertNull(info.settingsChannel("乙"));
+        assertFalse(info.observe(null, "general", "s1", false, false));
+        assertFalse(info.observe("乙", "specific", "s1", true, true));
+        assertFalse(info.observe("甲", "general", "s1", true, false));
+        assertTrue(info.details().toString().contains("\"shared\":true"));
+    }
+
+    @Test public void groupOnlyDismissalRequiresExplicitEvidence() throws Exception {
+        NoticeProbe.start(prefs, "甲群\n乙群", "");
+        Notification n = notice("乙群", "同学：文字");
+        assertEquals("乙群", NoticeProbe.record(prefs, "com.tencent.mm", n, 2));
+        assertFalse(NoticeProbe.groupEvidence(n, "乙群"));
+        n.extras.putCharSequence(Notification.EXTRA_CONVERSATION_TITLE, "乙群");
+        n.extras.putBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, true);
+        assertTrue(NoticeProbe.groupEvidence(n, "乙群"));
+        assertFalse(NoticeProbe.groupEvidence(n, "甲群"));
+        n.flags = Notification.FLAG_GROUP_SUMMARY;
+        assertFalse(NoticeProbe.groupEvidence(n, "乙群"));
+        assertNull(NoticeProbe.record(prefs, "com.tencent.mm", n, 3));
+        assertNull(NoticeProbe.record(prefs, "com.tencent.mm", notice("朋友", "私聊"), 4));
+        assertFalse(prefs.getAll().toString().contains("私聊"));
+    }
+
     @Test public void disabledAndUnrelatedNotificationsNeverStoreContent() throws Exception {
         Notification n = notice("课程群", "private-secret");
         NoticeProbe.record(prefs, "com.tencent.mm", n, 1);

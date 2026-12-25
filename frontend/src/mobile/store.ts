@@ -1,4 +1,11 @@
+export type GroupNames = { wx: string[]; qq: string[] };
+
+export function cleanNames(names: string[]) {
+  return [...new Set(names.map(n => n.trim()).filter(n => n && n.length <= 100 && !/[\r\n\0]/.test(n)))];
+}
+
 export type Snapshot = {
+  groups?: GroupNames;
   format: 'csu-companion';
   version: 1;
   semester: string;
@@ -65,7 +72,19 @@ function isoUtcMillis(value: unknown, label: string): number {
 
 function validateSnapshot(value: unknown): Snapshot {
   if (!isRecord(value)) throw new Error('快照必须是对象');
-  assertExactKeys(value, ROOT_KEYS, '快照');
+  assertExactKeys(value, 'groups' in value ? [...ROOT_KEYS, 'groups'] : ROOT_KEYS, '快照');
+  let groups: GroupNames | undefined;
+  if ('groups' in value) {
+    const g = value.groups;
+    if (!isRecord(g)) throw new Error('群名列表无效');
+    assertExactKeys(g, ['wx', 'qq'], '群名列表');
+    function names(input: unknown) {
+      if (!Array.isArray(input) || !input.every(n => typeof n === 'string') ||
+          cleanNames(input).length !== input.length) throw new Error('群名无效或重复');
+      return cleanNames(input);
+    }
+    groups = { wx: names(g.wx), qq: names(g.qq) };
+  }
   if (value.format !== 'csu-companion') throw new Error('快照 format 必须为 csu-companion');
   if (value.version !== 1) throw new Error('快照 version 必须为 1');
   const { semester, firstMonday, exportedAt } = value;
@@ -108,7 +127,7 @@ function validateSnapshot(value: unknown): Snapshot {
     if (typeof done !== 'boolean') throw new Error(`${label}的 done 必须是布尔值`);
     return { id, kind: kind as Task['kind'], course, title, deadline, done };
   });
-  return { format: 'csu-companion', version: 1, semester, firstMonday, exportedAt, lessons, tasks };
+  return { format: 'csu-companion', version: 1, semester, firstMonday, exportedAt, lessons, tasks, ...(groups && { groups }) };
 }
 
 function parseEnvelope(raw: string | null): StoreEnvelope | null {

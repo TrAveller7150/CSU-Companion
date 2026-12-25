@@ -40,13 +40,20 @@
 .probe-card li + li { margin-top: 6px; }
 .probe-card [role=alert] { color: var(--danger); }
 .probe-card label { margin-top: 10px; justify-content: space-between; }
-.probe-card input {
-  width: 83%;
+.probe-picker { margin: 14px 0; }
+.probe-picker textarea {
+  font: inherit;
+  margin-top: 8px;
+  resize: vertical;
+  width: 100%;
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 10px;
   font-size: 16px;
 }
+.probe-picker label, .probe-card .probe-dismiss { justify-content: flex-start; min-height: 36px; }
+.probe-card input[type=checkbox] { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--accent); }
+.probe-card .probe-dismiss { color: var(--warn); font-weight: 600; }
 .probe-link { width: 100%; }
 .probe-actions { margin-top: 14px; flex-wrap: wrap; }
 .probe-actions button { flex: 1; white-space: nowrap; }
