@@ -35,7 +35,7 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
     checking.current = false;
     if (!result.ok) { setQqState('error'); setError(result.error); return; }
     if (result.data.online) { setPhase('school'); return; }
-    if (result.data.installed === false) setError('未找到 NapCat，请检查安装后重新检测。');
+    if (result.data.installed === false) setError('未连接到本机 OneBot。请先在 NapCat 登录 QQ，检查 HTTP 端口 13001 和访问令牌，再点重新检测。');
     else if (launch && !result.data.started) setError('未能启动 NapCat，请重试。');
     setQqState(result.data.started || polling ? 'waiting' : 'offline');
   }, [token]);
@@ -100,8 +100,8 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
             <div className="brand-gradient brand-glow flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white"><GraduationCap size={22} aria-hidden="true" /></div>
             <div><p className="text-sm font-semibold tracking-tight text-ink">CSU Companion</p><p className="text-xs text-muted">首次启动引导</p></div>
           </header>
-          <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">完成五步，开始使用</h1>
-          <p className="mt-2 text-sm leading-6 text-ink-soft">连接 QQ、同步教务、配置模型，再选择要分析的 QQ 群和微信群。</p>
+          <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">完成四步，开始使用</h1>
+          <p className="mt-2 text-sm leading-6 text-ink-soft">连接 QQ、同步教务、配置模型，再选择要分析的 QQ 群。微信可跳过。</p>
           <ol aria-label="首次启动步骤" className="mt-6 grid grid-cols-4 gap-1 rounded-2xl bg-canvas p-1">
             {[{ n: 1, label: '登录 QQ' }, { n: 2, label: '同步教务' }, { n: 3, label: '配置模型' }, { n: 4, label: '同步群聊' }].map(({ n, label }) => (
               <li key={n} aria-current={step === n ? 'step' : undefined} className={`flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-xs font-medium ${step === n ? 'bg-white text-ink shadow-sm' : step > n ? 'bg-white text-good' : 'text-muted'}`}>
