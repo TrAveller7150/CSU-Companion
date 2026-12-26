@@ -4,6 +4,7 @@ cd /d "%~dp0"
 set "PYEXE=%~dp0.venv\Scripts\python.exe"
 if not exist "%PYEXE%" set "PYEXE=%~dp0..\tools\nh-venv\Scripts\python.exe"
 if not exist "%PYEXE%" set "PYEXE=python"
+if exist "%~dp0.deps\notice-hub" set "PYTHONPATH=%~dp0.deps\notice-hub"
 "%PYEXE%" -B -m unittest discover -s tests || goto fail
 "%PYEXE%" -B poc\test_notice_export.py || goto fail
 cd backend

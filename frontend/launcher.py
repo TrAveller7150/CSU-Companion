@@ -378,8 +378,23 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
     def do_HEAD(self) -> None:
         self._handle_request(include_body=False)
 
+    def _read_body(self, length: int) -> bytes:
+        self._body_read = True
+        return self.rfile.read(length)
+
     def do_POST(self) -> None:
+        self._body_read = False
         self._handle_request(include_body=True)
+        # On Windows, closing with an unread POST can reset the connection
+        # before the client receives an early rejection (e.g. 404 or 415).
+        if not self._body_read and self.close_connection and os.name == "nt":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if 0 < length <= MAX_API_BODY_BYTES:
+                    self.connection.settimeout(0.1)
+                    self.rfile.read1(length)
+            except (OSError, ValueError):
+                pass
 
     def do_PUT(self) -> None:
         self._handle_request(include_body=False)
@@ -578,7 +593,7 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
                 self._api_error(413, "payload_too_large", "请求内容超过长度上限。")
                 return
             try:
-                raw = self.rfile.read(length)
+                raw = self._read_body(length)
             except OSError:
                 self._api_error(400, "invalid_request", "无法读取请求内容。")
                 return
@@ -666,7 +681,7 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
                 self._api_error(413, "payload_too_large", "插件请求内容超过长度上限。")
                 return
             try:
-                raw = self.rfile.read(length)
+                raw = self._read_body(length)
             except OSError:
                 self._api_error(400, "invalid_request", "无法读取请求内容。")
                 return
@@ -736,7 +751,7 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
             self._send_json(413, {"error": "payload_too_large"})
             return
         try:
-            raw = self.rfile.read(length)
+            raw = self._read_body(length)
         except OSError:
             self._send_json(400, {"error": "invalid_request"})
             return
