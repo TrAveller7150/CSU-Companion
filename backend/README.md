@@ -14,14 +14,14 @@
 
 ## 兼容边界
 
-桌面 HTTP 适配器 `launcher.py`、`batch.py`、`adjustments.py`、`school.py` 仍与微信接入代码（`wechat_import.py`、`plugins/wechat/`）一起留在 `frontend/`。旧入口通过 `frontend/academic.py` 引用后端实现。新业务逻辑放在这里，避免在两侧重复维护。微信真实读取/统一保存的当前流程见 `docs/35-微信真实读取接入说明.md`。
+桌面 HTTP 适配器 `launcher.py`、`batch.py`、`adjustments.py`、`school.py` 仍与微信接入代码（`wechat_import.py`、`plugins/wechat/`）一起留在 `frontend/`。新业务逻辑放在这里，避免在两侧重复维护。架构与边界见[设计说明](../docs/architecture.md)。
 
 ## 测试
 
 在 `backend` 目录使用项目 Python 环境运行以下命令。`-t .` 使测试按包加载，能够找到桌面接入层。
 
 ```powershell
-python -B -m unittest discover -s tests -t .
+..\.venv\Scripts\python.exe -B -m unittest discover -s tests -t .
 ```
 
 仓库根目录的 `一键自检.cmd` 同时覆盖后端、桌面接入层与前端。
