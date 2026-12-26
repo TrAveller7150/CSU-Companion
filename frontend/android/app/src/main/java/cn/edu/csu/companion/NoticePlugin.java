@@ -44,7 +44,7 @@ public class NoticePlugin extends Plugin {
             }
             call.resolve(result);
         } catch (JSONException e) {
-            call.reject("记录读取失败，请清空后重新测试");
+            call.reject("记录读取失败，请清空后重试");
         }
     }
 
@@ -75,7 +75,7 @@ public class NoticePlugin extends Plugin {
                     String wx = call.getString("wx", "").trim();
                     String qq = call.getString("qq", "").trim();
                     if (wx.isEmpty() && qq.isEmpty() || !valid(wx) || !valid(qq)) {
-                        call.reject("请填写有效的测试群名");
+                        call.reject("请填写有效的群名");
                         return;
                     }
                     if (!NoticeProbe.arm(prefs, allowed(), wx, qq, call.getBoolean("dismiss", false))) {

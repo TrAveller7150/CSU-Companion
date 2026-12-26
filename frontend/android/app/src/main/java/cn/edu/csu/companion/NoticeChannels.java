@@ -13,7 +13,6 @@ final class NoticeChannels {
     private final Map<String, String> shortcutOwners = new HashMap<>();
     private final Map<String, String> shortcuts = new HashMap<>();
     private final Map<String, String> dedicated = new HashMap<>();
-    private final Map<String, Integer> attempts = new HashMap<>();
     private final Map<String, String> owners = new HashMap<>();
 
     static synchronized NoticeChannels forApp(String key) {
@@ -54,10 +53,6 @@ final class NoticeChannels {
         return group.equals(shortcutOwners.get(shortcuts.get(group)));
     }
 
-    synchronized void requested(String group) {
-        attempts.put(group, attempts.containsKey(group) ? attempts.get(group) + 1 : 1);
-    }
-
     synchronized JSONArray details() throws JSONException {
         JSONArray out = new JSONArray();
         for (String group : channels.keySet()) {
@@ -65,8 +60,7 @@ final class NoticeChannels {
             out.put(new JSONObject().put("name", group)
                 .put("shared", !group.equals(owners.get(channel)))
                 .put("dedicated", settingsChannel(group) != null)
-                .put("verified", verified(group))
-                .put("attempts", attempts.containsKey(group) ? attempts.get(group) : 0));
+                .put("verified", verified(group)));
         }
         return out;
     }

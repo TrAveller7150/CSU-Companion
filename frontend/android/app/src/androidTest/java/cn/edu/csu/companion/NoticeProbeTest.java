@@ -75,8 +75,8 @@ public class NoticeProbeTest {
         NoticeProbe.record(prefs, "other.package", n, 3);
         NoticeProbe.record(prefs, "com.tencent.mm", notice("课程群2", "private-secret"), 4);
         assertFalse(prefs.getAll().toString().contains("private-secret"));
-        assertEquals(1, NoticeProbe.report(prefs, "wx").getInt("posts"));
-        assertEquals(0, NoticeProbe.report(prefs, "qq").getInt("posts"));
+        assertFalse(NoticeProbe.report(prefs, "wx").has("posts"));
+        assertFalse(NoticeProbe.report(prefs, "qq").has("posts"));
     }
 
     @Test public void silentUpdatesDeduplicateAndRetainChangedText() throws Exception {
@@ -87,11 +87,12 @@ public class NoticeProbeTest {
         NoticeProbe.record(prefs, "com.tencent.mm", n, 101);
         NoticeProbe.record(prefs, "com.tencent.mm", notice("课程群", "地点改为404"), 102);
         JSONObject r = NoticeProbe.report(prefs, "wx");
-        assertEquals(3, r.getInt("matched"));
-        assertEquals(2, r.getInt("readable"));
+        assertFalse(r.has("matched"));
+        assertFalse(r.has("readable"));
+        assertEquals(2, r.getJSONArray("samples").length());
         assertTrue(r.getJSONArray("samples").toString().contains("404"));
         NoticeProbe.clear(prefs);
-        assertEquals(0, NoticeProbe.report(prefs, "wx").getInt("posts"));
+        assertFalse(NoticeProbe.report(prefs, "wx").has("posts"));
         assertFalse(prefs.getAll().toString().contains("404"));
     }
 
@@ -103,9 +104,9 @@ public class NoticeProbeTest {
         NoticeProbe.record(prefs, "com.tencent.mobileqq", notice("测试群", "你收到了一条消息"), 2);
         NoticeProbe.record(prefs, "com.tencent.mobileqq", notice("测试群", null), 3);
         JSONObject r = NoticeProbe.report(prefs, "qq");
-        assertEquals(3, r.getInt("posts"));
-        assertEquals(1, r.getInt("summary"));
-        assertEquals(0, r.getInt("readable"));
+        assertFalse(r.has("posts"));
+        assertFalse(r.has("summary"));
+        assertEquals(0, r.getJSONArray("samples").length());
         assertFalse(prefs.getAll().toString().contains("other-private"));
     }
 
@@ -121,12 +122,15 @@ public class NoticeProbeTest {
         n.extras.putParcelableArray(Notification.EXTRA_MESSAGES, new Bundle[]{one});
         NoticeProbe.record(prefs, "com.tencent.mobileqq", n, 103);
         n.extras.putParcelableArray(Notification.EXTRA_MESSAGES, new Bundle[]{one, two});
-        NoticeProbe.record(prefs, "com.tencent.mobileqq", n, 104);
+        org.json.JSONArray added = new org.json.JSONArray();
+        NoticeProbe.record(prefs, "com.tencent.mobileqq", n, 104, added);
+        assertEquals(1, added.length());
+        assertEquals("考试", added.getJSONObject(0).getString("text"));
         NoticeProbe.stop(prefs);
         NoticeProbe.record(prefs, "com.tencent.mobileqq", notice("测试群", "private-secret"), 105);
-        assertEquals(2, NoticeProbe.report(prefs, "qq").getInt("readable"));
+        assertEquals(2, NoticeProbe.report(prefs, "qq").getJSONArray("samples").length());
         assertFalse(prefs.getAll().toString().contains("private-secret"));
         NoticeProbe.start(prefs, "另一个群", "");
-        assertEquals(0, NoticeProbe.report(prefs, "qq").getInt("readable"));
+        assertEquals(0, NoticeProbe.report(prefs, "qq").getJSONArray("samples").length());
     }
 }

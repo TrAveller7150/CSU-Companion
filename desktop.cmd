@@ -4,12 +4,13 @@ title CSU Companion
 cd /d "%~dp0frontend"
 if not exist "dist\index.html" (
   echo [CSU Companion] frontend\dist is missing.
-  echo Run "npm install" and "npm run build" in the frontend folder first.
+  echo Run "npm ci" and "npm run build" in the frontend folder first.
   echo.
   pause
   exit /b 1
 )
-set "PYEXE=%~dp0..\tools\nh-venv\Scripts\python.exe"
+set "PYEXE=%~dp0.venv\Scripts\python.exe"
+if not exist "%PYEXE%" set "PYEXE=%~dp0..\tools\nh-venv\Scripts\python.exe"
 if exist "%PYEXE%" (
   "%PYEXE%" "..\backend\desktop.py"
 ) else (

@@ -8,3 +8,11 @@ dist/
 target/
 exports/
 *.log
+.venv/
+.deps/
+*.apk
+*.jks
+*.keystore
+*.jsonl
+*.xls
+*.xlsx

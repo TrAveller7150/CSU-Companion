@@ -29,7 +29,7 @@ import { QrScan } from './QrScan';
 import { AiPanel } from './AiPanel';
 import { project } from './mobileAgent';
 import { type Decision } from './phoneAi';
-import { NoticeTest } from './NoticeTest';
+import { GroupNotifications } from './GroupNotifications';
 import './mobile.css';
 
 type Lesson = Snapshot['lessons'][number];
@@ -908,7 +908,7 @@ export function App() {
 
   return (
     <div className={`app-shell ${snapshot || tab === 'notices' ? '' : 'onboarding-shell'}`}>
-      {tab === 'notices' && <NoticeTest groups={snapshot?.groups} onBack={() => setTab('schedule')} />}
+      {tab === 'notices' && <GroupNotifications groups={snapshot?.groups} onBack={() => setTab('schedule')} />}
       {snapshot ? (
         <>
           <AiPanel key={snapshot.semester+snapshot.firstMonday} snapshot={snapshot} onSave={setSnapshot}
@@ -1172,9 +1172,6 @@ export function App() {
       ) : (
         tab !== 'notices' && <>
           <Onboarding importing={importing} error={importError} onPick={openFilePicker} onScan={openScanner} />
-          <button className="probe-entry" type="button" onClick={() => setTab('notices')}>
-            <Bell size={16} /> 测试微信和 QQ 群通知
-          </button>
         </>
       )}
 

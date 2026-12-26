@@ -32,7 +32,7 @@
 
         <service
             android:name=".NoticeListener"
-            android:label="中南学业助手 · 群通知测试"
+            android:label="中南学业助手 · 群通知监听"
             android:exported="false"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>

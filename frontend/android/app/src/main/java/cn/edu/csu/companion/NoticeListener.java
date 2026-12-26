@@ -34,13 +34,9 @@ public class NoticeListener extends NotificationListenerService {
             Notification n = sbn.getNotification();
             synchronized (NoticeProbe.class) {
                 if (!store.getBoolean("running", false) || sbn.getPostTime() < store.getLong("since", 0)) return;
-                int before = NoticeProbe.report(store, key).getInt("readable");
-                String group = NoticeProbe.record(store, pkg, n, sbn.getPostTime());
-                if (group != null) {
-                    org.json.JSONObject report = NoticeProbe.report(store, key);
-                    int added = report.getInt("readable") - before;
-                    if (added > 0) AnalysisJob.collect(this, key, group, report.getJSONArray("samples"), added);
-                }
+                org.json.JSONArray added = new org.json.JSONArray();
+                String group = NoticeProbe.record(store, pkg, n, sbn.getPostTime(), added);
+                if (group != null && added.length() > 0) AnalysisJob.collect(this, key, group, added, added.length());
                 if (Build.VERSION.SDK_INT < 26 || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
                 Ranking rank = new Ranking();
                 NotificationChannel channel = getCurrentRanking().getRanking(sbn.getKey(), rank) ? rank.getChannel() : null;
@@ -60,7 +56,6 @@ public class NoticeListener extends NotificationListenerService {
                     || !shortcut.equals(current.getNotification().getShortcutId())
                     || !NoticeProbe.groupEvidence(current.getNotification(), group)) return;
                 cancelNotification(sbn.getKey());
-                info.requested(group);
             }
         } catch (JSONException | RuntimeException e) {
             // Malformed third-party extras must never expose private text in logs.

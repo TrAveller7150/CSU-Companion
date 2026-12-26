@@ -8,7 +8,7 @@
 import type { ImportFile } from '../domain/workspace';
 
 export const PRIMARY_SNAPSHOT_NAME = 'CSU-class-7d.json';
-export const FALLBACK_SNAPSHOT_NAME = 'Suki-24h-history.json';
+export const FALLBACK_SNAPSHOT_NAME = 'group-history.json';
 export const SNAPSHOT_KIND = 'csu-companion-snapshot';
 export const SNAPSHOT_ROUTE_PREFIX = '/__snapshot/';
 export const MAX_IMPORT_BYTES = 32 * 1024 * 1024;

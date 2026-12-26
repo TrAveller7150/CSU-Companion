@@ -1,7 +1,8 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set "PYEXE=%~dp0..\tools\nh-venv\Scripts\python.exe"
+set "PYEXE=%~dp0.venv\Scripts\python.exe"
+if not exist "%PYEXE%" set "PYEXE=%~dp0..\tools\nh-venv\Scripts\python.exe"
 if not exist "%PYEXE%" set "PYEXE=python"
 "%PYEXE%" -B -m unittest discover -s tests || goto fail
 "%PYEXE%" -B poc\test_notice_export.py || goto fail

@@ -36,7 +36,7 @@ import qq_sync  # noqa: E402
 from plugins import PluginError, load_builtin_plugins  # noqa: E402
 
 PRIMARY_SNAPSHOT_NAME = "CSU-class-7d.json"
-FALLBACK_SNAPSHOT_NAME = "Suki-24h-history.json"
+FALLBACK_SNAPSHOT_NAME = "group-history.json"
 SNAPSHOT_KIND = "csu-companion-snapshot"
 SNAPSHOT_ROUTE_PREFIX = "/__snapshot/"
 MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024

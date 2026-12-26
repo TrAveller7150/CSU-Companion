@@ -11,7 +11,9 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/notice-hub"))
+root = Path(__file__).resolve().parents[1]
+dependency = root / ".deps" / "notice-hub"
+sys.path.insert(0, str(dependency if dependency.is_dir() else root.parent / "tools/notice-hub"))
 from noticehub.application.history import backfill_range
 from noticehub.adapters.qq.onebot import flatten_message
 from noticehub.ingest.catchup import NapCatClient

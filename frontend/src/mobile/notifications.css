@@ -5,7 +5,7 @@
   overflow-wrap: anywhere;
 }
 
-.notice-test header, .probe-card h2, .probe-card label, .probe-actions, .probe-metrics {
+.notice-test header, .probe-card h2, .probe-card label, .probe-actions {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -14,7 +14,7 @@
 .notice-test h1, .probe-card h2 { margin: 0; font-size: 16px; }
 .notice-test h1 { font-size: 19px; flex: 1; }
 .notice-test header span, .probe-card small { color: var(--ink-soft); font-size: 12px; }
-.notice-test button, .probe-entry {
+.notice-test button {
   border: 0;
   background: var(--accent-soft);
   color: var(--accent-strong);
@@ -24,7 +24,6 @@
   font-weight: 600;
   font-size: 14px;
 }
-.probe-entry { margin: 0 auto 24px; padding-inline: 20px; }
 .notice-test header button { background: transparent; display: grid; place-items: center; }
 .notice-test button:disabled { opacity: .5; }
 .probe-card {
@@ -58,15 +57,5 @@
 .probe-actions { margin-top: 14px; flex-wrap: wrap; }
 .probe-actions button { flex: 1; white-space: nowrap; }
 .probe-actions .probe-start { background: var(--accent); color: white; }
-.probe-metrics { margin-top: 12px; }
-.probe-metrics span {
-  flex: 1;
-  border-radius: 10px;
-  background: var(--canvas);
-  text-align: center;
-  font-size: 12px;
-  padding: 8px 0;
-}
-.probe-metrics b { display: block; font-size: 20px; color: var(--accent-strong); }
 .probe-card summary { padding-top: 12px; color: var(--accent-strong); }
 .probe-sample { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
