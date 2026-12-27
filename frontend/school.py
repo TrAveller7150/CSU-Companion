@@ -131,9 +131,13 @@ class School:
             for row in rows
         ]
 
-    def _save_grades(self, grades):
+    def _save_grades(self, grades, degree=None):
         stamp = datetime.now(timezone.utc).isoformat()
         with closing(self._connect()) as db, db:
+            if degree:
+                snapshot = dict(degree, updated=stamp)
+                db.execute("REPLACE INTO school_meta VALUES('degree', ?)", (json.dumps(snapshot, ensure_ascii=False),))
+            db.execute("REPLACE INTO school_meta VALUES('degree_stale', ?)", ("0" if degree else "1",))
             db.execute("DELETE FROM school_grades")
             db.executemany(
                 "INSERT INTO school_grades "
@@ -180,6 +184,10 @@ class School:
                 with closing(self._connect()) as db:
                     self._verified = bool(db.execute("SELECT 1 FROM school_meta WHERE key='verified'").fetchone())
                 self._initialized = True
+            if action == "school-progress":
+                with closing(self._connect()) as db:
+                    meta = dict(db.execute("SELECT key,value FROM school_meta WHERE key IN ('degree','degree_stale')"))
+                return dict(snapshot=json.loads(meta.get("degree", "null")), stale=meta.get("degree_stale") == "1")
             if action == "school-skip":
                 if self._pending:
                     self._pending = None
@@ -217,7 +225,7 @@ class School:
         try:
             import school_browser as browser
 
-            xls, grades = browser.fetch(self._progress, self.stop, remember=remember)
+            xls, grades, degree = browser.fetch(self._progress, self.stop, remember=remember)
             if self.stop.is_set():
                 with self._lock:
                     self._phase = "idle"
@@ -232,7 +240,7 @@ class School:
                     self._phase = "idle"
                     self._message = ""
                     return
-                self._finish_sync(parsed, cleaned_grades)
+                self._finish_sync(parsed, cleaned_grades, degree)
         except Exception as exc:
             school_error = getattr(browser, "SchoolError", None)
             if (
@@ -255,15 +263,20 @@ class School:
             with self._lock:
                 self._running = False
 
-    def _finish_sync(self, parsed, grades):
+    def _finish_sync(self, parsed, grades, degree=None):
         semester = parsed.get("semester", "")
+        if degree and degree.get("semester") != semester:
+            degree = None
         existing, _ = self._read_raw()
         monday = (existing["firstMonday"] if existing and existing["semester"] == semester
                   else _KNOWN_FIRST_MONDAYS.get(semester))
         if grades:
-            self._save_grades(grades)
+            self._save_grades(grades, degree)
             self._grade_note = f" 本次读取 {len(grades)} 条成绩。"
+            self._grade_note += " 学业进度已更新。" if degree else " 学业进度未更新，请稍后重试。"
         else:
+            with closing(self._connect()) as db, db:
+                db.execute("REPLACE INTO school_meta VALUES('degree_stale','1')")
             self._grade_note = " 本次未读取到成绩，已保留本机原有记录。"
         self._finish_onboarding()
         self._pending = dict(parsed, firstMonday=monday)

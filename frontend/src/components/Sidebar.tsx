@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import { ScreenshotImport } from './ScreenshotImport';
 import { StudyQuestions, type StudyContext } from './StudyQuestions';
-import { House, ImagePlus, CalendarDays, Inbox, Layers, MessageSquareText, Plus, Settings2, Sparkles, X } from 'lucide-react';
+import { GraduationCap, House, ImagePlus, CalendarDays, Inbox, Layers, MessageSquareText, Plus, Settings2, Sparkles, X } from 'lucide-react';
 import type { WorkspaceStats } from '../domain/workspace';
 import type { MessageRecord, SourceGroup } from '../domain/types';
 import { cx } from '../lib/cx';
@@ -25,6 +25,8 @@ interface SidebarProps {
   onPending: (count: number) => void;
   calendar: boolean;
   onCalendar: () => void;
+  progress: boolean;
+  onProgress: () => void;
   onTaskSaved: () => void;
   onMessagesSaved: () => void;
   stats: WorkspaceStats;
@@ -61,7 +63,7 @@ interface Status {
 
 export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImport, busy,
   syncVersion, sync, token, messages, groupsOpen, setGroupsOpen, groupName,
-  agentRows, panel, setPanel, home, onHome, onPending, calendar, onCalendar, onTaskSaved, onMessagesSaved }: SidebarProps) {
+  agentRows, panel, setPanel, home, onHome, onPending, calendar, onCalendar, progress, onProgress, onTaskSaved, onMessagesSaved }: SidebarProps) {
   const [visitedWechat, setVisitedWechat] = useState(false);
   const [sourceTab, setSourceTab] = useState<'qq' | 'wechat'>('qq');
   const [status, setStatus] = useState<Status>();
@@ -212,6 +214,8 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
             aria-pressed={calendar} onClick={onCalendar}>
             <CalendarDays size={16} />课表与待办
           </button>
+          <button className={cx(row, progress && 'bg-accent-soft font-medium text-accent-strong')}
+            aria-pressed={progress} onClick={onProgress}><GraduationCap size={17}/>学业进度</button>
           <button className={row} onClick={()=>setPanel('agent')}><Sparkles size={16}/>学业助手</button>
           <button className={row} disabled={!status} onClick={() => setPanel('screenshot')}>
             <ImagePlus size={16} />截图与口头通知
@@ -234,8 +238,8 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
         </div>}
         <h2 className="mb-1 mt-5 px-3 text-xs text-muted">我的群聊</h2>
         {[{ key: 'all', platform:'all', label: '全部来源', count: stats.messageCount }, ...sources.map(s => ({key: s.key, platform:s.platform, label: groupName(s), count: s.messageCount}))].map(s => (
-          <button key={s.key} className={cx(row, !home && !calendar && activeSourceKey === s.key && 'bg-accent-soft font-medium text-accent-strong')}
-            aria-pressed={!home && !calendar && activeSourceKey === s.key} onClick={() => onSelectSource(s.key)} title={s.label}>
+          <button key={s.key} className={cx(row, !home && !calendar && !progress && activeSourceKey === s.key && 'bg-accent-soft font-medium text-accent-strong')}
+            aria-pressed={!home && !calendar && !progress && activeSourceKey === s.key} onClick={() => onSelectSource(s.key)} title={s.label}>
             {s.key === 'all' ? <Layers size={16} /> : <span className={cx('shrink-0 rounded px-1 py-0.5 text-[10px] font-medium', s.platform === 'wechat' ? 'bg-emerald-50 text-emerald-700' : 'bg-blue-50 text-blue-700')}>{s.platform === 'wechat' ? '微信' : 'QQ'}</span>}
             <span className="min-w-0 flex-1 truncate">{s.label}</span><span className="text-xs tabular-nums">{s.count}</span>
           </button>

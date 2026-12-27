@@ -51,7 +51,16 @@ def fetch(progress, stop, remember=False):
                 progress("正在打开学校门户")
                 page = context.pages[0] if context.pages else context.new_page()
                 page.goto(PORTAL_URL, wait_until="domcontentloaded")
-                return sync_portal(context, progress, stop)
+                raw, grades = sync_portal(context, progress, stop)
+                degree = None
+                if grades:
+                    try:
+                        from degree_progress import build_progress
+                        degree = build_progress(**_progress_pages(context, progress, stop))
+                    except Exception:
+                        # 培养方案或选课页面不可用时，仍允许原有课表及成绩同步。
+                        _check_stop(stop)
+                return raw, grades, degree
             finally:
                 _close(context, browser)
     except SchoolError:
@@ -178,6 +187,34 @@ def sync_portal(context, progress, stop):
         _check_stop(stop)
         grades = None
     return raw, grades
+
+
+def _progress_pages(context, progress, stop):
+    def page(path):
+        return next((f for f in _frames(context, JWC_HOST) if urlsplit(f.url).path == "/jsxsd/" + path), None)
+
+    def visit(label, path):
+        _check_stop(stop)
+        progress(f"正在读取{label}。")
+        _wait(context, stop, lambda: _menu(context, label), GRADES_WAIT).click(timeout=15000)
+        return _wait(context, stop, lambda: page(path), GRADES_WAIT)
+
+    def tables(frame):
+        if frame.get_by_text("下一页", exact=True).filter(visible=True).count():
+            raise ValueError("分页数据不完整")
+        return frame.evaluate(_TABLES_JS)
+
+    grades = tables(page("kscj/cjcx_list"))
+    summary = tables(visit("学业进度完成情况", "xxwcqk/xs_xyjdqk.do"))
+    plan = visit("培养管理", "pyfa/pyfazd_query")
+    text = plan.locator("body").inner_text()
+    curriculum = tables(plan)
+    execution = tables(visit("我的执行计划", "pyfa/pyfa_query"))
+    visit("我的选课", "xsxk/xklc_list")
+    selection = visit("选课结果查询", "xsxk/xkjg_list")
+    semester = selection.locator('select[name="xnxq01id"] option:checked').inner_text(timeout=5000).strip()
+    return dict(semester=semester, selection=tables(selection), execution=execution,
+                curriculum=curriculum, text=text, summary=summary, grades=grades)
 
 
 def _export_timetable(context, stop):

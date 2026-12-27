@@ -57,7 +57,7 @@ ACADEMIC_ACTIONS = (
     "timetable",
     "import-timetable",
     "setup-status", "setup-finish", "wechat-sources", "wechat-search", "saved-messages", "image-source", "agent",
-    "school-status", "school-start", "school-skip", "school-apply",
+    "school-status", "school-start", "school-skip", "school-apply", "school-progress",
     *BATCH_ACTIONS, "qq-login", "review-plan", "accept-review",
 )
 

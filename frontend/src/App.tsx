@@ -3,7 +3,7 @@ import { postAcademic } from './components/AcademicPanel';
 import { savedMessages, type SavedGroup } from './domain/workspace';
 import { Setup } from './components/Setup';
 import { Dashboard } from './components/Dashboard';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { CalendarView } from './components/CalendarView';
 import { DetailPanel } from './components/DetailPanel';
@@ -39,7 +39,8 @@ import {
 import type { ImportFile, ImportIssue } from './domain/workspace';
 import { cx } from './lib/cx';
 
-type MobilePane = 'home' | 'sources' | 'messages' | 'detail' | 'calendar';
+const DegreeProgress = lazy(() => import('./components/DegreeProgress').then(m => ({ default: m.DegreeProgress })));
+type MobilePane = 'home' | 'sources' | 'messages' | 'detail' | 'calendar' | 'progress';
 
 type SyncPhase = 'offline' | 'loading' | 'ready' | 'error';
 
@@ -93,13 +94,15 @@ export default function App() {
   const [sourceFilter, setSourceFilter] = useState('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<MobilePane>(() => !launcherToken ? 'sources'
-    : !window.location.hash && window.history.state?.calendar ? 'calendar' : 'home');
+    : !window.location.hash && window.history.state?.calendar ? 'calendar'
+    : !window.location.hash && window.history.state?.progress ? 'progress' : 'home');
   const [panel, setPanel] = useState<'agent' | 'settings' | 'review' | 'screenshot' | null>(null);
   const [revision, setRevision] = useState(0);
   const refreshPlan = useCallback(() => setRevision(n => n + 1), []);
   const home = mobilePane === 'home' && launcherToken !== null;
   const [syncVersion, setSyncVersion] = useState(0);
   const [pendingCount, setPendingCount] = useState(0);
+  const progress = mobilePane === 'progress' && launcherToken !== null;
   const calendar = mobilePane === 'calendar' && launcherToken !== null;
   const [notice, setNotice] = useState<Notice | null>(null);
   const [isImporting, setIsImporting] = useState(false);
@@ -190,10 +193,10 @@ export default function App() {
   // 只保留在当前历史条目，刷新仍可连接，复制地址不会携带令牌。
   useEffect(() => {
     if (launcherToken) {
-      window.history.replaceState({snapshot: 'snapshot=' + launcherToken, calendar}, '',
+      window.history.replaceState({snapshot: 'snapshot=' + launcherToken, calendar, progress}, '',
         window.location.pathname + window.location.search);
     }
-  }, [launcherToken, calendar]);
+  }, [launcherToken, calendar, progress]);
 
   useEffect(() => {
     const token = launcherToken;
@@ -498,6 +501,7 @@ export default function App() {
           panel={panel}
           setPanel={setPanel}
           home={home} onHome={() => setMobilePane('home')} onPending={setPendingCount}
+          progress={progress} onProgress={() => setMobilePane('progress')}
           calendar={calendar}
           onCalendar={() => setMobilePane('calendar')}
           syncVersion={syncVersion}
@@ -526,6 +530,12 @@ export default function App() {
           <Dashboard token={launcherToken} revision={revision} pending={pendingCount}
             onMenu={() => setMobilePane('sources')} onCalendar={() => setMobilePane('calendar')}
             onReview={() => setPanel('review')} />
+        </main>
+      ) : progress ? (
+        <main className="col-span-2 h-full min-h-0 min-w-0 flex-1">
+          <Suspense fallback={<p className="p-6 text-ink-soft">正在打开学业进度…</p>}>
+            <DegreeProgress token={launcherToken} onMenu={() => setMobilePane('sources')}/>
+          </Suspense>
         </main>
       ) : calendar ? (
         <main className="col-span-2 h-full min-h-0 min-w-0 flex-1">

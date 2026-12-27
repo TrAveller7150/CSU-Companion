@@ -37,7 +37,7 @@ def _fake_fetch(result):
         progress("正在登录")
         if isinstance(result, BaseException):
             raise result
-        return result
+        return (*result, None) if len(result) == 2 else result
 
     module = types.ModuleType("school_browser")
     module.fetch = fetch
@@ -54,6 +54,22 @@ def _wait_done(school, timeout=2.0):
 
 
 class SchoolTest(unittest.TestCase):
+    def test_progress_survives_restart_and_incomplete_sync(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "school.db"
+            school = School(path)
+            self.assertIsNone(school.handle("school-progress")["snapshot"])
+            grades = [dict(semester="2025-2026-1", course="示例课", score="合格", credits="2")]
+            with mock.patch.object(timetable, "parse_timetable_xls", return_value=_parsed()):
+                for degree in ({"earned": 2, "semester": "2026-2027-1"}, {"earned": 3, "semester": "2026-2027-2"}, None):
+                    with _fake_fetch((b"raw", grades, degree)):
+                        school.handle("school-start")
+                        self.assertEqual(_wait_done(school)["phase"], "done")
+                    result = School(path).handle("school-progress")
+                    self.assertEqual(result["stale"], not degree or degree["semester"] != "2026-2027-1")
+                    self.assertEqual(result["snapshot"]["earned"], 2)
+                    self.assertNotIn("score", result["snapshot"])
+
     def test_setup_requires_verified_school_and_online_qq(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "school.db"
@@ -252,9 +268,9 @@ class SchoolTest(unittest.TestCase):
                 started.set()
                 if stop.wait(2):
                     stopped.set()
-                    return b"", None
+                    return b"", None, None
                 release.wait(2)
-                return b"raw", None
+                return b"raw", None, None
 
             module = types.ModuleType("school_browser")
             module.fetch = fetch

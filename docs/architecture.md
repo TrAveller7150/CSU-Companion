@@ -9,6 +9,9 @@
 ```mermaid
 flowchart TD
   Portal[教务网页与 XLS] --> Base[学期课表与成绩]
+  Portal --> Degree[选课结果、执行计划、培养方案、学业进度]
+  Degree --> Credits[学分核对与毕业要求]
+  Base --> Credits
   QQ[QQ OneBot] --> Inbox[同群消息与时间]
   Other[授权导入、截图与口头补充] --> Inbox
   Base --> Context[学期、课程、别名和分工]
@@ -19,6 +22,8 @@ flowchart TD
   Ask --> Context
   Check -->|确认后| DB[(本机 SQLite)]
   Base --> DB
+  Credits --> DB
+  DB --> Progress[桌面学业进度]
   DB --> UI[周课表、待办、优先级与提醒]
   UI -->|分帧二维码或 JSON| Phone[Android 本地日程]
   Notice[所选群的系统通知或手动输入] --> MobileAI[手机独立分析与核实]
@@ -32,6 +37,7 @@ flowchart TD
 | 环节 | 复用基础 | 项目自行实现 | 代码入口 |
 | --- | --- | --- | --- |
 | 教务 | 学校已有网页、Playwright、xlrd | 复用登录会话，识别学期和表头，映射教学周与节次，保留调整 | [school_browser.py](../backend/school_browser.py)、[timetable.py](../backend/timetable.py) |
+| 学业进度 | 本科生教务的选课、培养和成绩查询页 | 按学期与课程编号核对选课，区分课程总学分和本期计分。保留教务已修总数，单独按有效成绩性质归类，展示培养条款与未核实项 | [degree_progress.py](../backend/degree_progress.py)、[DegreeProgress.tsx](../frontend/src/components/DegreeProgress.tsx) |
 | QQ | OneBot HTTP、Notice Hub 历史采集 | 指定群和范围、历史分页、展开合并转发、重复导入校验 | [qq_sync.py](../backend/qq_sync.py)、[notice_export.py](../poc/notice_export.py) |
 | 图片和文本 | RapidOCR、模型 API | 同群相邻问答、教师与课程匹配、个人分工、原文依据 | [screenshots.py](../backend/screenshots.py)、[memory.py](../backend/memory.py) |
 | 日程 | 模型工具调用 | 先查后改、限定单次、时段冲突检查、确认和撤销 | [工具约定](../shared/agent-tools.json)、[桌面](../backend/agent.py)、[手机](../frontend/src/mobile/mobileAgent.ts) |
