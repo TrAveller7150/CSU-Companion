@@ -2,11 +2,20 @@
 
 把教务课表、群里的临时通知和自己的补充放在一张周课表上。Windows 负责首次导入和集中整理，Android 可以离线查课、管理待办，并在收到新通知后独立分析。
 
-例如，一门课原本连续四周在周五上两节，老师通知改成两个周四下午集中做实验。助手会逐周查找原课，核对新旧课时和其他安排。证据充分时，课表显示两次实验，原课的调整记录和通知原文仍可查看。若老师只说“分两天下午做完”，助手会保留原课，追问具体时间。
+## 下载安装
 
-[安装桌面端](#windows-安装) · [首次使用](#首次使用) · [手机端](#android-使用方法) · [开发与自检](#开发与自检)
+| 平台 | 安装包 | 要求与说明 |
+| --- | --- | --- |
+| Windows | **[下载 Windows v1.6.2（EXE，160 MiB）](https://github.com/TrAveller7150/CSU-Companion/releases/download/v1.6.2/CSU-Companion-Windows-v1.6.2-Setup.exe)** | Windows 10/11 x64。安装程序未做 Windows 代码签名。 |
+| Android | **[下载 Android v1.6.1（APK，4 MiB）](https://github.com/TrAveller7150/CSU-Companion/releases/download/v1.6.2/CSU-Companion-v1.6.1.apk)** | Android 6.0 及以上。已签名的调试版，已在 Android 15 模拟器上验证。 |
+
+**第一次使用请先安装 Windows 版。** 电脑上完成教务登录和群聊同步后，在「课表与待办」选择「导出到手机」，手机点「扫码导入」即可。两端独立编号，安装无需克隆仓库或运行脚本。
+
+[发布说明](https://github.com/TrAveller7150/CSU-Companion/releases/tag/v1.6.2) · [SHA-256 校验文件](https://github.com/TrAveller7150/CSU-Companion/releases/download/v1.6.2/SHA256SUMS.txt) · [首次使用](#首次使用) · [Android 使用方法](#android-使用方法) · [从源码运行](#从源码运行)
 
 ## 可以做什么
+
+例如，一门课原本连续四周在周五上两节，老师通知改成两个周四下午集中做实验。助手会逐周查找原课，核对新旧课时和其他安排。证据充分时，课表显示两次实验，原课的调整记录和通知原文仍可查看。若老师只说“分两天下午做完”，助手会保留原课，追问具体时间。
 
 | 入口 | 用途 |
 | --- | --- |
@@ -19,11 +28,9 @@
 
 ## Windows 安装
 
-### 使用安装包
+适用于 Windows 10/11 x64。准备好 Windows 版 QQ 和 Edge 或 Chrome。下载并双击 [Windows 安装包](https://github.com/TrAveller7150/CSU-Companion/releases/download/v1.6.2/CSU-Companion-Windows-v1.6.2-Setup.exe)，完成安装后从桌面打开 **CSU Companion**。安装包已经包含 Python、编译好的网页、OCR 和 QQ 接入组件，无需安装开发工具或运行脚本。首次登录与远程模型分析需要联网。
 
-适用于 Windows 10/11 x64。准备好 Windows 版 QQ 和 Edge 或 Chrome。如果拿到的是 `CSU-Companion-Windows-v1.6.2-Setup.exe`，双击安装后从桌面打开 **CSU Companion**。安装包已经包含 Python、编译好的网页、OCR 和 QQ 接入组件，无需安装开发工具或运行脚本。首次登录与远程模型分析需要联网。
-
-安装包面向个人非商业使用，按当前 Windows 用户安装。升级前请先从托盘退出旧版。卸载助手会保留本机学业数据、单独安装的 NapCat 和它的配置。安装包不随 Git 克隆下载。只有源码时请看[从源码运行](#从源码运行)。
+安装包面向个人非商业使用，按当前 Windows 用户安装。升级前请先从托盘退出旧版。卸载助手会保留本机学业数据、单独安装的 NapCat 和它的配置。
 
 ## 首次使用
 
@@ -62,14 +69,7 @@ try { & '.\CSU Companion.exe' } finally { Remove-Item Env:CSU_ONEBOT_TOKEN }
 
 ## Android 使用方法
 
-在 Windows 上安装 JDK 21 和 Android SDK 35，设置 `JAVA_HOME`、`ANDROID_HOME`。只构建 Android 时无需安装桌面端。详细步骤见 [Android 构建与排错](frontend/mobile/README.md)。
-
-```powershell
-npm.cmd ci --prefix frontend
-npm.cmd --prefix frontend run apk:debug
-```
-
-生成的调试包位于根目录 `dist/CSU-Companion-v1.6.1.apk`。仓库只提供源码。
+用手机打开 [Android 安装包](https://github.com/TrAveller7150/CSU-Companion/releases/download/v1.6.2/CSU-Companion-v1.6.1.apk)，下载后点击 APK 安装。若提示签名不一致，先保留旧版和手机上的日程，再核对安装包来源。卸载旧版会清除应用内数据。只想自行编译时请看 [Android 构建与排错](frontend/mobile/README.md)。
 
 1. 在电脑「课表与待办」选「导出到手机」，按需携带个人记忆。手机点「扫码导入」，对准轮播二维码，预览后确认。也可传输 JSON 文件。扫码不需要热点或同一局域网。
 2. 导入后可离线查看周课表和完成待办。要使用手机端 AI，请在「学业助手」单独配置密钥。
