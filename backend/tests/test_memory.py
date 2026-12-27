@@ -40,6 +40,21 @@ class MemoryTest(unittest.TestCase):
         questions.organize(self.b)
         return self.b.status()
 
+    def test_first_use_identity_is_term_scoped(self):
+        self.assertEqual(self.b.status()['study']['profile']['number'],5)
+        fields=dict(answer='profile',course='环境工程',year='2025',number='03',alias='环工',term=self.start)
+        for patch in [dict(year='25'),dict(number='0'),dict(number='2503'),dict(course='@x'),dict(alias='全体')]:
+            self.assertIn('error',self.b.handle('study',dict(fields,**patch)))
+        self.assertTrue(self.b.handle('study',fields)['ok'])
+        with closing(self.b.connect()) as db:
+            import agent
+            self.assertEqual(agent.Session(db,'',self.start).table['profile'],
+                             dict(major='环境工程',year=2025,number=3,majorAliases=['环工']))
+            self.assertEqual(memory.table(db)['profile']['major'],'环境工程')
+        self.assertEqual(timetable._timetable(self.path)['profile']['major'],'软件工程')
+        timetable._timetable(self.path,dict(self.table,firstMonday='2028-03-06'))
+        self.assertEqual(self.b.status()['study']['profile']['major'],'软件工程')
+
     def test_course_list_for_exams(self):
         with closing(self.b.connect()) as db:
             context = memory.relevant(db,('a','g'),self.table,'班群','',[dict(text='本周五期末考试')])

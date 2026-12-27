@@ -9,11 +9,39 @@ export type StudyContext = {
 
 const LABELS: Record<string, string> = { needed: '需单独交实验报告', no: '无需单独交实验报告', team: '组员负责', later: '稍后（明天再问）' };
 
+export function ProfileForm({context,submit,label}:{context:StudyContext;submit:(body:Record<string,string>)=>Promise<void>;label:string}) {
+  const [busy,setBusy]=useState(false);
+  const [feedback,setFeedback]=useState('');
+  const p=context.profile;
+  const field='focus-ring mt-1 w-full rounded-lg border border-line bg-white px-2 py-2 text-sm text-ink';
+  return <form className="space-y-3 text-xs text-ink-soft" onSubmit={async e=>{
+    e.preventDefault();
+    if (busy) return;
+    const data=new FormData(e.currentTarget);
+    const value=(k:string)=>String(data.get(k)??'').trim();
+    setBusy(true);setFeedback('');
+    try {
+      await submit({answer:'profile',course:value('major'),year:value('year'),number:value('number'),alias:value('alias')});
+      setFeedback('已保存，之后分析的通知将使用这些信息。');
+    } catch(err) {setFeedback(err instanceof Error ? err.message : '请核对专业、年级和班号。');}
+    finally {setBusy(false);}
+  }}>
+    <div className="grid grid-cols-2 gap-3">
+      <label>专业<input className={field} name="major" required maxLength={50} defaultValue={p?.major}/></label>
+      <label>专业简称（可选）<input className={field} name="alias" maxLength={16} placeholder={p?.majorAliases?.join('、')||'群通知里常用的叫法'}/></label>
+      <label>入学年份<input className={field} name="year" required pattern="20[0-9]{2}" inputMode="numeric" defaultValue={p?.year}/></label>
+      <label>班号<input className={field} name="number" required type="number" min={1} max={99} placeholder="如 03 班填 3" defaultValue={p?.number}/></label>
+    </div>
+    <p className="leading-5">仅用于本学期。分析群消息时，模型会收到这些信息和课名，用于判断适用班级和考场。修改不会更改教务原表。</p>
+    {feedback && <p role="status">{feedback}</p>}
+    <button className="primary-button focus-ring w-full rounded-xl px-3 py-2.5 font-medium text-white disabled:opacity-50" disabled={busy}>{busy?'正在保存…':label}</button>
+  </form>;
+}
+
 export function StudyQuestions({ context, submit, groupName }: { groupName:(g:{accountAlias:string;groupAlias:string})=>string; context: StudyContext; submit: (body: Record<string, string>) => Promise<void> }) {
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const [open, setOpen] = useState(false); const [courseName, setCourseName] = useState('');
   const [aliasName, setAliasName] = useState(''); const lock = useRef(false);
-  const [majorAlias, setMajorAlias] = useState('');
   const course = context.questions[0] ?? '';
 
   async function send(body: Record<string, string>): Promise<boolean> {
@@ -53,20 +81,13 @@ export function StudyQuestions({ context, submit, groupName }: { groupName:(g:{a
           本学期的个人记忆<ChevronDown size={15} className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
         {open && <div className="mt-2 space-y-3 px-1">
+          <ProfileForm key={context.term} context={context} submit={submit} label="保存本学期信息"/>
           {context.profile && <div className="rounded-lg bg-accent-soft p-3 text-xs leading-5 text-accent-strong">
             <p className="font-semibold">{context.profile.major} · {context.profile.year} 级 · {context.profile.number} 班</p>
-            <p>专业和班级来自教务课表。分析通知时会附带这些信息、专业简称和本学期课程名。</p>
             {context.profile.majorAliases?.map(alias=><div key={alias} className="mt-2 flex items-center justify-between">
               <span>{alias}</span>
               <button type="button" className={chip} disabled={busy} onClick={()=>void send({answer:'remove-major-alias',course:context.profile!.major,alias})}>移除简称</button>
             </div>)}
-            <div className="mt-2 flex items-end gap-2">
-              <label className="min-w-0 flex-1">专业简称
-                <input className={input} value={majorAlias} maxLength={16} disabled={busy} placeholder="如群通知中的专业简称" onChange={e=>setMajorAlias(e.target.value)} />
-              </label>
-              <button type="button" className={btn} disabled={busy || !/^[\u4e00-\u9fffA-Za-z]{2,16}$/.test(majorAlias.trim())}
-                onClick={async ()=>{ if (await send({answer:'major-alias',course:context.profile!.major,alias:majorAlias.trim()})) setMajorAlias(''); }}>添加简称</button>
-            </div>
           </div>}
           {context.groups?.map(g=><div key={`${g.accountAlias}/${g.groupAlias}`} className="flex justify-between gap-3 text-xs">
             <span className="truncate text-ink-soft">{groupName(g)}</span><select aria-label={`${groupName(g)} 的课程关联`} className="max-w-[55%] rounded border border-line bg-white px-1 py-1" disabled={busy}

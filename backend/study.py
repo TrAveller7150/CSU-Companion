@@ -9,6 +9,7 @@ from datetime import date, datetime, timedelta
 import academic
 
 SCHEMA = '''
+CREATE TABLE IF NOT EXISTS study_profile(term TEXT PRIMARY KEY, major TEXT, year INTEGER, number INTEGER);
 CREATE TABLE IF NOT EXISTS study_groups(term TEXT, account TEXT, grp TEXT, kind TEXT, course TEXT,
     PRIMARY KEY(term,account,grp));
 CREATE TABLE IF NOT EXISTS study_scope(term TEXT, account TEXT, grp TEXT, course TEXT, day TEXT, label TEXT,
@@ -42,7 +43,9 @@ def aliases(db):
 
 
 def profile(db, table):
-    student = table.get('profile')
+    term = table.get('firstMonday','')
+    saved = db.execute('SELECT major,year,number FROM study_profile WHERE term=?',(term,)).fetchone()
+    student = dict(major=saved[0],year=saved[1],number=saved[2]) if saved else table.get('profile')
     if not student or not all(student.get(k) for k in ('major','year','number')):
         return student
     names = [r[0] for r in db.execute('SELECT alias FROM study_major_aliases WHERE term=? AND major=? ORDER BY alias',
@@ -160,6 +163,11 @@ def context(db):
     return dict(term=start,profile=profile(db,table),courses=courses,groups=groups,scope=scope,questions=questions,answers=answers,aliases=[dict(alias=a,course=c) for a,c in names.items()])
 
 
+def valid_major_alias(course,alias):
+    return (re.fullmatch(r'[\u4e00-\u9fffA-Za-z]{2,16}',alias)
+            and alias not in (course,'全体','所有','全部','同学','学生','专业','年级','班级','组长','班委','大家'))
+
+
 def answer(batch, body):
     course, choice, alias = (body.get(k,'') for k in ('course','answer','alias'))
     if not all(isinstance(v,str) and len(v)<=100 and v.strip()==v for v in (course,choice,alias)) or not course:
@@ -169,7 +177,17 @@ def answer(batch, body):
         if not state or body.get('term',state['term'])!=state['term']:
             return {'error':'version_conflict'}
         start = state['term']
-        if choice=='group' and course in state['courses']+['班群','年级群','其他群']:
+        if choice=='profile':
+            year,number = body.get('year'),body.get('number')
+            if (body.get('term')!=start or not isinstance(year,str) or not isinstance(number,str)
+                    or not re.fullmatch(r'20[0-9]{2}',year) or not re.fullmatch(r'[0-9]{1,2}',number) or not int(number)
+                    or not re.fullmatch(r'[\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9（）()·\- ]{1,49}',course)
+                    or re.search(r'\d{7,}',course) or (alias and not valid_major_alias(course,alias))):
+                return {'error':'invalid_request'}
+            db.execute('REPLACE INTO study_profile VALUES(?,?,?,?)',(start,course,int(year),int(number)))
+            if alias:
+                db.execute('INSERT OR IGNORE INTO study_major_aliases VALUES(?,?,?)',(start,course,alias))
+        elif choice=='group' and course in state['courses']+['班群','年级群','其他群']:
             kind, name = ('指定课程群',course) if course in state['courses'] else ('指定'+course,'')
             changed = db.execute('UPDATE study_groups SET kind=?,course=? WHERE term=? AND account=? AND grp=?',
                                  (kind,name,start,body.get('account'),body.get('group')))
@@ -194,8 +212,7 @@ def answer(batch, body):
                 return {'error':'version_conflict'}
             if choice=='remove-major-alias':
                 db.execute('DELETE FROM study_major_aliases WHERE term=? AND major=? AND alias=?',(start,course,alias))
-            elif (not re.fullmatch(r'[\u4e00-\u9fffA-Za-z]{2,16}',alias) or
-                  alias in (course,'全体','所有','全部','同学','学生','专业','年级','班级','组长','班委','大家')):
+            elif not valid_major_alias(course,alias):
                 return {'error':'invalid_request'}
             else:
                 db.execute('INSERT OR IGNORE INTO study_major_aliases VALUES(?,?,?)',(start,course,alias))

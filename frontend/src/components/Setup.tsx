@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, GraduationCap, Loader2, MessageCircle, RefreshCw } from 'lucide-react';
 import { postAcademic } from './AcademicPanel';
+import { ProfileForm, type StudyContext } from './StudyQuestions';
 import { ModelSettings } from './ModelSettings';
 import { QqSyncPanel, type QqSyncPanelProps } from './QqSyncPanel';
 import { SchoolSync } from './SchoolSync';
 import { WeChatSetupStep } from './WeChatSetupStep';
 
-type Phase = 'boot' | 'bootError' | 'qq' | 'school' | 'model' | 'groups' | 'wechat';
+type Phase = 'boot' | 'bootError' | 'qq' | 'school' | 'profile' | 'model' | 'groups' | 'wechat';
 type QqState = 'checking' | 'offline' | 'launching' | 'waiting' | 'error';
 type QqResult = { online: boolean; installed?: boolean; started?: boolean };
 type Destination = { baseUrl: string; model: string; hasKey: boolean };
@@ -58,6 +59,14 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
     return () => window.clearInterval(timer);
   }, [phase, qqState, checkQQ]);
 
+  const [study,setStudy]=useState<StudyContext>();
+  async function confirmProfile() {
+    setPhase('profile'); setError('');
+    const result=await postAcademic<{study:StudyContext}>(token,'status',{});
+    if(result.ok && result.data.study) setStudy(result.data.study);
+    else setError('未能读取学期信息，请重试。');
+  }
+
   function chooseModel() {
     setPhase('model'); setError('');
   }
@@ -90,7 +99,7 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
   }
 
   const spinner = <Loader2 size={15} className="shrink-0 animate-spin" aria-hidden="true" />;
-  const step = phase === 'wechat' || phase === 'groups' ? 4 : phase === 'model' ? 3 : phase === 'school' ? 2 : 1;
+  const step = phase === 'wechat' || phase === 'groups' ? 5 : phase === 'model' ? 4 : phase === 'profile' ? 3 : phase === 'school' ? 2 : 1;
 
   return (
     <div className="app-shell fixed inset-0 z-50 overflow-y-auto">
@@ -100,10 +109,10 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
             <div className="brand-gradient brand-glow flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white"><GraduationCap size={22} aria-hidden="true" /></div>
             <div><p className="text-sm font-semibold tracking-tight text-ink">CSU Companion</p><p className="text-xs text-muted">首次启动引导</p></div>
           </header>
-          <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">完成四步，开始使用</h1>
-          <p className="mt-2 text-sm leading-6 text-ink-soft">连接 QQ、同步教务、配置模型，再选择要分析的 QQ 群。微信可跳过。</p>
-          <ol aria-label="首次启动步骤" className="mt-6 grid grid-cols-4 gap-1 rounded-2xl bg-canvas p-1">
-            {[{ n: 1, label: '登录 QQ' }, { n: 2, label: '同步教务' }, { n: 3, label: '配置模型' }, { n: 4, label: '同步群聊' }].map(({ n, label }) => (
+          <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">完成五步，开始使用</h1>
+          <p className="mt-2 text-sm leading-6 text-ink-soft">连接 QQ、同步教务、确认个人信息、配置模型，再选择要分析的 QQ 群。微信可跳过。</p>
+          <ol aria-label="首次启动步骤" className="mt-6 grid grid-cols-5 gap-1 rounded-2xl bg-canvas p-1">
+            {[{ n: 1, label: '登录 QQ' }, { n: 2, label: '同步教务' }, { n: 3, label: '个人信息' }, { n: 4, label: '配置模型' }, { n: 5, label: '同步群聊' }].map(({ n, label }) => (
               <li key={n} aria-current={step === n ? 'step' : undefined} className={`flex flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-xs font-medium ${step === n ? 'bg-white text-ink shadow-sm' : step > n ? 'bg-white text-good' : 'text-muted'}`}>
                 <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] ${step > n ? 'bg-good-soft text-good' : step === n ? 'bg-accent-soft text-accent-strong' : 'border border-line bg-white'}`}>{step > n ? <Check size={12} aria-hidden="true" /> : n}</span>
                 <span className="truncate">{label}</span>
@@ -141,9 +150,21 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
             ) : phase === 'school' && (
               <>
                 <p className="text-xs leading-5 text-ink-soft">QQ 已连接。接下来导入本学期课表。</p>
-                <div className="rounded-xl border border-line-soft bg-canvas p-3"><SchoolSync token={token} required onSaved={chooseModel} /></div>
+                <div className="rounded-xl border border-line-soft bg-canvas p-3"><SchoolSync token={token} required onSaved={confirmProfile} /></div>
               </>
             )}
+            {phase === 'profile' && <>
+              <h2 className="text-sm font-semibold">确认本学期信息</h2>
+              {study ? <>
+                <ProfileForm context={study} label="确认并配置模型" submit={async body=>{
+                  const result=await postAcademic(token,'study',{...body,term:study.term});
+                  if(!result.ok) throw new Error('保存失败，请核对专业、简称、入学年份和班号。');
+                  chooseModel();
+                }}/>
+                <details className="text-xs leading-6 text-ink-soft"><summary>教务识别到的课程（{study.courses?.length??0} 门）</summary>{study.courses?.join('、')}</details>
+              </> : error ? <button className={SECONDARY} onClick={()=>void confirmProfile()}>{error}</button> : <div className={STATUS}>{spinner}正在读取教务信息…</div>}
+              <button className={SECONDARY} onClick={chooseModel}>稍后在个人记忆中核对</button>
+            </>}
             {phase === 'model' && (
               <>
                 <p className="text-xs leading-5 text-ink-soft">填写 DeepSeek API Key，验证通过后即可导入群聊。也可选择其他模型。</p>

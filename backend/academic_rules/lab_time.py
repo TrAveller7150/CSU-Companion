@@ -59,6 +59,44 @@ _PERIOD = re.compile(
 )
 
 
+def dated(text, first, courses):
+    """Resolve parallel sections only against an exact, unique regular lesson on each date."""
+    if '实验' not in text or re.search(r'取消|暂停|另行|改期|推迟|任选|合并|连续|暂定|分组|[?？]|提交|报告|补课|[班组]|如果|可能',text):
+        return []
+    names = {c['course'] for c in courses if c['course'] and c['course'] in text}
+    if len(names)!=1:
+        return []
+    course = names.pop()
+    result = []
+    for line in text.splitlines():
+        if not re.search(r'\d+月\d+日',line):
+            if re.search(r'\d+节',line):
+                return []
+            continue
+        pattern = r'(?:本?周|星期)([一二三四五六日天])[（(](\d{1,2})月(\d{1,2})日[）)]'
+        match = re.search(pattern,line)
+        spans = [(int(a),int(b)) for a,b in re.findall(r'(\d{1,2})[-–—至](\d{1,2})节',line)]
+        room = re.search(r'实验地点[：:]\s*([^。；\n]{1,60})[。；]?\s*$',line)
+        if not match or not spans or not room or len(re.findall(r'\d+月\d+日',line))!=1:
+            return []
+        try:
+            day = first.replace(year=first.year+int(int(match[2])<first.month),month=int(match[2]),day=int(match[3]))
+        except ValueError:
+            return []
+        week = (day-first).days//7+1
+        if not 1<=week<=26 or day.weekday()!='一二三四五六日'.index(match[1].replace('天','日')):
+            return []
+        lessons = [c for c in courses if c.get('dayOfWeek')==day.isoweekday()%7 and week in c.get('weeks',[])]
+        own = [(c['periodStart'],c['periodEnd']) for c in lessons if c['course']==course]
+        if len(own)!=1 or own[0] not in spans or any(not 1<=a<=b<=10 for a,b in spans):
+            return []
+        start,end = own[0]
+        if any(c['course']!=course and c['periodStart']<=end and c['periodEnd']>=start for c in lessons):
+            return []
+        result.append(dict(date=day.isoformat(),start=start,end=end,course=course,location=room[1].strip()))
+    return result if len(result)>=2 and len({s['date'] for s in result})==len(result) else []
+
+
 def weekly(text, first_monday):
     if not isinstance(text, str) or not isinstance(first_monday, str):
         return []

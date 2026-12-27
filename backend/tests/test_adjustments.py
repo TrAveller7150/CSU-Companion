@@ -38,6 +38,32 @@ class AdjustmentsTest(unittest.TestCase):
         self.assertNotIn('problem',self.b.progress)
         return academic._handle_list({},self.path)['tasks']
 
+    def test_parallel_labs_use_only_our_exact_class_and_each_dates_room(self):
+        self.packages=[]
+        timetable._timetable(self.path,dict(firstMonday='2026-09-07',courses=[
+            dict(course='图形学',weeks=[15],dayOfWeek=5,periodStart=7,periodEnd=8),
+            dict(course='图形学',weeks=[16,17,18],dayOfWeek=1,periodStart=9,periodEnd=10),
+            dict(course='物理',weeks=[16,17,18],dayOfWeek=1,periodStart=5,periodEnd=6)]))
+        self.add('班群',[(18,'《图形学》，实验教学安排如下：\n1、本周五（12月18日）7-8节不在教室上课，为实验课，实验地点：信息楼405、407。\n2、周一（12月21日）5-6节、9-10节不在教室上课，为实验课，实验地点：信息楼405、407、404。\n3、周一（12月28日）5-6节、9-10节不在教室上课，为实验课，实验地点：信息楼404。\n4、周一（1月4日）5-6节、9-10节不在教室上课，为实验课，实验地点：信息楼505。')])
+        self.replay()
+        tasks=self.replay()
+        self.assertEqual(sorted((t['slot']['date'],t['slot']['start'],t['slot']['end'],t['location']) for t in tasks),
+                         [('2026-12-18',7,8,'信息楼405、407'),('2026-12-21',9,10,'信息楼405、407、404'),
+                          ('2026-12-28',9,10,'信息楼404'),('2027-01-04',9,10,'信息楼505')])
+        self.assertTrue(all('课表' in t['requirements'] for t in tasks))
+        self.assertEqual(self.b.status()['pending'],[])
+        self.assertTrue(self.b.handle('undo-auto',dict(id=tasks[0]['id']))['ok'])
+        self.assertEqual(len(self.replay()),3)
+
+    def test_dated_labs_do_not_guess(self):
+        from academic_rules import lab_time
+        from datetime import date
+        text='《图形学》实验课\n周一（12月28日）5-6节、9-10节实验地点：信息楼404。'
+        course=dict(course='图形学',weeks=[17],dayOfWeek=1,periodStart=9,periodEnd=10)
+        for t,others in [(text,[]),(text+'如有变化另行通知',[course]),(text.replace('周一','周二'),[course]),
+                         (text,[course,dict(course,periodStart=5,periodEnd=6)])]:
+            self.assertFalse(lab_time.dated(t,date(2026,9,7),others))
+
     def test_reconcile(self):
         task,=self.replay()
         self.assertEqual(task['course'],'图形学')

@@ -80,6 +80,41 @@ def course_notice(m, images, course, table, first):
                 slot=dict(date=str(sent),start=start,end=end),evidence=image)
 
 
+def parallel_labs(batch,db,m,first,courses):
+    slots = lab_time.dated(m['text'],first,courses)
+    if not slots or not first<=day(m)<first+timedelta(weeks=26):
+        return False
+    pair = key(m)[:2]
+    marker = (*pair,'dated-labs-'+m['id'])
+    if db.execute('SELECT 1 FROM analysis WHERE account=? AND grp=? AND mid=?',marker).fetchone():
+        return True
+    events = []
+    for s in slots:
+        start,end = s['start'],s['end']
+        slot = dict(date=s['date'],start=start,end=end,replaces='')
+        for course,kind,raw in db.execute("SELECT course,kind,p.slot FROM tasks JOIN placements p ON task_id=id WHERE slot IS NOT NULL"):
+            other = json.loads(raw)
+            if other['date']==s['date'] and other['start']<=end and other['end']>=start:
+                if (course,kind,other['start'],other['end'])!=(s['course'],'lab',start,end):
+                    return False
+                break
+        else:
+            events.append(dict(ids=[0],kind='lab',course=s['course'],title='实验课 · '+s['date'],
+                               deadline=s['date'],location=s['location'],slot=slot,high=True,
+                               requirements=f"按通知逐日核对，个人课表对应第{start}–{end}节。机房以当日原文为准。"))
+    if events:
+        inbox.apply(batch,[m],events,audited=True)
+    with db:
+        for rowid,raw in db.execute('SELECT rowid,result FROM analysis WHERE account=? AND grp=? AND result IS NOT NULL',pair).fetchall():
+            item = json.loads(raw)
+            draft = item['draft']
+            if (draft['kind']=='lab' and draft['course']==slots[0]['course'] and item['message']['text']==m['text']
+                    and not item.get('slot') and draft['deadline'][:10] in {s['date'] for s in slots}):
+                db.execute('UPDATE analysis SET result=NULL WHERE rowid=?',(rowid,))
+        db.execute('INSERT OR IGNORE INTO analysis VALUES(?,?,?,NULL)',marker)
+    return True
+
+
 def reconcile(batch,db,table,groups,labels,messages):
     if not table.get('firstMonday') or not messages:
         return
@@ -97,6 +132,9 @@ def reconcile(batch,db,table,groups,labels,messages):
         q = previous.get(pair)
         previous[pair] = m
         kind, course = groups[pair]
+        if parallel_labs(batch,db,m,first,courses):
+            handled.add(key(m))
+            continue
         if kind != '课程群':
             continue
         if m['id'].startswith('ocr-'):

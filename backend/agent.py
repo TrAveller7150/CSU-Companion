@@ -102,8 +102,7 @@ class Session:
         row=db.execute('SELECT content,imported_at FROM timetable WHERE id=1').fetchone()
         require(row,'请先导入教务课表。')
         self.table,self.stamp=json.loads(row[0]),row[1]
-        if self.table.get('profile'):
-            self.table['profile']=study.profile(db,self.table)
+        self.table['profile']=study.profile(db,self.table) or {}
         self.first=date.fromisoformat(self.table['firstMonday'])
         self.names=sorted(set(c['course'] for c in self.table['courses']))
         self.aliases=study.aliases(db)

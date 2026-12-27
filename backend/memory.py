@@ -6,8 +6,9 @@ import study
 
 def table(db):
     data = study.current_table(db)
-    if data.get('profile'):
-        data['profile'] = study.profile(db,data)
+    student = study.profile(db,data)
+    if student:
+        data['profile'] = student
     return data
 
 
