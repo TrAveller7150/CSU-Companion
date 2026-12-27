@@ -562,6 +562,34 @@ def _history_dict(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
+def screenshot_homework(db, *, text=None, draft=None):
+    """Match a screenshot across sources without granting cross-source edits."""
+    sql = """SELECT t.*, COALESCE(p.done, 0) AS done FROM tasks t
+             LEFT JOIN placements p ON p.task_id=t.id
+             WHERE t.kind='homework' AND t.deadline<>''
+             AND t.id NOT IN (SELECT task_id FROM agent_cancelled)"""
+    if draft is None:
+        compact = re.sub(r'\s+', '', text)
+        if not re.search(r'\d{1,2}月\d{1,2}日|\d{4}[-./]\d{1,2}[-./]\d{1,2}', compact):
+            return None
+        rows = db.execute(sql + " AND (t.message_id LIKE 'ocr-%' OR t.account_alias='screenshots')")
+        matches = [row for row in rows if re.sub(r'\s+', '', row['message_text']) == compact]
+    else:
+        if draft['kind'] != 'homework' or not draft['deadline'] or not draft['course']:
+            return None
+
+        def title_key(title):
+            return re.sub(r'^(?:提交|上交|交齐)', '', re.sub(r'\s+', '', title))
+
+        key = title_key(draft['title'])
+        rows = db.execute(sql + ' AND t.course=? AND t.deadline=?', (draft['course'], draft['deadline']))
+        matches = [row for row in rows if key and title_key(row['title']) == key]
+    if len(matches) == 1:
+        row = matches[0]
+        return dict(_task_dict(row), done=bool(row['done']))
+    return None
+
+
 def _find_matches(
     db_path: Any,
     group_alias: str,
@@ -710,6 +738,10 @@ def _handle_save(body: Mapping[str, Any], db_path: Any, *, automatic=False) -> d
                 raise _ApiError("missing_course_or_title")
             try:
                 with connection:
+                    if message["accountAlias"] == "screenshots" and values["kind"] == "homework":
+                        connection.execute("BEGIN IMMEDIATE")
+                        if screenshot_homework(connection, draft=values):
+                            raise _ApiError("screenshot_duplicate")
                     duplicate = connection.execute(
                         """
                         SELECT id FROM tasks

@@ -14,6 +14,11 @@ interface ScreenshotImportProps {
   destination: string;
 }
 
+type ExistingTask = Pick<Review['draft'], 'course' | 'title' | 'deadline' | 'requirements'> & {
+  groupAlias: string;
+  done: boolean;
+};
+
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 const INPUT_CLASS =
   'focus-ring w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-[11.5px] text-ink outline-none transition-colors placeholder:text-muted/70 focus:border-accent-line';
@@ -49,6 +54,7 @@ export function ScreenshotImport({
   const [imageDataUrl, setImageDataUrl] = useState('');
   const [fileName, setFileName] = useState('');
   const [text, setText] = useState('');
+  const [existing, setExisting] = useState<ExistingTask | null>(null);
   const [ocrLoading, setOcrLoading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,6 +133,7 @@ export function ScreenshotImport({
     const { controller, signal } = beginRequest();
     const timeout = window.setTimeout(() => controller.abort(), 40000);
     setOcrLoading(true);
+    setExisting(null);
     setText('');
     setError(null);
     try {
@@ -202,7 +209,7 @@ export function ScreenshotImport({
     setAnalyzing(true);
     setError(null);
     try {
-      const result = await postAcademic<Review>(
+      const result = await postAcademic<Review | { existingTask: ExistingTask }>(
         token,
         'screenshot',
         { text: trimmedText },
@@ -213,7 +220,11 @@ export function ScreenshotImport({
         setError(result.error);
         return;
       }
-      onReview(result.data);
+      if ('existingTask' in result.data) {
+        setExisting(result.data.existingTask);
+      } else {
+        onReview(result.data);
+      }
     } finally {
       finishRequest(controller);
       submitLockRef.current = false;
@@ -292,7 +303,7 @@ export function ScreenshotImport({
         <span className="mb-1 block">通知内容（可直接输入老师的口头通知）</span>
         <textarea
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => { setExisting(null); setText(event.target.value); }}
           rows={7}
           disabled={busy}
           aria-busy={ocrLoading}
@@ -305,6 +316,16 @@ export function ScreenshotImport({
         />
       </label>
 
+      {existing && (
+        <div role="status" className="rounded-lg bg-canvas p-3 text-xs leading-5">
+          <p className="font-medium text-accent-strong">
+            {existing.done ? '这项作业已完成' : '待办中已有这项作业'}，未重复添加
+          </p>
+          <p>{existing.course} · {existing.title}</p>
+          <p className="text-ink-soft">{existing.deadline} 截止 · 来源于{existing.groupAlias}</p>
+          {existing.requirements && <p className="break-words">{existing.requirements}</p>}
+        </div>
+      )}
       {!destinationLabel && (
         <p className="text-xs text-muted">请先在「模型与 API Key」配置模型，仍可识别和编辑文字。</p>
       )}
@@ -312,7 +333,7 @@ export function ScreenshotImport({
         <button
           type="button"
           onClick={() => void handleAnalyze()}
-          disabled={busy || !destinationLabel}
+          disabled={busy || !destinationLabel || !!existing}
           className="primary-button focus-ring inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium text-white disabled:opacity-50"
         >
           {analyzing ? (

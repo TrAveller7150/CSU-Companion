@@ -11,6 +11,40 @@ import timetable
 
 
 class ScheduleTests(unittest.TestCase):
+    def test_screenshot_recognizes_saved_group_image_before_model(self):
+        text = '数据库课程通知，请大家在12月31日前提交实验报告，多份文件合并成一个PDF。'
+        msg = dict(id='ocr-1', accountAlias='qq', groupAlias='class', text=text, sentAt=1797910500)
+        draft = dict(kind='homework', course='数据库', title='提交实验报告', deadline='2026-12-31',
+                     location='', requirements='合并为 PDF')
+        task = academic.handle('save', dict(message=msg, draft=draft), self.db)['task']
+        server = Mock(academic_db_path=self.db)
+        result = screenshots.handle('screenshot', dict(text=text.replace('提交', '提\n交')), server)
+        self.assertEqual(result['existingTask']['id'], task['id'])
+        server.batch.config.assert_not_called()
+        server.batch.config.return_value = dict(baseUrl='https://example.invalid')
+        variant = dict(draft, title='实验报告')
+        with patch.object(academic, '_extract_with_model', return_value=(variant, {})):
+            result = screenshots.handle('screenshot', dict(text='数据库实验报告12月31日截止'), server)
+            self.assertEqual(result['existingTask']['id'], task['id'])
+        uploaded = dict(msg, id='manual', groupAlias='聊天截图', accountAlias='screenshots')
+        self.assertEqual(academic.handle('save', dict(message=uploaded, draft=variant), self.db),
+                         {'error': 'screenshot_duplicate'})
+        self.assertEqual(len(academic.handle('list', {}, self.db)['tasks']), 1)
+
+    def test_screenshot_does_not_merge_distinct_homework(self):
+        msg = dict(id='m1', accountAlias='qq', groupAlias='class', text='交报告', sentAt=1797910500)
+        draft = dict(kind='homework', course='数据库', title='提交实验报告', deadline='2026-12-31',
+                     location='', requirements='')
+        academic.handle('save', dict(message=msg, draft=draft), self.db)
+        server = Mock(academic_db_path=self.db)
+        server.batch.config.return_value = dict(baseUrl='https://example.invalid')
+        for changes in [dict(course='图形学'), dict(title='实验二报告'), dict(deadline='2027-01-03'),
+                        dict(deadline=''), dict(kind='change'), dict(deadline='2026-12-31 16:00')]:
+            variant = dict(dict(draft, title='实验报告'), **changes)
+            with patch.object(academic, '_extract_with_model', return_value=(variant, {})):
+                result = screenshots.handle('screenshot', dict(text='12月31日16:00，请查看通知'), server)
+                self.assertIn('draft', result)
+
     def test_ocr_timeout_and_worker_failure_allow_retry(self):
         import base64
         encoded = base64.b64encode(b'image').decode()

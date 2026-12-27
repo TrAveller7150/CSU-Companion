@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import threading
+from contextlib import closing
 from datetime import date, datetime
 from pathlib import Path
 
@@ -55,6 +56,11 @@ def handle(action, body, server):
         return {"error": "empty_text"}
     try:
         sent = body.get("sentDate")
+        if not sent:
+            with closing(academic._connect(server.academic_db_path)) as db:
+                existing = academic.screenshot_homework(db, text=text)
+            if existing:
+                return {"existingTask": existing}
         now = datetime.now(academic.BEIJING)
         if sent:
             now = datetime.combine(date.fromisoformat(sent), datetime.min.time(), academic.BEIJING)
@@ -83,6 +89,11 @@ def handle(action, body, server):
                 result["draft"]["deadline"] = ""
         if not re.search(r"\d{1,2}[点时]|\d{1,2}[:：]\d{2}", compact):
             result["draft"]["deadline"] = result["draft"]["deadline"][:10]
+        if result['draft']['kind'] == 'homework':
+            with closing(academic._connect(server.academic_db_path)) as db:
+                existing = academic.screenshot_homework(db, draft=result["draft"])
+            if existing:
+                return {"existingTask": existing}
         return dict(result, message=message, key=0)
     except academic._ApiError as e:
         return {"error": e.code}

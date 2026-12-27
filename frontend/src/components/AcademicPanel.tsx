@@ -140,6 +140,7 @@ const ACADEMIC_ERROR_MESSAGES: Record<string, string> = {
   fields_required: '请至少勾选一个要更新的字段。',
   missing_course_or_title: '课程和标题不能为空。',
   duplicate_task: '同群已有相同任务。若是变更，请选择“更新已有任务”并勾选需要修改的字段。',
+  screenshot_duplicate: '这项作业已在待办中，未重复添加。请在课表与待办中查看。',
   task_not_found: '未找到对应任务，请刷新任务列表。',
   invalid_task_id: '任务 ID 无效。',
   version_required: '更新任务需要版本号，请刷新后重试。',
