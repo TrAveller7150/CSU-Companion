@@ -19,27 +19,25 @@
 
 ## Windows 安装
 
-建议使用 Windows 10/11 x64、PowerShell 和 Edge 或 Chrome。先安装 [Git](https://git-scm.com/downloads/win)、[Node.js 24（含 npm）](https://nodejs.org/) 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)，再打开新终端。
+### 使用安装包
 
-```powershell
-git clone https://github.com/TrAveller7150/CSU-Companion.git
-cd CSU-Companion
-.\setup.cmd
-```
+适用于 Windows 10/11 x64。准备好 Windows 版 QQ 和 Edge 或 Chrome。如果拿到的是 `CSU-Companion-Windows-v1.6.2-Setup.exe`，双击安装后从桌面打开 **CSU Companion**。安装包已经包含 Python、编译好的网页、OCR 和 QQ 接入组件，无需安装开发工具或运行脚本。首次登录与远程模型分析需要联网。
 
-初次安装需要联网。脚本会创建 Python 3.13 虚拟环境，安装依赖，检出指定版本的 Notice Hub，构建网页并编译 Windows 启动器。看到 `Ready. Run CSU Companion.exe.` 后，双击根目录的 **CSU Companion.exe**，或在 PowerShell 中运行以下命令。
-
-```powershell
-& '.\CSU Companion.exe'
-```
-
-日常只需打开这个 EXE。它依赖同目录的代码和运行环境，建议创建快捷方式。关闭浏览器后提醒服务仍在运行，双击托盘图标可重新打开。更新代码时先在托盘选择「退出并停止提醒」，再运行 `git pull --ff-only` 和 `.\setup.cmd`。
-
-**只想验证代码**可以在安装后直接运行 `.\一键自检.cmd --no-pause`，无需登录或提供 API Key。完成应用内的首次引导则需要中南大学教务账号、已登录的 NapCat、一个有可读消息的 QQ 群和可用的模型服务。
+安装包面向个人非商业使用，按当前 Windows 用户安装。升级前请先从托盘退出旧版。卸载助手会保留本机学业数据、单独安装的 NapCat 和它的配置。安装包不随 Git 克隆下载。只有源码时请看[从源码运行](#从源码运行)。
 
 ## 首次使用
 
-### 准备 QQ 接口
+首次使用需要中南大学教务账号、至少一个有可读消息的 QQ 群和支持工具调用的模型 API Key。微信步骤可跳过。
+
+### 一键接入 QQ
+
+助手会先检测本机 QQ 接口。若未配置，在第一步点「安装 NapCat 并登录 QQ」。助手会校验并安装随附的第三方组件 NapCat，自动生成随机令牌，接口只监听本机。检测和刷新页面不会自行安装。若提示账号已在线，请先在电脑 QQ 退出该账号，手机保持登录，再扫码确认。无需向群里添加机器人。
+
+已有可用的 NapCat 配置会继续使用。若默认安装目录不完整，程序会保留目录并提示检查。
+
+<details>
+<summary>已单独安装 NapCat 或想手动配置</summary>
+
 
 1. 单独安装 [NapCatQQ](https://github.com/NapNeko/NapCatQQ)，登录自己的 QQ。普通电脑 QQ 占用同一账号时，先处理重复登录提示。无需在课程群内添加机器人。
 2. 在 NapCat 中启用 OneBot 11 **HTTP 服务端**，只监听 `127.0.0.1`，端口填 `13001`，设置非空访问令牌。
@@ -50,9 +48,11 @@ $env:CSU_ONEBOT_TOKEN = [System.Net.NetworkCredential]::new('', (Read-Host 'OneB
 try { & '.\CSU Companion.exe' } finally { Remove-Item Env:CSU_ONEBOT_TOKEN }
 ```
 
+</details>
+
 ### 按引导完成五步
 
-1. **登录 QQ**。检测本机连接。如果已自行启动 NapCat，直接重新检测即可。
+1. **登录 QQ**。按前面的步骤确认登录，连接成功后会自动进入下一步。
 2. **同步教务**。在学校认证窗口登录。助手尝试导入课表并读取成绩、选课和培养方案。若停在融合门户，手动点「本科生教务」。教学周起点会参考[学校校历](https://www.csu.edu.cn/cyxx.htm)，无法核实时请填写第一周的周一。
 3. **个人信息**。核对专业、入学年份和班号，补充群里常用的简称。以后可在「分析结果」修正。
 4. **配置模型**。填写并验证个人 API Key，建议使用支持工具调用的 DeepSeek 模型。远程调用费用由使用者承担。
@@ -79,6 +79,37 @@ npm.cmd --prefix frontend run apk:debug
 
 ## 开发与自检
 
+### 从源码运行
+
+建议使用 Windows 10/11 x64、PowerShell 和 Edge 或 Chrome。先安装 [Git](https://git-scm.com/downloads/win)、[Node.js 24（含 npm）](https://nodejs.org/) 和 [uv](https://docs.astral.sh/uv/getting-started/installation/)，再打开新终端。
+
+```powershell
+git clone https://github.com/TrAveller7150/CSU-Companion.git
+cd CSU-Companion
+.\setup.cmd
+```
+
+初次安装需要联网。脚本会创建 Python 3.13 虚拟环境，安装依赖，检出指定版本的 Notice Hub，构建网页并编译 Windows 启动器。看到 `Ready. Run CSU Companion.exe.` 后，双击根目录的 **CSU Companion.exe**，或在 PowerShell 中运行以下命令。
+
+```powershell
+& '.\CSU Companion.exe'
+```
+
+日常只需打开这个 EXE。它依赖同目录的代码和运行环境，建议创建快捷方式。关闭浏览器后提醒服务仍在运行，双击托盘图标可重新打开。更新代码时先在托盘选择「退出并停止提醒」，再运行 `git pull --ff-only` 和 `.\setup.cmd`。
+
+### 构建 Windows 安装包
+
+完成源码安装后，安装 [Inno Setup 7](https://jrsoftware.org/isdl.php)，将其编译器加入 PATH 或将编译器完整路径作为脚本的第一个参数。请在仓库根目录执行。
+
+```powershell
+$python = uv python find --managed-python 3.13
+& $python backend/windows/package.py
+```
+
+输出位于 `dist/`。打包脚本使用固定提交中的 Notice Hub 模块和原版 NapCat 压缩包。安装目录下的 `licenses/NOTICE.txt` 和 `.deps/notice-hub/` 保留来源、版权及许可文本。
+
+### 项目结构和自检
+
 | 路径 | 内容 |
 | --- | --- |
 | [backend/](backend/README.md) | Python 服务、SQLite、教务同步、学业进度、Agent、课表校验与 Windows 启动器 |
@@ -93,7 +124,7 @@ npm.cmd --prefix frontend run apk:debug
 .\一键自检.cmd --no-pause
 ```
 
-该命令运行消息协议、桌面后端、集成与前端测试，并构建桌面网页。看到 `Self-check PASSED.` 表示通过。测试不覆盖真实账号登录、手机厂商的后台策略或模型服务可用性。
+自检无需真实账号或密钥。该命令运行消息协议、桌面后端、集成与前端测试，并构建桌面网页。看到 `Self-check PASSED.` 表示通过。测试不覆盖真实账号登录、手机厂商的后台策略或模型服务可用性。
 
 | 遇到的问题 | 先检查 |
 | --- | --- |

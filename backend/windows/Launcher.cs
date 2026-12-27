@@ -15,13 +15,15 @@ class Launcher
     {
         Application.EnableVisualStyles();
         string root = AppDomain.CurrentDomain.BaseDirectory;
-        string python = Path.Combine(root, @".venv\Scripts\python.exe");
+        string python = Path.Combine(root, @"runtime\python.exe");
+        bool installed = File.Exists(python);
+        if (!installed) python = Path.Combine(root, @".venv\Scripts\python.exe");
         if (!File.Exists(python))
             python = Path.GetFullPath(Path.Combine(root, @"..\tools\nh-venv\Scripts\python.exe"));
         if (!File.Exists(python) || !File.Exists(Path.Combine(root, @"frontend\dist\index.html"))
             || !File.Exists(Path.Combine(root, @"backend\desktop.py")))
         {
-            MessageBox.Show("请将启动器放在项目根目录，并先运行 setup.cmd 完成安装。", Name);
+            MessageBox.Show(installed ? "安装不完整，请重新安装学业助手。" : "请将启动器放在项目根目录，并先运行 setup.cmd 完成安装。", Name);
             return 1;
         }
         var info = new ProcessStartInfo(python, @"-u ..\backend\desktop.py --tray") {
@@ -29,6 +31,13 @@ class Launcher
             UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
+        if (installed)
+        {
+            info.EnvironmentVariables.Remove("PYTHONHOME");
+            info.EnvironmentVariables.Remove("PYTHONPATH");
+            info.EnvironmentVariables["PYTHONNOUSERSITE"] = "1";
+            info.EnvironmentVariables["PYTHONDONTWRITEBYTECODE"] = "1";
+        }
         info.EnvironmentVariables["PYTHONUTF8"] = "1";
         info.EnvironmentVariables["CSU_TRAY_PIPE"] = "1";
         try
@@ -85,7 +94,7 @@ class Launcher
             MessageBox.Show("无法启动学业助手。\n" + error.Message, Name);
             return 1;
         }
-        MessageBox.Show("学业助手意外停止。请先退出旧版本，再运行 setup.cmd 检查依赖。", Name);
+        MessageBox.Show(installed ? "学业助手意外停止，请重新启动或修复安装。" : "学业助手意外停止。请先退出旧版本，再运行 setup.cmd 检查依赖。", Name);
         return 1;
     }
 }

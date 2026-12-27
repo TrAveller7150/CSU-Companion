@@ -827,7 +827,7 @@ class MessageCenterHandler(BaseHTTPRequestHandler):
             import review
             result = review.handle(action,body,server)
         elif action == 'qq-login':
-            result = qq_login(server.qq_service, body.get('launch') is True)
+            result = qq_login(server.qq_service, body.get('launch') is True, body.get('install') is True)
         elif action in planner.ACTIONS:
             result = planner.handle(action, body, server)
         elif action in BATCH_ACTIONS:
@@ -974,13 +974,18 @@ def create_server(
     return server, token
 
 
-def qq_login(service, launch):
+def qq_login(service, launch, install=False):
     try:
         qq_sync.OneBotClient(service.onebot_port,timeout=2).get_login_info(service._resolve_token())
         return dict(online=True)
     except (qq_sync.SyncError, OSError):
         pass
     path = qq_sync.default_config_path().parent.parent / 'launcher-user.bat'
+    if launch and install and not path.is_file():
+        import qq_install
+        detail = qq_install.install(path.parent)
+        if detail:
+            return dict(online=False, installed=False, detail=detail)
     if launch and path.is_file():
         try:
             os.startfile(str(path))

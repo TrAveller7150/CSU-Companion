@@ -71,16 +71,20 @@ function sortReason(t:Task, item:WeightItem | undefined, today:string): string {
 
 function QqLogin({token}:{token:string}) {
   const [state,setState] = useState('checking');
+  const [detail,setDetail] = useState('');
   async function check(launch=false) {
-    setState('checking');
-    const r = await postAcademic<{online:boolean;started?:boolean;installed?:boolean}>(token,'qq-login',{launch});
+    const install=launch && state==='missing';
+    setState(install?'installing':'checking');
+    const r = await postAcademic<{online:boolean;started?:boolean;installed?:boolean;detail?:string}>(token,'qq-login',{launch,install});
+    setDetail(r.ok ? r.data.detail || '' : r.error);
     setState(!r.ok ? 'error' : r.data.online ? 'online' : r.data.started ? 'started' : !r.data.installed ? 'missing' : launch ? 'error' : 'offline');
   }
   useEffect(()=>{ void check(); },[token]);
   if (state==='online'||state==='skip'||state==='checking') return null;
+  if (state==='installing') return <div role="status">正在安装并配置 NapCat…</div>;
   return <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white px-4 py-3 text-xs">
-    <span className="min-w-0 flex-1 leading-5">{state==='started' ? '请在 NapCat 窗口登录 QQ，完成后检查连接。' : state==='missing' ? '未找到 NapCat。安装并登录后可同步群消息。' : state==='error' ? '连接失败，请检查本机 NapCat。' : '登录 QQ 后可同步群消息。同一账号已在普通 QQ 登录时，请先退出电脑端账号。'}</span>
-    {state==='offline' && <button className="primary-button rounded-lg px-3 py-2 text-white" onClick={()=>void check(true)}>启动 NapCat 登录</button>}
+    <span className="min-w-0 flex-1 leading-5">{detail || (state==='started' ? '请在 NapCat 窗口登录 QQ，完成后检查连接。' : state==='missing' ? '需要 Windows 版 QQ。点击后会安装第三方组件 NapCat，并配置仅本机可用的接口。' : state==='error' ? '连接失败，请检查本机 NapCat。' : '登录 QQ 后可同步群消息。同一账号已在普通 QQ 登录时，请先退出电脑端账号。')}</span>
+    {(state==='offline'||state==='missing') && <button className="primary-button rounded-lg px-3 py-2 text-white" onClick={()=>void check(true)}>{state==='missing'?'安装 NapCat 并登录 QQ':'启动 NapCat 登录'}</button>}
     <button className={link} onClick={()=>void check()}>检查连接</button>
     <button onClick={()=>setState('skip')}>暂时离线</button>
   </div>;

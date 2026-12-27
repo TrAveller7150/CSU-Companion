@@ -9,7 +9,7 @@ import { WeChatSetupStep } from './WeChatSetupStep';
 
 type Phase = 'boot' | 'bootError' | 'qq' | 'school' | 'profile' | 'model' | 'groups' | 'wechat';
 type QqState = 'checking' | 'offline' | 'launching' | 'waiting' | 'error';
-type QqResult = { online: boolean; installed?: boolean; started?: boolean };
+type QqResult = { online: boolean; installed?: boolean; detail?: string; started?: boolean };
 type Destination = { baseUrl: string; model: string; hasKey: boolean };
 
 const PRIMARY = 'primary-button focus-ring inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-60';
@@ -21,22 +21,24 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
   const [phase, setPhase] = useState<Phase>('boot');
   const [qqState, setQqState] = useState<QqState>('checking');
   const [error, setError] = useState('');
+  const [needsInstall, setNeedsInstall] = useState(false);
   const [finishing, setFinishing] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [destination, setDestination] = useState<Destination>();
   const checking = useRef(false);
   const finishingRef = useRef(false);
 
-  const checkQQ = useCallback(async (launch = false, polling = false) => {
+  const checkQQ = useCallback(async (launch = false, polling = false, install = false) => {
     if (checking.current) return;
     checking.current = true;
     setError('');
     if (!polling) setQqState(launch ? 'launching' : 'checking');
-    const result = await postAcademic<QqResult>(token, 'qq-login', {launch});
+    const result = await postAcademic<QqResult>(token, 'qq-login', {launch, install});
     checking.current = false;
     if (!result.ok) { setQqState('error'); setError(result.error); return; }
     if (result.data.online) { setPhase('school'); return; }
-    if (result.data.installed === false) setError('未连接到本机 OneBot。请先在 NapCat 登录 QQ，检查 HTTP 端口 13001 和访问令牌，再点重新检测。');
+    setNeedsInstall(result.data.installed === false);
+    if (result.data.detail) setError(result.data.detail);
     else if (launch && !result.data.started) setError('未能启动 NapCat，请重试。');
     setQqState(result.data.started || polling ? 'waiting' : 'offline');
   }, [token]);
@@ -134,15 +136,15 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
                 ) : qqState === 'launching' ? null : error ? (
                   <p role="alert" className={ALERT}><AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden="true" /><span>{error}</span></p>
                 ) : (
-                  <div className={STATUS}><MessageCircle size={15} className="shrink-0" aria-hidden="true" /><span>点击下方按钮启动 NapCat。若同一账号已在电脑 QQ 登录，请先退出该账号，手机端保持在线。</span></div>
+                  <div className={STATUS}><MessageCircle size={15} className="shrink-0" aria-hidden="true" /><span>{needsInstall ? '需要已安装的 Windows 版 QQ。点击后会安装随附的第三方组件 NapCat，并自动配置仅本机可用的接口。' : '点击下方按钮启动 NapCat。'}若电脑 QQ 已登录同一账号，请先退出该账号，手机端保持在线。</span></div>
                 )}
                 {qqState === 'checking' ? null : qqState === 'launching' ? (
-                  <button type="button" className={PRIMARY} disabled><Loader2 size={16} className="animate-spin" aria-hidden="true" />正在启动 QQ…</button>
+                  <button type="button" className={PRIMARY} disabled><Loader2 size={16} className="animate-spin" aria-hidden="true" />{needsInstall ? "正在安装并配置 NapCat…" : "正在启动 QQ…"}</button>
                 ) : qqState === 'waiting' ? (
                   <button type="button" className={SECONDARY} onClick={() => void checkQQ()}><RefreshCw size={16} aria-hidden="true" />重新检测</button>
                 ) : (
                   <div className="grid gap-2">
-                    <button type="button" className={PRIMARY} onClick={() => void checkQQ(true)}><MessageCircle size={16} aria-hidden="true" />登录 QQ</button>
+                    <button type="button" className={PRIMARY} onClick={() => void checkQQ(true, false, needsInstall)}><MessageCircle size={16} aria-hidden="true" />{needsInstall ? "安装 NapCat 并登录 QQ" : "登录 QQ"}</button>
                     <button type="button" className={SECONDARY} onClick={() => void checkQQ()}><RefreshCw size={16} aria-hidden="true" />重新检测</button>
                   </div>
                 )}
