@@ -1,8 +1,8 @@
 """Local WeChat source adapter used by the built-in WeChat plugin.
 
-The heavy lifting stays in ``csu/poc/wechat_local_export.py`` (already verified
+The heavy lifting stays in ``sources/wechat_local_export.py`` (already verified
 on real WeChat 4.2.1.57).  This module gives the plugin a stable, path-aware
-engine boundary so the HTTP/plugin layer never needs to know about PoC layouts.
+engine boundary so the HTTP/plugin layer never needs to know about source module layouts.
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ for _path in (_CSU_ROOT, _FRONTEND_DIR):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from poc import wechat_local_export as wx  # noqa: E402
-from poc import wechat_media as media  # noqa: E402
+from sources import wechat_local_export as wx  # noqa: E402
+from sources import wechat_media as media  # noqa: E402
 
 
 class EngineError(RuntimeError):

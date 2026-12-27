@@ -6,5 +6,5 @@ if not exist "%CSC%" (
   echo Missing .NET Framework compiler. Please install .NET Framework 4.8.
   exit /b 1
 )
-"%CSC%" /nologo /target:winexe /codepage:65001 /optimize+ /win32icon:frontend\src-tauri\icons\icon.ico /out:"CSU Companion.exe" backend\windows\Launcher.cs
+"%CSC%" /nologo /target:winexe /codepage:65001 /optimize+ /win32icon:backend\windows\icon.ico /out:"CSU Companion.exe" backend\windows\Launcher.cs
 exit /b %errorlevel%

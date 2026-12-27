@@ -1,7 +1,7 @@
 """Synthetic-only tests for the read-only WeChat local-history PoC.
 
 Run with the workspace environment:
-    tools/nh-local-env/Scripts/python.exe -B -m unittest discover -s csu/poc -p "test_wechat_local_export.py"
+    tools/nh-local-env/Scripts/python.exe -B -m unittest discover -s csu/sources/tests -p "test_wechat_local_export.py"
 
 No test here scans real WeChat memory, opens the real WeChat data directory, or
 contains real chat text.  Constructed SQLite files stand in for the decrypted
@@ -23,7 +23,7 @@ from pathlib import Path
 
 import zstandard
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import wechat_local_export as wx  # noqa: E402
 from noticehub.receivers import wechat_receiver as wr  # noqa: E402

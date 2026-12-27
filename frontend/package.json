@@ -9,8 +9,7 @@
     "build:mobile": "tsc --noEmit && vite build --config vite.mobile.ts && cap sync android",
     "apk:debug": "npm run build:mobile && cd android && gradlew.bat :app:packageCompanion",
     "preview": "vite preview",
-    "test": "vitest run",
-    "tauri": "tauri"
+    "test": "vitest run"
   },
   "dependencies": {
     "@capacitor/android": "7.6.11",
@@ -24,7 +23,6 @@
   "devDependencies": {
     "@capacitor/cli": "7.6.11",
     "@tailwindcss/vite": "^4.1.11",
-    "@tauri-apps/cli": "^2.0.0",
     "@types/qrcode": "1.5.6",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

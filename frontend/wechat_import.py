@@ -12,7 +12,7 @@ import academic
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from poc import wechat_bridge as bridge
+from sources import wechat_bridge as bridge
 
 
 def _record_key(record):

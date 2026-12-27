@@ -733,9 +733,9 @@ def _enrich_media(
     additive fields for later OCR.
     """
     try:
-        import wechat_media as media  # direct CLI: csu/poc is on sys.path
-    except ModuleNotFoundError:  # imported through the CSU plugin as poc.*
-        from poc import wechat_media as media
+        import wechat_media as media  # direct CLI: sources is on sys.path
+    except ModuleNotFoundError:  # imported through the CSU plugin as sources.*
+        from sources import wechat_media as media
 
     attachments: list[dict[str, Any]] = []
     for message in messages:

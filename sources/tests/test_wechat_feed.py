@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from notice_export import Batch, epoch
+from sources.notice_export import Batch, epoch
 from noticehub.infrastructure.sqlite.store import Store
 from noticehub.receivers import wechat_receiver
 from tests.test_wechat_receiver import GROUP, GROUP_OTHER, build_message_db

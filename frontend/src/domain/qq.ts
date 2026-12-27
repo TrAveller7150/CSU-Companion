@@ -1,4 +1,4 @@
-/** QQ v1 导出包严格校验，规则对照 csu_companion/domain.py。 */
+/** QQ v1 导出包严格校验，规则对照 sources/qq_package.py。 */
 
 import { isTaggedJsonNumber, JsonSyntaxError, parseJsonStrictTagged } from './json';
 import type { QqMessage, QqPackage } from './types';

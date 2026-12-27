@@ -12,4 +12,4 @@ npm.cmd --prefix frontend run build
 
 修改 Python 后需先退出旧服务。启动器入口位于 [backend/desktop.py](../backend/desktop.py)，HTTP 路由见 [launcher.py](launcher.py)，消息批处理见 [batch.py](batch.py)。手机代码在 [src/mobile](src/mobile)，原生插件在 [android](android)。两端的工具名称、字段及必填参数见 [agent-tools.json](../shared/agent-tools.json)。
 
-历史 Tauri 外壳与根目录的 Tkinter 原型不属于本次验收入口。Android 构建见[手机说明](mobile/README.md)。
+Android 构建见[手机说明](mobile/README.md)。

@@ -14,7 +14,7 @@
 
 ## 兼容边界
 
-桌面 HTTP 适配器 `launcher.py`、`batch.py`、`adjustments.py`、`school.py` 仍与微信接入代码（`wechat_import.py`、`plugins/wechat/`）一起留在 `frontend/`。新业务逻辑放在这里，避免在两侧重复维护。架构与边界见[设计说明](../docs/architecture.md)。
+桌面 HTTP 适配器 `launcher.py`、`batch.py`、`adjustments.py`、`school.py` 仍与微信接入代码（`wechat_import.py`、`plugins/wechat/`）一起留在 `frontend/`。新业务逻辑放在这里，避免在两侧重复维护。消息适配器和协议校验见[消息来源](../sources/)。
 
 ## 测试
 

@@ -1,4 +1,4 @@
-"""Synthetic fixtures only. Run with the workspace nh-venv."""
+"""Synthetic fixtures only."""
 import json
 import tempfile
 import threading
@@ -6,7 +6,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
-from notice_export import Batch, epoch, HistoryClient
+from sources.notice_export import Batch, epoch, HistoryClient
 from unittest.mock import Mock
 from noticehub.infrastructure.sqlite.store import Store
 from tests.test_catchup import history_message
@@ -58,7 +58,7 @@ class ExportTest(unittest.TestCase):
         c.batch = batch()
         child = dict(time=T-60,raw_message='上机通知')
         segment = dict(type='forward',data=dict(id='abc',content=[child]))
-        with patch('notice_export.datetime',UTCClock):
+        with patch('sources.notice_export.datetime',UTCClock):
             c.expand_forwards([dict(time=T,message_id='p',group_id='g1',message=[segment])])
         row, = c.batch.rows.values()
         self.assertEqual(row['text'],'【转发 · 2026-12-18 07:59】上机通知')

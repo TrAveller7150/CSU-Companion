@@ -28,7 +28,7 @@ for path in (FRONTEND_DIR, CSU_ROOT, FRONTEND_DIR / "tests"):
 from plugins import PluginError  # noqa: E402
 from plugins.wechat import WeChatPlugin  # noqa: E402
 from plugins.wechat.engine import EngineError  # noqa: E402
-from poc import wechat_bridge as bridge  # noqa: E402
+from sources import wechat_bridge as bridge  # noqa: E402
 import batch  # noqa: E402
 import wechat_import  # noqa: E402
 import academic  # noqa: E402

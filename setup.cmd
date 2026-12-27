@@ -28,7 +28,7 @@ if not "%ACTUAL%"=="%REV%" (
   exit /b 1
 )
 > ".venv\Lib\site-packages\csu_noticehub.pth" echo ..\..\..\.deps\notice-hub
-.venv\Scripts\python.exe -B -c "from poc.notice_export import Batch; import xlrd, rapidocr_onnxruntime, playwright" || exit /b 1
+.venv\Scripts\python.exe -B -c "from sources.notice_export import Batch; from sources.qq_package import validate_package; import xlrd, rapidocr_onnxruntime, playwright" || exit /b 1
 call npm.cmd ci --prefix frontend --no-fund --no-audit || exit /b 1
 call npm.cmd run build --prefix frontend || exit /b 1
 call backend\windows\build.cmd || exit /b 1

@@ -1,7 +1,7 @@
 """本机 QQ 选群同步与 SQLite 持久化（阶段 4）。
 
 只连接 127.0.0.1:13001 的本机 OneBot：先 get_login_info/get_group_list 供用户选群，
-仅在用户明确选择群并触发同步时才惰性复用 poc.notice_export.Batch 拉取历史。
+仅在用户明确选择群并触发同步时才惰性复用 sources.notice_export.Batch 拉取历史。
 令牌优先环境变量 CSU_ONEBOT_TOKEN，否则在运行时从 LOCALAPPDATA 下的 NapCat 本地
 配置加载；令牌、配置路径和底层异常细节不会出现在接口响应或日志中。
 """
@@ -372,11 +372,11 @@ def _validate_package(package: Any) -> dict[str, Any]:
     if root not in sys.path:
         sys.path.insert(0, root)
     try:
-        from csu_companion import domain as csu_domain
+        from sources.qq_package import validate_package
     except Exception:
         raise _sync_failed("QQ 导出校验组件不可用，已保留上次同步数据。") from None
     try:
-        return csu_domain.validate_package(package)
+        return validate_package(package)
     except Exception:
         raise _sync_failed("QQ 导出数据校验失败，已保留上次同步数据。") from None
 
@@ -386,7 +386,7 @@ def _load_batch_class() -> Any:
     if root not in sys.path:
         sys.path.insert(0, root)
     try:
-        from poc.notice_export import Batch
+        from sources.notice_export import Batch
     except Exception:
         raise _sync_failed("无法加载本机 QQ 导出模块，已保留上次同步数据。") from None
     return Batch

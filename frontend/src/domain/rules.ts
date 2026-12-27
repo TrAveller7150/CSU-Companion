@@ -1,4 +1,4 @@
-/** 确定性候选规则与截止时间提示解析，规则对照 csu_companion/domain.py。 */
+/** 确定性候选规则与截止时间提示解析。 */
 
 import type {
   CandidateDisplayKind,

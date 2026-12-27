@@ -8,8 +8,7 @@ Plugins are optional, independently owned feature packages under
 * ``close()`` on server shutdown;
 * :class:`PluginError` for expected, user-readable failures.
 
-The WeChat local-history plugin is the first built-in implementation.  Its
-public contract is documented in ``docs/31-微信插件接口与CSU对齐说明.md``.
+The WeChat local-history plugin is the first built-in implementation.
 """
 
 from __future__ import annotations

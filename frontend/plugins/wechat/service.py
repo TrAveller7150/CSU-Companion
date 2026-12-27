@@ -26,8 +26,8 @@ for _path in (_CSU_ROOT, _FRONTEND_DIR):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from poc import wechat_bridge as bridge  # noqa: E402
-from poc import wechat_local_export as wx  # noqa: E402
+from sources import wechat_bridge as bridge  # noqa: E402
+from sources import wechat_local_export as wx  # noqa: E402
 import academic  # noqa: E402
 from plugins import PluginError  # noqa: E402
 
