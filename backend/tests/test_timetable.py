@@ -232,6 +232,18 @@ class TimetableStorageTests(unittest.TestCase):
     def state(self) -> dict:
         return timetable.handle("timetable", {}, self.db_path)
 
+    def test_automatic_calendar_and_manual_override(self):
+        rows = self.rows_with_courses()
+        with mock.patch("term_calendar.lookup", return_value="2026-09-07") as lookup:
+            self.assertEqual(self.import_rows(rows, first_monday="")["firstMonday"], "2026-09-07")
+            manual = self.import_rows(rows, first_monday=MONDAY)
+            self.assertEqual(self.import_rows(rows, first_monday=""), manual)
+            lookup.assert_called_once_with("2026-2027-1")
+            rows[1][0] = "学期：2026-2027-2"
+            lookup.return_value = None
+            self.assertEqual(self.import_rows(rows, first_monday="")["error"], "calendar_unavailable")
+            self.assertEqual(self.state(), manual)
+
     def test_empty_state_import_idempotent_restart_and_tables(self) -> None:
         empty = self.state()
         self.assertEqual(

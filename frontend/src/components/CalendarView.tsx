@@ -186,9 +186,6 @@ export function CalendarView({
       if (timetableResult.ok) {
         const next = normalizeTimetable(timetableResult.data);
         setTimetable(next);
-        setFirstMondayInput((current) =>
-          current.trim() || next.firstMonday || '2026-09-07',
-        );
       } else if (timetableResult.error !== '请求已取消') {
         messages.push(timetableErrorMessage(timetableResult.error));
       }
@@ -292,11 +289,7 @@ export function CalendarView({
       return;
     }
     const mondayValue = firstMondayInput.trim();
-    if (!mondayValue) {
-      setActionError('请先选择第一周周一日期。');
-      return;
-    }
-    if (!isMondayIso(mondayValue)) {
+    if (mondayValue && !isMondayIso(mondayValue)) {
       setActionError('第一周日期必须是星期一，请重新选择。');
       return;
     }
@@ -322,12 +315,12 @@ export function CalendarView({
       }
       const next = normalizeTimetable(result.data);
       setTimetable(next);
-      setFirstMondayInput(next.firstMonday || mondayValue);
+      setFirstMondayInput('');
       setShowImport(false);
       setNotice(
         `已导入 ${next.semester || '课表'}，共 ${next.courses.length} 条排课记录${
           next.remarks.length > 0 ? `、${next.remarks.length} 条备注` : ''
-        }。`,
+        }。第 1 周周一为 ${next.firstMonday}。`,
       );
     } catch {
       setActionError('读取课表文件失败，请重新选择文件。');
@@ -537,7 +530,7 @@ export function CalendarView({
               {preparing ? '整理群名…' : '导出到手机'}
             </button>
             {hasTimetable && <button type="button" className="focus-ring rounded-lg border border-line px-3 py-1.5 text-xs hover:bg-canvas"
-              onClick={() => {setShowImport(!showImport); setActionError(null); setNotice(null);}}>
+              onClick={() => {setShowImport(!showImport); setFirstMondayInput(''); setActionError(null); setNotice(null);}}>
               {showImport ? '收起' : '更新课表'}
             </button>}
           </div>
@@ -552,7 +545,7 @@ export function CalendarView({
 
         {(!hasTimetable || showImport) && <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl bg-canvas px-3 py-2">
           <label className="block text-[11.5px] text-muted">
-            <span className="mb-1 flex items-center gap-1">第一周周一日期</span>
+            <span className="mb-1 flex items-center gap-1">第 1 周周一（留空自动获取）</span>
             <input
               type="date"
               value={firstMondayInput}
@@ -590,7 +583,8 @@ export function CalendarView({
             {importing ? '导入中…' : '导入 XLS 课表'}
           </button>
           {firstMondayInvalid && <p className="text-xs text-danger">请选择星期一。</p>}
-          {hasTimetable && <p className="py-1 text-xs text-muted">导入成功后替换现有课表，待办保留。</p>}
+          <a href="https://www.csu.edu.cn/cyxx.htm" target="_blank" rel="noreferrer" className="py-1 text-xs text-primary underline">中南大学校历</a>
+          {hasTimetable && <p className="py-1 text-xs text-muted">同学期留空沿用 {timetable.firstMonday}。导入后替换课表，保留待办。</p>}
         </div>}
 
         {loadError ? (

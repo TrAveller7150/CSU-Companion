@@ -54,6 +54,11 @@ def _wait_done(school, timeout=2.0):
 
 
 class SchoolTest(unittest.TestCase):
+    def setUp(self):
+        lookup = mock.patch("term_calendar.lookup", return_value="2026-09-07")
+        self.lookup = lookup.start()
+        self.addCleanup(lookup.stop)
+
     def test_progress_survives_restart_and_incomplete_sync(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "school.db"
@@ -124,6 +129,8 @@ class SchoolTest(unittest.TestCase):
             self.assertEqual(status["phase"], "done")
             self.assertFalse(status["onboarding"])
             self.assertEqual(status["semester"], "2026-2027-1")
+            self.assertIn("中南大学校历", status["message"])
+            self.assertIn("2026-09-07", status["message"])
             self.assertEqual(status["courseCount"], 1)
             self.assertEqual(status["grades"], [
                 {"semester": "2026-2027-1", "course": "高数", "score": "95", "credits": "4"},
@@ -162,6 +169,7 @@ class SchoolTest(unittest.TestCase):
                 school.handle("school-start", {})
                 status = _wait_done(school)
             self.assertTrue(status["needsConfirm"])
+            self.lookup.assert_not_called()
             self.assertEqual(status["courseCount"], 1)
             with closing(sqlite3.connect(path)) as db, db:
                 raw, new_stamp = db.execute(
@@ -195,6 +203,7 @@ class SchoolTest(unittest.TestCase):
             self.assertEqual(timetable._timetable(path)["importedAt"], old["importedAt"])
 
     def test_unknown_semester_needs_monday_then_apply(self):
+        self.lookup.return_value = None
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "school.db"
             school = School(path)
@@ -204,6 +213,7 @@ class SchoolTest(unittest.TestCase):
                 school.handle("school-start", {})
                 status = _wait_done(school)
             self.assertTrue(status["needsMonday"])
+            self.lookup.assert_called_once_with("2025-2026-2")
             self.assertFalse(status["needsConfirm"])
             with closing(sqlite3.connect(path)) as db, db:
                 exists = db.execute(

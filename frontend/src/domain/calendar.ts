@@ -124,6 +124,7 @@ const TIMETABLE_ERROR_MESSAGES: Record<string, string> = {
   invalid_body: '请求格式无效。',
   invalid_db_path: '本机课表存储路径无效。',
   invalid_first_monday: '第一周周一日期无效，请选择星期一。',
+  calendar_unavailable: '未能核对校历，请手动选择第 1 周周一后重新导入。',
   invalid_base64: '课表文件内容编码无效，请重新选择 XLS 文件。',
   invalid_xls: '无法读取该文件，请确认是教务系统导出的 XLS 课表。',
   xls_reader_unavailable: '当前环境缺少 XLS 解析组件，无法导入课表。',

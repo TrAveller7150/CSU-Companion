@@ -13,7 +13,6 @@ import threading
 import timetable
 
 _SAFE_ERROR = "同步失败，请稍后重试。"
-_KNOWN_FIRST_MONDAYS = {"2026-2027-1": "2026-09-07"}
 
 
 def _clean_grades(value):
@@ -235,12 +234,14 @@ class School:
             if not isinstance(parsed, dict):
                 raise ValueError()
             cleaned_grades = _clean_grades(grades)
+            self._progress("正在核对中南大学校历。")
+            monday = timetable.resolve_monday(parsed["semester"], self._read_raw()[0])
             with self._lock:
                 if self.stop.is_set():
                     self._phase = "idle"
                     self._message = ""
                     return
-                self._finish_sync(parsed, cleaned_grades, degree)
+                self._finish_sync(parsed, cleaned_grades, degree, monday)
         except Exception as exc:
             school_error = getattr(browser, "SchoolError", None)
             if (
@@ -263,13 +264,11 @@ class School:
             with self._lock:
                 self._running = False
 
-    def _finish_sync(self, parsed, grades, degree=None):
+    def _finish_sync(self, parsed, grades, degree, monday):
         semester = parsed.get("semester", "")
         if degree and degree.get("semester") != semester:
             degree = None
         existing, _ = self._read_raw()
-        monday = (existing["firstMonday"] if existing and existing["semester"] == semester
-                  else _KNOWN_FIRST_MONDAYS.get(semester))
         if grades:
             self._save_grades(grades, degree)
             self._grade_note = f" 本次读取 {len(grades)} 条成绩。"
@@ -278,12 +277,16 @@ class School:
             with closing(self._connect()) as db, db:
                 db.execute("REPLACE INTO school_meta VALUES('degree_stale','1')")
             self._grade_note = " 本次未读取到成绩，已保留本机原有记录。"
+        if existing and existing["semester"] == semester:
+            monday = existing["firstMonday"]
+        elif monday:
+            self._grade_note += f" 中南大学校历显示第 1 周周一为 {monday}。"
         self._finish_onboarding()
         self._pending = dict(parsed, firstMonday=monday)
         if not monday:
             self._needs_monday = True
             self._phase = "needsMonday"
-            self._message = f"请选择 {semester} 第 1 周的周一。"
+            self._message = f"未能核对 {semester} 校历，请选择第 1 周的周一。"
         else:
             self._commit(existing)
 

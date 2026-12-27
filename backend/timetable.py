@@ -1,4 +1,4 @@
-"""中南大学教务 OLE XLS 课表解析与本地存储（仅标准库 + xlrd）。
+"""中南大学教务 OLE XLS 课表解析与本地存储。
 
 公开入口：``handle(action, body, db_path) -> dict``，始终返回 JSON 兼容 dict。
 
@@ -6,7 +6,7 @@
 - timetable: 返回已导入课表；无数据时返回空字段与空数组。
 - import-timetable:
   body={xlsBase64, firstMonday}；
-  xlsBase64 为小文件 base64，firstMonday 必须是 YYYY-MM-DD 且为星期一。
+  xlsBase64 为小文件 base64，firstMonday 留空自动核对，手填须为 YYYY-MM-DD 且为星期一。
   解析完整通过后才在同一个 SQLite 事务中替换课表数据；任何解析/校验失败
   都不修改旧数据。重复导入相同内容与相同 firstMonday 为幂等操作。
 
@@ -43,6 +43,7 @@ _ERROR_MESSAGES: dict[str, str] = {
     "invalid_request": "请求格式无效。",
     "invalid_db_path": "本机课表存储路径无效。",
     "invalid_first_monday": "第一周周一日期无效，请选择星期一（YYYY-MM-DD）。",
+    "calendar_unavailable": "未能核对校历，请手动选择第 1 周周一后重新导入。",
     "invalid_base64": "课表文件内容编码无效，请重新选择 XLS 文件。",
     "invalid_xls": "无法读取该文件，请确认是教务系统导出的 XLS 课表。",
     "xls_reader_unavailable": "当前环境缺少 XLS 解析组件，无法导入课表。",
@@ -393,6 +394,13 @@ def validate_first_monday(value: Any) -> str:
     return text
 
 
+def resolve_monday(semester, existing):
+    if existing and existing.get("semester") == semester and existing.get("firstMonday"):
+        return existing["firstMonday"]
+    import term_calendar
+    return term_calendar.lookup(semester)
+
+
 def _decode_xls_base64(value: Any) -> bytes:
     if not isinstance(value, str) or not value.strip():
         raise TimetableError("invalid_base64")
@@ -502,10 +510,15 @@ def handle(action: Any, body: Any, db_path: Any) -> dict[str, Any]:
         if action == "timetable":
             return _timetable(db_path)
         if action == "import-timetable":
-            monday = validate_first_monday(body.get("firstMonday"))
+            value = body.get("firstMonday")
+            monday = None if value in (None, "") else validate_first_monday(value)
             parsed = parse_timetable_xls(_decode_xls_base64(body.get("xlsBase64")))
             if not parsed["courses"]:
                 raise TimetableError("invalid_timetable_format")
+            if not monday:
+                monday = resolve_monday(parsed["semester"], _timetable(db_path))
+                if not monday:
+                    raise TimetableError("calendar_unavailable")
             return _timetable(db_path, dict(parsed, firstMonday=monday))
         raise TimetableError("invalid_request")
     except TimetableError as exc:

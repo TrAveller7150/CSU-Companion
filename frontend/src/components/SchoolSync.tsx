@@ -95,7 +95,7 @@ export function SchoolSync({ token, onSaved, required = false, compact = false }
         ) : null}
         {!status ? <p className="text-xs leading-5 text-ink-soft">{error || '正在读取教务导入记录…'}{error && <button className={BTN} onClick={()=>window.location.reload()}>重试</button>}</p> : status.needsMonday || status.needsConfirm ? (
           <>
-            {status.needsMonday ? <label className="mb-3 block text-xs text-ink-soft"><span className="mb-1 block">第 1 周周一</span><input type="date" value={firstMonday} onChange={event => { setFirstMonday(event.target.value); setError(''); }} disabled={busy} className={INPUT} /></label> : null}
+            {status.needsMonday ? <label className="mb-3 block text-xs text-ink-soft"><span className="mb-1 block">第 1 周周一 · <a href="https://www.csu.edu.cn/cyxx.htm" target="_blank" rel="noreferrer" className="underline">查看中南大学校历</a></span><input type="date" value={firstMonday} onChange={event => { setFirstMonday(event.target.value); setError(''); }} disabled={busy} className={INPUT} /></label> : null}
             {status.needsConfirm ? <p className="mb-3 rounded-lg border border-[#f1dfc7] bg-[#fffaf1] px-3 py-2 text-xs leading-5 text-warn">学校课表有变化。替换后，原来的单次调课和停课将不再生效。</p> : null}
             {error ? <p role="alert" className="mb-3 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">{error}</p> : null}
             <div className="flex flex-wrap items-center justify-end gap-2">
