@@ -31,9 +31,9 @@ def exam(text, sent, first, courses, profile):
     slot = schedule.suggest(periods[0].replace('–','-'),target.isoformat(),None)
     if not slot:
         return
-    number = profile.get('number')
-    rooms = re.findall(r'(\d+)-(\d+)班在(\d+)',text)
-    room = next((r for a,b,r in rooms if number and int(a)<=int(number)<=int(b)), '')
+    rooms = re.findall(r'(?:^|[，,。；;:：、])([^\d，,。；;:：、]*)(\d+)[-–—至](\d+)班在(\d+)',text)
+    assigned = {r for major,a,b,r in rooms if study.matches_class(profile,major,a,b)}
+    room = assigned.pop() if len(assigned)==1 else ''
     if '班' in text and not room:
         return
     draft = dict(kind='exam',course=matches.pop(),title='期末考试',deadline=target.isoformat(),

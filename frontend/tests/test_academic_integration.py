@@ -157,7 +157,7 @@ class AcademicLauncherIntegrationTests(unittest.TestCase):
     def test_course_lab_evidence(self):
         import adjustments
         from datetime import date
-        table = dict(firstMonday='2026-09-07',profile=dict(year=2024,number=5),
+        table = dict(firstMonday='2026-09-07',profile=dict(major='软件工程',majorAliases=['软件'],year=2024,number=5),
                      courses=[dict(course='云计算',dayOfWeek=4,weeks=[11,13],periodStart=5,periodEnd=6),
                               dict(course='数学',teacher='某甲')])
         def msg(mid,text,day):
@@ -171,7 +171,18 @@ class AcademicLauncherIntegrationTests(unittest.TestCase):
         makeup=msg('c','请请本周二没有上某甲老师实验课的同学，下周二补上一次','2026-12-03')
         parse=lambda row,images: adjustments.course_notice(row,images,'云计算',table,date(2026,9,7))
         self.assertEqual(parse(m,[])['draft']['location'],'403')
+        self.assertIsNone(parse(dict(m,text=m['text'].replace('4-6班','土木4-6班')),[]))
+        self.assertEqual(parse(dict(m,text=m['text'].replace('4-6班','软件4-6班')),[])['draft']['location'],'403')
         self.assertEqual(parse(confirm,[image,other])['evidence'],image)
+        for major,alias in [('临床医学','临床'),('土木工程','土木'),('计算机科学与技术','计科')]:
+            table['profile']=dict(major=major,majorAliases=[alias],year=2024,number=5)
+            self.assertIsNone(parse(confirm,[image]))
+            for label in [major,alias]:
+                own=dict(image,text=image['text'].replace('软件',label))
+                self.assertEqual(parse(confirm,[own])['draft']['location'],'503')
+                self.assertIsNone(parse(confirm,[dict(own,text=own['text'].replace('2404-06','2304-06'))]))
+        table['profile']=dict(year=2024,number=5)
+        self.assertIsNone(parse(confirm,[image]))
         self.assertIsNone(parse(confirm,[other]))
         self.assertIsNone(parse(dict(m,text='今天下午不是实验课，4-6班（56节）在403'),[]))
         self.assertEqual(parse(makeup,[])['draft']['deadline'],'2026-12-08')

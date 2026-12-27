@@ -36,7 +36,14 @@ it('测试群明早实验不因缺课程或模型空结果消失，不猜节次'
   for(const s of ['明天早上不上实验课','明天早上上实验课吗？','[文件]明天早上上实验课.pdf'])
     expect(interpret({...b,rows:[[b.rows[0][0],s]]},snapshot)).toEqual([]);
 });
-const ml={...snapshot,lessons:[...snapshot.lessons,{...snapshot.lessons[0],course:'科学计算与数学建模'}]};
+const ml={...snapshot,studyNotes:'机器学习=科学计算与数学建模',lessons:[...snapshot.lessons,{...snapshot.lessons[0],course:'科学计算与数学建模'}]};
+it('专业和课程简称只从本人记忆获取，正式课名优先',()=>{
+  expect(contextFor({...ml,studyNotes:''},'').aliases).toEqual({});
+  expect(contextFor({...ml,lessons:[...ml.lessons,{...ml.lessons[0],course:'机器学习'}]},'').aliases).not.toHaveProperty('机器学习');
+  expect(contextFor(snapshot,'影像=不存在的课').aliases).toEqual({});
+  const notice:Analysis={...early,platform:'qq',events:[{ids:[0],kind:'lab',course:'机器学习',title:'实验课',deadline:''}]};
+  expect(interpret(notice,ml)[0].course).toBe('科学计算与数学建模');
+});
 const early:Analysis={id:'early',platform:'manual',group:'手动补充',rows:[['2026-12-25','下周一上午早八机器学习实验']],events:[]};
 it('明确补录早八实验直接入课表，模型误判作业或漏提也能恢复',()=>{
   for(const time of ['上午早八','早8','上午八点','上午8:00','08:00']){
@@ -109,7 +116,7 @@ it('已取消、可选或被截断的通知不会自动排课',()=>{
   }
 });
 it('复用学期课表与 VIS 别名，不导出原始课表、群列表或密钥',()=>{
-  const c = contextFor(snapshot,'软件工程 2405班');
+  const c = contextFor({...snapshot,studyNotes:'VIS=可视化技术'},'软件工程 2405班');
   expect(c.aliases.VIS).toBe('可视化技术');
   expect(c.semesterCourses).toContain('计算机视觉');
   expect(c).not.toHaveProperty('lessons');

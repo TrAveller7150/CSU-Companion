@@ -20,6 +20,7 @@ export function studyNotes(study:StudyContext, monday:string):string {
   const labels:Record<string,string>={needed:'需单独提交',team:'组员负责',no:'无需单独提交'};
   const lines=[
     ...(p?[p.major+' '+p.year+'级 '+p.number+'班']:[]),
+    ...(p?.majorAliases?.length?['专业简称：'+p.majorAliases.join('、')]:[]),
     ...study.aliases.map(a=>a.alias+'='+a.course),
     ...study.answers.filter(a=>labels[a.answer]).map(a=>a.course+'实验报告：'+labels[a.answer]),
   ];

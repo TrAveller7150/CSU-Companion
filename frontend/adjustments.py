@@ -9,6 +9,7 @@ from academic_rules import confirmed_notices
 import inbox
 from academic_rules import lab_time
 import qq_sync
+import study
 from academic_rules import schedule
 
 
@@ -41,11 +42,10 @@ def course_notice(m, images, course, table, first):
         return
     matches = []
     if '实验课' in text and not re.search('可能|如果|不去|改期|推迟|无需|不用|不需要',text):
-        for a,b,start,end,room in re.findall(r'(\d+)[-–至](\d+)班[（(]([57])[-–]?([68])节[)）]在(\d{3,4})',text):
-            if int(a)<=int(number)<=int(b):
+        for major,a,b,start,end,room in re.findall(r'(?:^|[，,。；;:：、])([^\d，,。；;:：、]*)(\d+)[-–—至](\d+)班[（(]([57])[-–]?([68])节[)）]在(\d{3,4})',text):
+            if study.matches_class(profile,major,a,b):
                 matches.append((int(start),int(end),room,None))
-    elif '以上安排' in text and '做实验' in text and profile.get('year'):
-        cohort = int(profile['year'])%100*100+int(number)
+    elif '以上安排' in text and '做实验' in text and profile.get('year') and profile.get('major'):
         for image in images:
             if not 0 <= int(m['sentAt'])-int(image['sentAt']) <= 1800:
                 continue
@@ -63,11 +63,10 @@ def course_notice(m, images, course, table, first):
                 header = re.match(r'^(\d{3})[-—一]\d+人',line)
                 if header:
                     room = header[1]
-                classes = re.fullmatch(r'软件(\d{4})[-–](\d{2}|\d{4})',line.strip())
-                if not classes or not room or not period:
+                classes = re.fullmatch(r'(.+?)(\d{4})[-–—至](\d{2}|\d{4})班?',re.sub(r'\s+','',line))
+                if not classes or not room or not period or not study.matches_class(profile,*classes.groups()):
                     continue
-                end = int(classes[2]) + (cohort//100*100 if len(classes[2])==2 else 0)
-                if int(classes[1])<=cohort<=end and re.fullmatch(r'\d*'+re.escape(course)+'实验[一二三四五六七八九十0-9]+',
+                if re.fullmatch(r'\d*'+re.escape(course)+'实验[一二三四五六七八九十0-9]+',
                         ''.join(lines[i+1:i+3]).strip()):
                     matches.append((*period,room,image))
     if len(matches)!=1:

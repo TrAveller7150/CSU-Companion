@@ -101,6 +101,16 @@ class AdjustmentsTest(unittest.TestCase):
                 slot=dict(date='2026-12-24',start=5,end=8,replaces='')),self.path,automatic=True)
         self.assertEqual(len(self.replay()),2)
 
+    def test_same_class_number_in_another_major_is_not_our_room(self):
+        from academic_rules import confirmed_notices
+        from datetime import date
+        def exam(rooms):
+            return confirmed_notices.exam('物理期末考试本周五3-4节，'+rooms,date(2026,12,14),date(2026,9,7),
+                                          {'物理':'物理'},dict(major='临床医学',majorAliases=['临床'],year=2024,number=5))
+        self.assertIsNone(exam('土木4-6班在403'))
+        self.assertEqual(exam('土木4-6班在403，临床4-6班在502')['draft']['location'],'502')
+        self.assertIsNone(exam('临床4-6班在403，临床4-6班在502'))
+
     def test_concentrated_labs_replace_only_matching_weeks(self):
         self.packages=[]
         self.add('图形学课群',[(14,'图形学实验课共6课时（15周-17周每周2课时），集中安排2次上，分别是第15周和第17周的星期四下午5-7节')])

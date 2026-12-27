@@ -26,14 +26,11 @@ export function contextFor(snapshot:Snapshot, memory:string) {
   const aliases:Record<string,string> = {};
   for (const name of semesterCourses) {
     const prefix = name.match(/^[a-z]{2,}/i)?.[0];
-    if (prefix && semesterCourses.filter(n=>n.startsWith(prefix)).length===1) aliases[prefix]=name;
+    if (prefix && prefix!==name && semesterCourses.filter(n=>n.startsWith(prefix)).length===1) aliases[prefix]=name;
   }
-  if (semesterCourses.includes('可视化技术')) aliases.VIS='可视化技术';
-  if (semesterCourses.includes('科学计算与数学建模') && !semesterCourses.includes('机器学习'))
-    aliases['机器学习']='科学计算与数学建模';
   for (const line of memory.split('\n')) {
     const [alias, course] = line.split('=').map(v=>v.trim());
-    if (alias && course && semesterCourses.includes(course)) aliases[alias]=course;
+    if (alias && course && semesterCourses.includes(course) && !semesterCourses.includes(alias)) aliases[alias]=course;
   }
   const history = snapshot.tasks.filter(t=>!t.done).slice(0,40)
     .map(t=>[t.course,t.title.slice(0,60),t.kind,t.deadline]);
@@ -128,6 +125,7 @@ function separateActions(batch:Analysis, snapshot:Snapshot, memory:string) {
 
 export function interpret(batch:Analysis, snapshot:Snapshot, memory=''):Decision[] {
   const decisions:Decision[]=[];
+  const {aliases}=contextFor(snapshot,memory);
   for (const [i,e] of separateActions(batch,snapshot,memory).entries()) {
     if (!e || !Array.isArray(e.ids) || !e.ids.length || e.ids.some(n=>!Number.isInteger(n)||!batch.rows[n])) continue;
     const kind = e.kind==='lab' && e.ids.some(n=>/取消|停课|不上|改期/.test(batch.rows[n][1])) ? 'change' : e.kind;
@@ -141,7 +139,8 @@ export function interpret(batch:Analysis, snapshot:Snapshot, memory=''):Decision
     const prior = rows.length===1 && /实验课|上机/.test(last[1]) ? nearby : [];
     const evidence = [...prior,...rows].map(([t,s])=>t+' '+s).join('\n');
     const text = [...prior,...rows].map(r=>r[1]).join('\n');
-    const course = safe(e.course);
+    const rawCourse = safe(e.course);
+    const course = Object.hasOwn(aliases,rawCourse) ? aliases[rawCourse] : rawCourse;
     const parsed = parseBeijingDeadline(safe(e.deadline));
     const day = last[0].slice(0,10);
     const dates = datesFor(last[1],day,snapshot.firstMonday);

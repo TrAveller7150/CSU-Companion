@@ -227,8 +227,8 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
     </section>
     <details className="probe-card"><summary>个人记忆 · {snapshot.semester}</summary>
       {snapshot.studyNotes && <p className="ai-evidence">电脑导入 · {snapshot.studyNotes}</p>}
-      <p>保存本人班级、分工和课程别名。每次分析会附带这些说明，请勿填写密码、姓名或学号。别名可写成「机器学习=科学计算与数学建模」。</p>
-      <textarea rows={4} maxLength={500} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="例如：软件工程 2405 班，课程项目由组长提交"/>
+      <p>保存专业、班级、分工和课程别名。每次分析会附带这些说明，请勿填写密码、姓名或学号。课程别名每行写一条，格式为「简称=课表正式名」。</p>
+      <textarea rows={4} maxLength={500} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="例如：本学期课程项目由组长提交"/>
       <button disabled={!!busy} onClick={()=>{try{localStorage.setItem(term+':notes',draft);setMemory(draft);setFeedback('个人记忆已更新');}catch(e){setError(failure(e));}}}>保存记忆</button>
     </details>
     <h2>需要核实 · {pending.length}</h2>

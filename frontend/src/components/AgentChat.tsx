@@ -105,7 +105,7 @@ export function AgentChat({token,rows,group,onSaved}:{
     </div>}
     {!last?.confirm && <form className="flex items-end gap-2" onSubmit={e=>{e.preventDefault();void send(input,{text:input,ticket:last?.ticket});}}>
       <textarea className="min-w-0 flex-1 rounded-xl border border-line p-3" rows={2} maxLength={2000} disabled={busy}
-        placeholder={last?.ticket?'直接回答上面的问题':'例如，下周一早八机器学习实验'} value={input} onChange={e=>setInput(e.target.value)}/>
+        placeholder={last?.ticket?'直接回答上面的问题':'例如，下周一早八有什么课？'} value={input} onChange={e=>setInput(e.target.value)}/>
       <button className="primary-button rounded-xl px-4 py-3 text-white disabled:opacity-50" disabled={busy||!input.trim()}>发送</button>
     </form>}
   </section>;

@@ -100,12 +100,11 @@ class Session:
         row=db.execute('SELECT content,imported_at FROM timetable WHERE id=1').fetchone()
         require(row,'请先导入教务课表。')
         self.table,self.stamp=json.loads(row[0]),row[1]
+        if self.table.get('profile'):
+            self.table['profile']=study.profile(db,self.table)
         self.first=date.fromisoformat(self.table['firstMonday'])
         self.names=sorted(set(c['course'] for c in self.table['courses']))
         self.aliases=study.aliases(db)
-        for name,course in [('机器学习','科学计算与数学建模'),('VIS','可视化技术')]:
-            if name not in self.names and course in self.names:
-                self.aliases.setdefault(name,course)
 
     def entries(self):
         db=self.db

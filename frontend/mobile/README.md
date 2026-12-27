@@ -13,7 +13,7 @@ npm.cmd ci --prefix frontend
 npm.cmd --prefix frontend run apk:debug
 ```
 
-脚本会执行类型检查、构建手机资源、同步 Capacitor 插件，然后使用 Gradle Wrapper 生成 `dist/CSU-Companion-v1.5.4.apk`。首次需联网下载 Gradle 与 Android 依赖。已有 Gradle 8.11.1 和完整依赖缓存时也可执行以下命令。
+脚本会执行类型检查、构建手机资源、同步 Capacitor 插件，然后使用 Gradle Wrapper 生成 `dist/CSU-Companion-v1.5.5.apk`。首次需联网下载 Gradle 与 Android 依赖。已有 Gradle 8.11.1 和完整依赖缓存时也可执行以下命令。
 
 ```powershell
 npm.cmd --prefix frontend run build:mobile
@@ -26,7 +26,7 @@ gradle -p frontend/android --offline :app:packageCompanion
 
 ```powershell
 adb devices
-adb install -r .\dist\CSU-Companion-v1.5.4.apk
+adb install -r .\dist\CSU-Companion-v1.5.5.apk
 ```
 
 手机首次导入、对话和群通知见[使用说明](../../README.md#android-使用方法)。电脑导出的二维码可以离线扫码。扫码失败先确认相机权限，再尝试暂停轮播、调亮屏幕或改用 JSON 文件。

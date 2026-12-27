@@ -15,19 +15,50 @@ CREATE TABLE IF NOT EXISTS study_scope(term TEXT, account TEXT, grp TEXT, course
     PRIMARY KEY(term,account,grp,course,day,label));
 CREATE TABLE IF NOT EXISTS study_answers(term TEXT, course TEXT, answer TEXT, day TEXT, PRIMARY KEY(term,course));
 CREATE TABLE IF NOT EXISTS study_aliases(term TEXT, alias TEXT, course TEXT, PRIMARY KEY(term,alias));
+CREATE TABLE IF NOT EXISTS study_major_aliases(term TEXT, major TEXT, alias TEXT, PRIMARY KEY(term,major,alias));
 '''
 
 
-def term(db):
+def current_table(db):
     if db.execute("SELECT 1 FROM sqlite_master WHERE name='timetable'").fetchone():
         row = db.execute('SELECT content FROM timetable WHERE id=1').fetchone()
         if row:
-            return json.loads(row[0]).get('firstMonday','')
-    return ''
+            return json.loads(row[0])
+    return {}
+
+
+def term(db):
+    return current_table(db).get('firstMonday','')
 
 
 def aliases(db):
-    return dict(db.execute('SELECT alias,course FROM study_aliases WHERE term=?', (term(db),)))
+    table = current_table(db)
+    start = table.get('firstMonday','')
+    if not start:
+        return {}
+    courses = {c['course'] for c in table.get('courses',[])}
+    return {a:c for a,c in db.execute('SELECT alias,course FROM study_aliases WHERE term=?',(start,))
+            if a not in courses and (not courses or c in courses)}
+
+
+def profile(db, table):
+    student = table.get('profile')
+    if not student or not all(student.get(k) for k in ('major','year','number')):
+        return student
+    names = [r[0] for r in db.execute('SELECT alias FROM study_major_aliases WHERE term=? AND major=? ORDER BY alias',
+                                      (table.get('firstMonday',''),student['major']))]
+    return dict(major=student['major'],year=student['year'],number=student['number'],majorAliases=names)
+
+
+def matches_class(student, major, first, last):
+    if not student.get('number'):
+        return False
+    if major and major not in (student.get('major'),*student.get('majorAliases',[])):
+        return False
+    for value in (first,last):
+        if len(value)>2 and (len(value)!=4 or value[:2]!=str(student.get('year',''))[-2:]):
+            return False
+    return int(first[-2:]) <= student['number'] <= int(last[-2:])
 
 
 def report_date(text, sent):
@@ -126,7 +157,7 @@ def context(db):
     table = json.loads(db.execute('SELECT content FROM timetable WHERE id=1').fetchone()[0])
     courses = sorted({c['course'] for c in table['courses']})
     groups = [dict(r) for r in db.execute("SELECT account AS accountAlias,grp AS groupAlias,replace(kind,'指定','') AS kind,course FROM study_groups WHERE term=?",(start,))]
-    return dict(term=start,profile=table.get('profile'),courses=courses,groups=groups,scope=scope,questions=questions,answers=answers,aliases=[dict(alias=a,course=c) for a,c in names.items()])
+    return dict(term=start,profile=profile(db,table),courses=courses,groups=groups,scope=scope,questions=questions,answers=answers,aliases=[dict(alias=a,course=c) for a,c in names.items()])
 
 
 def answer(batch, body):
@@ -157,11 +188,26 @@ def answer(batch, body):
             db.execute('INSERT OR IGNORE INTO study_scope VALUES(?,?,?,?,?,?)',
                        (start,row[0],row[1],course,draft['deadline'][:10],draft['title']))
             db.execute('UPDATE analysis SET result=NULL WHERE rowid=?',(body['key'],))
+        elif choice in ('major-alias','remove-major-alias'):
+            student = state['profile']
+            if not student or course!=student.get('major') or body.get('term')!=start:
+                return {'error':'version_conflict'}
+            if choice=='remove-major-alias':
+                db.execute('DELETE FROM study_major_aliases WHERE term=? AND major=? AND alias=?',(start,course,alias))
+            elif (not re.fullmatch(r'[\u4e00-\u9fffA-Za-z]{2,16}',alias) or
+                  alias in (course,'全体','所有','全部','同学','学生','专业','年级','班级','组长','班委','大家')):
+                return {'error':'invalid_request'}
+            else:
+                db.execute('INSERT OR IGNORE INTO study_major_aliases VALUES(?,?,?)',(start,course,alias))
         elif choice=='alias' and alias and alias!=course:
+            if alias in state['courses'] or (state['courses'] and course not in state['courses']):
+                return {'error':'invalid_request'}
             names = aliases(db)
             if course in names or alias in names.values() or names.get(alias,course)!=course:
                 return {'error':'version_conflict'}
             db.execute('INSERT OR IGNORE INTO study_aliases VALUES(?,?,?)',(start,alias,course))
+            if aliases(db).get(alias)!=course:
+                return {'error':'version_conflict'}
         elif choice=='remove':
             db.execute('DELETE FROM study_aliases WHERE term=? AND course=? AND alias=?',(start,course,alias))
         elif choice=='forget':

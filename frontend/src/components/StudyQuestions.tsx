@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
 export type StudyContext = {
-  profile?: {major:string;year:number;number:number};
+  profile?: {major:string;year:number;number:number;majorAliases?:string[]};
   courses?: string[];
   groups?: {accountAlias:string;groupAlias:string;kind:string;course:string}[];
   term: string; scope: {id:number;course:string;day:string;label:string}[]; questions: string[]; answers: { course: string; answer: string }[]; aliases: { course: string; alias: string }[]; hints?: Record<string, string> };
@@ -13,6 +13,7 @@ export function StudyQuestions({ context, submit, groupName }: { groupName:(g:{a
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const [open, setOpen] = useState(false); const [courseName, setCourseName] = useState('');
   const [aliasName, setAliasName] = useState(''); const lock = useRef(false);
+  const [majorAlias, setMajorAlias] = useState('');
   const course = context.questions[0] ?? '';
 
   async function send(body: Record<string, string>): Promise<boolean> {
@@ -54,7 +55,18 @@ export function StudyQuestions({ context, submit, groupName }: { groupName:(g:{a
         {open && <div className="mt-2 space-y-3 px-1">
           {context.profile && <div className="rounded-lg bg-accent-soft p-3 text-xs leading-5 text-accent-strong">
             <p className="font-semibold">{context.profile.major} · {context.profile.year} 级 · {context.profile.number} 班</p>
-            <p>来自教务课表，已匹配的全员通知无需再次确认身份。</p>
+            <p>专业和班级来自教务课表。分析通知时会附带这些信息、专业简称和本学期课程名。</p>
+            {context.profile.majorAliases?.map(alias=><div key={alias} className="mt-2 flex items-center justify-between">
+              <span>{alias}</span>
+              <button type="button" className={chip} disabled={busy} onClick={()=>void send({answer:'remove-major-alias',course:context.profile!.major,alias})}>移除简称</button>
+            </div>)}
+            <div className="mt-2 flex items-end gap-2">
+              <label className="min-w-0 flex-1">专业简称
+                <input className={input} value={majorAlias} maxLength={16} disabled={busy} placeholder="如群通知中的专业简称" onChange={e=>setMajorAlias(e.target.value)} />
+              </label>
+              <button type="button" className={btn} disabled={busy || !/^[\u4e00-\u9fffA-Za-z]{2,16}$/.test(majorAlias.trim())}
+                onClick={async ()=>{ if (await send({answer:'major-alias',course:context.profile!.major,alias:majorAlias.trim()})) setMajorAlias(''); }}>添加简称</button>
+            </div>
           </div>}
           {context.groups?.map(g=><div key={`${g.accountAlias}/${g.groupAlias}`} className="flex justify-between gap-3 text-xs">
             <span className="truncate text-ink-soft">{groupName(g)}</span><select aria-label={`${groupName(g)} 的课程关联`} className="max-w-[55%] rounded border border-line bg-white px-1 py-1" disabled={busy}
@@ -86,7 +98,10 @@ export function StudyQuestions({ context, submit, groupName }: { groupName:(g:{a
             </ul> : <p className="mt-1.5 text-xs text-muted">暂无课程别名。</p>}
             <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
               <label className="text-xs text-muted">课程正式名
-                <input type="text" value={courseName} disabled={busy} onChange={e => setCourseName(e.target.value)} placeholder="例如：高等数学" className={input} />
+                <select value={courseName} disabled={busy} onChange={e => setCourseName(e.target.value)} className={input}>
+                  <option value="">选择本学期课程</option>
+                  {context.courses?.map(c=><option key={c} value={c}>{c}</option>)}
+                </select>
               </label>
               <label className="text-xs text-muted">别名
                 <input type="text" value={aliasName} disabled={busy} onChange={e => setAliasName(e.target.value)} placeholder="例如：高数" className={input} />

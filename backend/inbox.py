@@ -78,13 +78,26 @@ def extract(messages, config, course, first_monday, context=None, *, retry=True,
         ids = event.get('ids') if isinstance(event, dict) else None
         if not isinstance(ids, list) or not ids or not all(type(i) is int and 0 <= i < len(rows) for i in ids):
             raise academic._ApiError('model_invalid')
+    if context:
+        for i,m in enumerate(messages):
+            memory.separate_submissions(m['text'],events,i,context.get('student'))
     for event in events:
         event.pop('verifiedSlot',None)
+        event.pop('unverifiedCourse',None)
+        evidence = '\n'.join(messages[i]['text'] for i in event['ids'])
+        due = event.get('deadline')
+        if (event.get('kind')=='lab' and isinstance(due,str) and len(due)==16
+                and due[11:] not in evidence.replace('：',':')
+                and any(rows[i][1][:16]==due for i in event['ids'])):
+            event['deadline'] = due[:10]
+        name = event.get('course')
+        if (context and context.get('groupType') in ('班群','年级群','其他群')
+                and name and name in context.get('semesterCourses',[]) and name not in evidence
+                and not any(a in evidence and c==name for a,c in context.get('aliases',{}).items())):
+            event['unverifiedCourse'] = True
     # A short evening reminder can be omitted by the model as historical chatter.
     covered = {i for e in events for i in e['ids']}
     for i,m in enumerate(messages):
-        if context:
-            memory.separate_submissions(m['text'],events,i,context.get('student'))
         if i in covered or not context:
             continue
         text = m['text']
@@ -98,10 +111,11 @@ def extract(messages, config, course, first_monday, context=None, *, retry=True,
         if len(names)==1 and not re.search('仅限|组长|班级|\\d班|有意|部分|如果|报名',text):
             name = names.pop()
             events.append(dict(ids=[i],course=name,kind='lab',title=name+'实验课',high=False))
-    if retry and len(messages)>1:
+    if retry:
         covered = {i for e in events for i in e['ids']}
         missing = [i for i,m in enumerate(messages) if i not in covered
-                   and re.search('组长|负责人|班委',m['text']) and re.search('提交|上交',m['text'])
+                   and re.search('组长|负责人|委员|班委',m['text']) and re.search('提交|上交',m['text'])
+                   and (len(messages)>1 or (lookup and re.search('全体|全部|所有',m['text'])))
                    and re.search(r'\d+月\d+日',m['text']) and not re.search('无需|不必|不用|取消|[?？]',m['text'])]
         if missing and (not stopped or not stopped()):
             try:
@@ -111,7 +125,9 @@ def extract(messages, config, course, first_monday, context=None, *, retry=True,
             for event in extra:
                 if event.get('kind')=='homework':
                     event['ids'] = [missing[i] for i in event['ids']]
-                    event['question'] = event.get('question') or '这项提交由你负责吗？'
+                    condition = event['facts'].get('condition') if isinstance(event.get('facts'),dict) else ''
+                    if not memory.everyone((context or {}).get('student'),condition):
+                        event['question'] = event.get('question') or '这项提交由你负责吗？'
                     events.append(event)
     return events
 
@@ -222,6 +238,9 @@ def apply(batch, messages, events, *, audited=False):
             if due and due <= now and not historical_lab and (draft['kind'] != 'change' or identity not in known):
                 continue
             question = str(event.get('question') or '')[:100]
+            if event.get('unverifiedCourse'):
+                decision = 'review'
+                question = question or f"原文没有明确课程，这项安排属于《{draft['course']}》吗？"
             if not question:
                 if conditional:
                     question = _condition_question(condition)

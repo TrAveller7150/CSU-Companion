@@ -1,15 +1,14 @@
 """Keep group associations local and select only relevant facts for each request."""
-import json
 import re
 import academic
 import study
 
 
 def table(db):
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='timetable'").fetchone():
-        return {}
-    row = db.execute('SELECT content FROM timetable WHERE id=1').fetchone()
-    return json.loads(row[0]) if row else {}
+    data = study.current_table(db)
+    if data.get('profile'):
+        data['profile'] = study.profile(db,data)
+    return data
 
 
 def group(db, pair, name, semester):
@@ -22,10 +21,8 @@ def group(db, pair, name, semester):
     names = {c:c for c in courses}
     for c in courses:
         code = re.match('[A-Za-z]{2,}',c)
-        if code:
+        if code and sum(n.startswith(code[0]) for n in courses)==1:
             names[code[0]] = c
-    if '可视化技术' in courses:
-        names['VIS'] = '可视化技术'
     names.update(study.aliases(db))
     matches = {c for label,c in names.items() if label and label.lower() in name.lower()}
     course = matches.pop() if len(matches)==1 else ''
@@ -95,7 +92,7 @@ def blocks(messages):
 def relevant(db, pair, semester, kind, course, messages):
     text = '\n'.join(m['text'] for m in messages)
     info = dict(groupType=kind)
-    if re.search(r'班|级|全体|所有|专业|年级|软工|软件工程',text) and semester.get('profile'):
+    if semester.get('profile'):
         info['student'] = semester['profile']
     if re.search('节|上机|实验课|今晚|晚上|明晚',text):
         info['periods'] = '1-2/3-4/5-6/7-8/9-10节分别于8/10/14/16/19点开始，每大节100分钟'
@@ -106,8 +103,7 @@ def relevant(db, pair, semester, kind, course, messages):
     if names:
         info['aliases'] = dict(list(names.items())[:6])
         courses.update(info['aliases'].values())
-    if re.search('考试|期末|测验|实验|上机|作业|提交',text):
-        info['semesterCourses'] = sorted({c['course'] for c in semester.get('courses',[])})
+    info['semesterCourses'] = sorted({c['course'] for c in semester.get('courses',[])})
     if courses:
         info['courses'] = sorted(courses)[:8]
     term = semester.get('firstMonday','')
@@ -136,9 +132,9 @@ def relevant(db, pair, semester, kind, course, messages):
 
 
 def audience(profile):
-    major = re.escape(profile['major'])
-    if major=='软件工程':
-        major = '(?:软件工程|软工)'
+    if not all(profile.get(k) for k in ('major','year','number')):
+        return '(?!)'
+    major = '(?:'+'|'.join(re.escape(n) for n in [profile['major'],*profile.get('majorAliases',[])])+')'
     year = str(profile['year'])
     grade = f'(?:{year}|{year[-2:]})级'
     number = f"{year[-2:]}{profile['number']:02d}班"
@@ -147,7 +143,7 @@ def audience(profile):
 
 
 def everyone(profile, condition):
-    return bool(profile and condition and re.fullmatch(audience(profile),re.sub(r'[\s，。]', '', condition)))
+    return bool(profile and isinstance(condition,str) and re.fullmatch(audience(profile),re.sub(r'[\s，。]', '', condition)))
 
 
 def separate_submissions(text, events, index, profile):
@@ -165,10 +161,16 @@ def separate_submissions(text, events, index, profile):
         name,when = match.groups()
         if re.search('组长|委员|负责人|无需|不必|取消|延期|如果|仅限|自愿',name+when):
             continue
+        for e in tasks:
+            title = str(e.get('title',''))
+            if e.get('deadline') and re.search(r'[与及和、]'+re.escape(name),title):
+                e['title'] = re.sub(r'[与及和、]'+re.escape(name),'',title)
         matching = [e for e in tasks if name in str(e.get('title',''))]
         if matching:
             for e in matching:
-                if not e.get('deadline') and when not in str(e.get('requirements','')):
+                if len(e['ids'])==1 and text.count(name)==1:
+                    e['deadline'] = ''
+                if when not in str(e.get('requirements','')):
                     e['requirements'] = str(e.get('requirements') or '')+' '+when
         else:
             events.append(dict(ids=[index],kind='homework',title=name+'提交',course=next(iter(courses)),

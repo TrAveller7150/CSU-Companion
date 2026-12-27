@@ -27,6 +27,9 @@ class MemoryTest(unittest.TestCase):
         self.table = dict(firstMonday=self.start, courses=[dict(course='软件测试')],
                           profile=dict(major='软件工程', year=2024, number=5))
         timetable._timetable(self.path,self.table)
+        self.b.handle('study',dict(answer='major-alias',course='软件工程',alias='软工',term=self.start))
+        with closing(self.b.connect()) as db:
+            self.table = memory.table(db)
         self.sent = int(datetime.combine(self.today,datetime.min.time(),academic.BEIJING).timestamp())+18*3600
 
     def apply(self,text,kind='homework',condition='',mid='1',**extra):
@@ -41,7 +44,38 @@ class MemoryTest(unittest.TestCase):
         with closing(self.b.connect()) as db:
             context = memory.relevant(db,('a','g'),self.table,'班群','',[dict(text='本周五期末考试')])
             self.assertEqual(context['semesterCourses'],['软件测试'])
-            self.assertNotIn('student',context)
+            self.assertEqual(context['student'], self.table['profile'])
+
+    def test_identity_and_courses_do_not_depend_on_trigger_words(self):
+        for major,short in [('土木工程','土木'),('临床医学','临床'),('计算机科学与技术','计科')]:
+            profile=dict(major=major,year=2024,number=5)
+            timetable._timetable(self.path,dict(firstMonday=self.start,profile=profile,courses=[dict(course='高等数学')]))
+            body=dict(answer='major-alias',course=major,alias=short,term=self.start)
+            self.assertTrue(self.b.handle('study',body)['ok'])
+            with closing(self.b.connect()) as db:
+                table=memory.table(db)
+                ctx=memory.relevant(db,('a','g'),table,'年级群','',[dict(text='明天换到隔壁教室')])
+                self.assertEqual(ctx['semesterCourses'],['高等数学'])
+                self.assertEqual(ctx['student'],dict(profile,majorAliases=[short]))
+                for name in [short,major]:
+                    self.assertTrue(memory.everyone(ctx['student'],name+'2405班全体同学'))
+                for scope in ['软工全体学生',short+'2406班全体同学',short+'全体组长','23级'+short+'全体同学']:
+                    self.assertFalse(memory.everyone(ctx['student'],scope))
+            self.assertTrue(self.b.handle('study',dict(body,answer='remove-major-alias'))['ok'])
+            self.assertFalse(memory.everyone(self.b.status()['study']['profile'],short+'全体学生'))
+
+    def test_unconfirmed_names_and_invalid_aliases(self):
+        for alias in ('全体','.*','某人12345678','短\n名','软件工程',''):
+            self.assertIn('error', self.b.handle('study',dict(term=self.start,course='软件工程',answer='major-alias',alias=alias)))
+        self.assertIn('error',self.b.handle('study',dict(term=self.start,course='土木工程',answer='major-alias',alias='土木')))
+        self.assertIn('error',self.b.handle('study',dict(term=self.start,course='另一门课',answer='alias',alias='软件测试')))
+        with closing(self.b.connect()) as db:
+            table=memory.table(db)
+            table['courses']=[dict(course='可视化技术')]
+            self.assertEqual(memory.group(db,('a','g'),'VIS课程群',table)[1],'')
+        with self.subTest('专业简称不跨学期'):
+            timetable._timetable(self.path,dict(self.table,firstMonday='2099-02-02'))
+            self.assertFalse(memory.everyone(self.b.status()['study']['profile'],'软工全体学生'))
 
     def test_old_forms_require_an_answer(self):
         self.sent -= 14*86400
@@ -50,6 +84,43 @@ class MemoryTest(unittest.TestCase):
         item,=state['pending']
         self.assertIn('还需要',item['question'])
         self.assertTrue(self.b.handle('answer',dict(key=item['key'],action='reply',answer='已填了'))['ignored'])
+
+    def test_formal_name_takes_priority_and_removed_alias_stays_removed(self):
+        import agent
+        table=dict(self.table,courses=[dict(course='可视化技术'),dict(course='科学计算与数学建模')])
+        timetable._timetable(self.path,table)
+        def session():
+            with closing(self.b.connect()) as db:
+                return agent.Session(db,'',self.start).aliases
+        self.assertEqual(session(),{})
+        for alias,course in [('机器学习','科学计算与数学建模'),('VIS','可视化技术')]:
+            args=dict(answer='alias',course=course,alias=alias,term=self.start)
+            self.assertTrue(self.b.handle('study',args)['ok'])
+            self.assertEqual(session()[alias],course)
+        with closing(self.b.connect()) as db:
+            self.assertEqual(memory.group(db,('a','g'),'VIS课程群',table)[1],'可视化技术')
+        self.assertTrue(self.b.handle('study',dict(args,answer='remove'))['ok'])
+        self.assertNotIn('VIS',session())
+        table['courses'].append(dict(course='机器学习'))
+        timetable._timetable(self.path,table)
+        self.assertNotIn('机器学习',session())
+
+    def test_course_list_is_not_evidence_for_unrelated_notices(self):
+        msg=dict(id='1',accountAlias='a',groupAlias='g',sentAt=self.sent,text='本周学院活动，请全体同学完成组队')
+        event=dict(ids=[0],course='软件测试',kind='homework',title='组队',high=True)
+        with patch('academic._post_json'),patch('academic._parse_model_content',return_value={'events':[event]}):
+            events=inbox.extract([msg],batch.LOCAL,'',self.start,dict(groupType='班群',semesterCourses=['软件测试']))
+        inbox.apply(self.b,[msg],events)
+        questions.organize(self.b)
+        self.assertFalse(self.b.status()['added'])
+        self.assertTrue(self.b.status()['pending'])
+
+    def test_message_minute_is_not_lab_time(self):
+        msg=dict(sentAt=self.sent+18*60,text='一会去机房做实验')
+        event=dict(ids=[0],kind='lab',course='软件测试',deadline=self.today.isoformat()+' 18:18')
+        with patch('academic._post_json'),patch('academic._parse_model_content',return_value={'events':[event]}):
+            events=inbox.extract([msg],batch.LOCAL,'',self.start)
+        self.assertEqual(events[0]['deadline'],self.today.isoformat())
 
     def test_retest_delay_is_not_a_second_deadline(self):
         day = self.today+timedelta(days=1)
@@ -82,7 +153,7 @@ class MemoryTest(unittest.TestCase):
         rows[1].append('班级：软件工程2405 学号：12345678')
         with patch.object(timetable,'_open_workbook',return_value=FakeWorkbook(rows)):
             table=timetable.parse_timetable_xls(b'xls')
-        self.assertEqual(table['profile'],self.table['profile'])
+        self.assertEqual(table['profile'],dict(major='软件工程',year=2024,number=5))
         self.assertNotIn('12345678',json.dumps(table))
 
     def test_all_and_later_deadline(self):
@@ -185,6 +256,20 @@ class MemoryTest(unittest.TestCase):
         state=self.apply('明晚软件测试实验课','lab',mid='2')
         self.assertEqual(len(state['added']),2)
 
+    def test_combined_title_cannot_share_one_deadline(self):
+        text='24级软工全体同学参加，分组表于1月31日提交，实践报告于下学期开学提交。'
+        events=[dict(kind='homework',ids=[0],title='分组表与实践报告提交',course='实践',deadline='2027-01-31')]
+        memory.separate_submissions(text,events,0,self.table['profile'])
+        self.assertEqual([(e['title'],e['deadline']) for e in events],[('分组表提交','2027-01-31'),('实践报告提交','')])
+        self.assertIn('下学期开学',events[1]['requirements'])
+
+    def test_missed_collective_notice_retries_only_once(self):
+        msg=dict(sentAt=self.sent,text='24级软工全体同学参加，1月31日提交报告，委员收齐。')
+        with patch('agent_context.extract',return_value=dict(events=[])),patch('academic._post_json') as post, \
+                patch('academic._parse_model_content',return_value=dict(events=[])):
+            self.assertEqual(inbox.extract([msg],batch.LOCAL,'',self.start,lookup=lambda _:[]),[])
+            self.assertEqual(post.call_count,1)
+
     def test_variations(self):
         import memory
         for scope in ['所有软件工程学生','24级软工同学全部参加','软工24级全体同学参加','软件工程2405班全体同学']:
@@ -206,7 +291,7 @@ class MemoryTest(unittest.TestCase):
         with closing(self.b.connect()) as db:
             related=memory.relevant(db,('a','g'),self.table,'班群','',[dict(text='原定实验改到下周，地点不变')])
             self.assertEqual(related['related'][0][0],'软件测试')
-            self.assertNotIn('student',related)
+            self.assertEqual(related['student'],self.table['profile'])
             other=memory.relevant(db,('other','g'),self.table,'班群','',[dict(text='原定实验课改到下周')])
             self.assertNotIn('related',other)
 

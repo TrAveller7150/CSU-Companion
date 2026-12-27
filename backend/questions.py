@@ -116,6 +116,7 @@ def review_old_forms(db):
 def organize(batch):
     table = timetable._timetable(batch.server.academic_db_path)
     with closing(batch.connect()) as db:
+        table['profile'] = study.profile(db,table)
         review_old_forms(db)
         rows = [(key,raw,json.loads(raw)) for key,raw in db.execute(
             f'SELECT rowid,result FROM analysis a WHERE result IS NOT NULL AND {UNSAVED}')]
