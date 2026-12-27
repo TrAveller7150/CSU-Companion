@@ -83,6 +83,121 @@ class AgentTest(unittest.TestCase):
         self.assertNotIn('123456789',str(found))
         self.assertIn('404',str(found))
 
+    def test_search_prefers_distinct_evidence_and_keeps_the_match(self):
+        import agent_context as ctx
+        def row(t,text):
+            return dict(groupAlias='g',accountAlias='a',sentAt=1797800000+t,text=text)
+        rows=[row(1,'原通知'*200+'高 等 数 学改在303，邮箱 demo@site.org'),
+              row(2,'高等数学改为周三'),row(3,'高等数学改为周三'),row(4,'收到')]
+        found=ctx.search(rows,('a','g'),1797800005,'2026-09-07','高等数学')
+        self.assertEqual(len(found),2)
+        self.assertIn('周三',found[0][1])
+        self.assertIn('303',found[1][1])
+        self.assertNotIn('site.org',str(found))
+        self.assertEqual(len(ctx.search(rows,('a','g'),1797800005,'2026-09-07')),2)
+
+    def test_interactive_repeated_lookup_asks_instead_of_looping(self):
+        import academic, json
+        from unittest.mock import patch
+        def request(i,**args):
+            fn=dict(name='get_schedule',arguments=json.dumps(args))
+            return dict(choices=[dict(message=dict(tool_calls=[dict(id=i,function=fn)]))])
+        day='2026-12-29'
+        with patch.object(academic,'_post_json',side_effect=[
+                request('1',date=day),request('2',date=day,until=day)]) as post:
+            with patch.object(self.a,'query',wraps=self.a.query) as query:
+                result=agent.invoke(self.a,batch.LOCAL)
+                self.assertTrue(result['ask'])
+                self.assertEqual(query.call_count,1)
+                self.assertEqual(post.call_count,2)
+
+    def test_history_uses_alias_and_local_sending_day(self):
+        import agent_context as ctx
+        row=dict(groupAlias='g',accountAlias='a',sentAt=1797800000,text='高数上机安排')
+        def find(word):
+            return ctx.search([row],('a','g'),1797800001,'2026-09-07',word,{'高数':'高等数学'})
+        hits=find('高等数学')
+        self.assertEqual(len(hits),1)
+        self.assertEqual(find(hits[0][0][:10]),hits)
+        self.assertFalse(find('2026-12-01'))
+        self.assertEqual(ctx.search([row],('a','g'),1797800001,'2026-09-07','数学',{},'数学'),hits)
+        self.assertFalse(find('物理'))
+
+    def test_history_reserves_last_round_for_a_decision(self):
+        import academic,json
+        from unittest.mock import patch
+        def call(name,**args):
+            fn=dict(name=name,arguments=json.dumps(args))
+            return dict(choices=[dict(message=dict(tool_calls=[dict(id=name,function=fn)]))])
+        self.a.lookup=lambda word:[] if word else [['2026-12-28','今天实验']]
+        with patch.object(academic,'_post_json',side_effect=[
+                call('search_messages',keyword='数学'),call('get_schedule',date='2026-12-28'),
+                call('search_messages',keyword=''),dict(choices=[dict(message=dict(content='{"answer":"周一早八"}'))])]) as post:
+            result=agent.invoke(self.a,batch.LOCAL)
+            self.assertEqual(result['reply'],'周一早八')
+            self.assertNotIn('tools',post.call_args.args[1])
+            self.assertNotIn('101',post.call_args.args[1]['messages'][1]['content'])
+
+    def test_history_repeat_uses_only_evidence_not_another_read(self):
+        import academic, json
+        from unittest.mock import patch,Mock
+        self.a.lookup=Mock(return_value=[['2026-12-14 10:00','数学期末考试本周五3-4节']])
+        fn=dict(name='search_messages',arguments=json.dumps({'keyword':'数学'}))
+        first=dict(choices=[dict(message=dict(tool_calls=[dict(id='x',function=fn)]))])
+        last=dict(choices=[dict(message=dict(content='{"question":"你指的是这次期末考试吗？"}'))])
+        with patch.object(academic,'_post_json',side_effect=[first,first,last]) as post:
+            result=agent.invoke(self.a,batch.LOCAL)
+            self.assertTrue(result['ask'])
+            self.assertEqual(self.a.lookup.call_count,1)
+            self.assertNotIn('tools',post.call_args.args[1])
+            self.assertIn('2026-12-18',str(post.call_args.args[1]['messages']))
+
+    def test_history_checks_group_and_time_before_using_reply(self):
+        hits=[['2026-12-28 07:32:00','今天上午实验课'],
+              ['2026-12-28 07:30:00','今天上午第一节是实验课还是正常上课？']]
+        self.assertFalse(agent.history_evidence(self.a,hits).get('verifiedLabs'))
+        self.a.history_course='数学'
+        self.assertEqual(agent.history_evidence(self.a,hits)['verifiedLabs'][0]['start'],1)
+        hits[0][0]='2026-12-28 07:40:01'
+        self.assertFalse(agent.history_evidence(self.a,hits).get('verifiedLabs'))
+
+    def test_empty_sources_not_advertised(self):
+        import academic
+        from unittest.mock import patch
+        row=agent.evidence('数学下周一考试')
+        with patch.object(academic,'_post_json',return_value=dict(choices=[dict(message=dict(content='{"events":[]}'))])) as post:
+            self.batch.extract_block(self.db,[row],[row],batch.LOCAL,'数学',self.a.table,'课程群')
+        self.assertEqual({t['function']['name'] for t in post.call_args.args[1]['tools']},
+                         {'get_schedule','get_course'})
+
+    def test_verified_reply_survives_block_boundary_and_empty_output(self):
+        import academic
+        from datetime import datetime
+        from unittest.mock import patch
+        t=int(datetime(2026,12,28,7,30,tzinfo=academic.BEIJING).timestamp())
+        row=dict(id='a',accountAlias='me',groupAlias='g',text='今天上午实验课',sentAt=t)
+        prev=dict(row,id='q',text='今天上午第一节是实验课还是正常上课？',sentAt=t-45)
+        def check(prior):
+            with patch.object(academic,'_post_json',return_value=dict(choices=[dict(message=dict(content='{"events":[]}'))])) as post:
+                events=self.batch.extract_block(self.db,[prior,row],[row],batch.LOCAL,'数学',self.a.table,'课程群')
+            self.assertNotIn('正常上课',str(post.call_args))
+            return events
+        self.assertFalse(check(dict(prev,groupAlias='other')))
+        self.assertFalse(check(dict(prev,sentAt=t-601)))
+        event,=check(prev)
+        self.assertEqual(event['verifiedSlot'],dict(date='2026-12-28',start=1,end=2))
+        self.assertEqual(event['ids'],[0])
+
+    def test_ambiguous_clock_is_checked_without_remote_lookup(self):
+        import academic, json
+        from unittest.mock import patch
+        row=agent.evidence('物理一会儿上实验')
+        event=dict(ids=[0],kind='lab',course='物理',title='实验',deadline='2026-12-28 08:00',high=True)
+        with patch.object(academic,'_post_json',return_value=dict(choices=[dict(message=dict(content=json.dumps(dict(events=[event]))))])):
+            result,=self.batch.extract_block(self.db,[row],[row],batch.LOCAL,'',self.a.table,'班群')
+        self.assertEqual(result['deadline'],'2026-12-28')
+        self.assertFalse(result['high'])
+
     def test_background_tool_boundary(self):
         from unittest.mock import patch
         import academic, agent_context
@@ -108,6 +223,7 @@ class AgentTest(unittest.TestCase):
     def test_shared_background_reads_and_budget(self):
         import academic, agent_context, json
         from unittest.mock import patch
+        self.a.apply('create_event',dict(kind='homework',course='数学',title='个人报告',date='2026-12-30'))
         agent_context.save(self.a,'数学','同组同学负责提交')
         self.a.lookup=lambda word:[['2026-12-24','按上次分组']]
         def request(*names):

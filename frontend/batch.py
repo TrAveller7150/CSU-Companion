@@ -260,17 +260,22 @@ class Batch:
             context=dict(groupType=kind,semesterCourses=session.names,aliases=session.aliases,
                          student=session.table.get('profile') or {})
             before=min(float(m['sentAt']) for m in block)
+            earlier=list(agent_context.prior(rows,pair,before,term))
+            session.history_course=course if kind=='课程群' else ''
             def lookup(keyword):
                 self.progress['searches']=self.progress.get('searches',0)+1
-                return agent_context.search(rows,pair,before,term,keyword)
-            session.lookup=lookup
+                return agent_context.search(earlier,pair,before,term,keyword,session.aliases,session.history_course)
+            if earlier:
+                session.lookup=lookup
             if course and len(block)<=6:
                 evidence=block
-                if len(block)==1:
-                    images=[m for m in rows if identity(m)[:2]==pair and m['id'].startswith('ocr-')
-                            and 0<before-float(m['sentAt'])<=1800]
-                    if images:
-                        evidence=sorted(images,key=lambda m:float(m['sentAt']))[-4:]+block
+                if len(block)==1 and earlier:
+                    recent=sorted((m for m in earlier if before-float(m['sentAt'])<=1800),
+                                  key=lambda m:float(m['sentAt']))
+                    if recent:
+                        # Only a locally verified slot crosses the block boundary, never the raw prior messages.
+                        images=[m for m in recent[:-1] if m['id'].startswith('ocr-')]
+                        evidence=images[-4:]+recent[-1:]+block
                 source=agent.notice_context(session,evidence,course)
                 if source.get('condition') or source.get('verifiedSlot'):
                     context['verified']=source.get('condition') or source['verifiedSlot']
@@ -279,6 +284,9 @@ class Batch:
         verified=context.get('verified',{})
         if verified.get('start'):
             slot={k:verified[k] for k in ('date','start','end')}
+            if not any(len(block)-1 in event['ids'] for event in events):
+                events.append(dict(ids=[len(block)-1],kind='lab',course=course,title='实验课 · '+slot['date'],
+                                   requirements=f"已核对原通知与课表，第{slot['start']}–{slot['end']}节。",high=True))
             for event in events:
                 if event.get('kind')=='lab' and len(block)-1 in event['ids'] and event.get('course')==course:
                     event.update(deadline=slot['date'],location=verified['location'],verifiedSlot=slot)

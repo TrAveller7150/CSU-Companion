@@ -205,6 +205,18 @@ def deadline_change(item):
             and not item.get('question') and not item.get('condition') and not re.search('取消|作废',item['message']['text']))
 
 
+def time_question(item):
+    d=item['draft']
+    if (d['kind'] not in ('lab','exam') or not d.get('course') or item.get('slot')
+            or item.get('matches') or item.get('conflict') or len(d.get('deadline',''))>10):
+        return ''
+    label='实验' if d['kind']=='lab' else '考试'
+    if not d.get('deadline'):
+        return f'「{d["course"]}」这次{label}是哪天？知道节次也可以一起说。'
+    missing='安排在第几节' if d['kind']=='lab' else '几点开始'
+    return f'{d["deadline"]} 的「{d["course"]}」{label}{missing}？'
+
+
 def classify(rows, first_monday=''):
     now = datetime.now(academic.BEIJING).replace(tzinfo=None)
     pending, reference = [], []
@@ -231,8 +243,10 @@ def classify(rows, first_monday=''):
                 item['question'] = '已有同名待办，需要按这条通知更新吗？'
             elif not draft['course']:
                 item['question'] = f'「{title}」是哪门课的通知？'
-            elif kind == 'lab' and not item.get('slot'):
-                item['question'] = f'「{draft["course"]}」这次实验是哪天、第几节？'
+            elif missing_time := time_question(item):
+                item['question'] = missing_time
+                item['quick'] = False
+                item['awaitingTime'] = True
             else:
                 item['question'] = f'要把「{title}」加入待办吗？'
         background = (not item.get('matches') and (item.get('superseded') or
@@ -296,17 +310,27 @@ def answer(batch, body):
                     version=matches[0]['version'],fields=['deadline']),batch.server.academic_db_path)
             return {'error':'review_conflict'}
         if action=='reply':
-            if re.search('不确定|不知道|不记得|不是|未定|不符合|不参加|不用|不需要|无需|取消|可能|或者|还是|[?？]',text):
+            if re.search('不确定|不知道|不记得|不是|未定|不符合|不参加|不用|不需要|无需|取消|可能|应该|或者|还是|[?？]',text):
+                return {'error':'answer_unclear'}
+            scheduled=draft['kind'] in ('lab','exam')
+            missing_course=not draft['course']
+            known_day=draft['deadline'][:10]
+            period=scheduled and re.fullmatch(r'(?:上午|下午|晚上)?第?(?:\d{1,2}[-—－~至到、]\d{1,2}|[一二三四五1-5]大)节',text)
+            clock=scheduled and re.fullmatch(r'(?:上午|下午|晚上)?\d{1,2}(?:[:：]\d{2}|点半?)',text)
+            if scheduled and (re.search(r'或|也许|大概',text) or len(re.findall(r'\d{1,2}(?:[:：]\d{2}|点)',text))>1):
+                return {'error':'answer_unclear'}
+            if (period or clock) and not known_day:
                 return {'error':'answer_unclear'}
             try:
-                date = reply_date(text)
+                date = reply_date(known_day+' '+text if period or clock else text)
                 if draft['kind']=='other' and not date and not draft['deadline']:
                     return {'error':'answer_unclear'}
             except ValueError:
                 return {'error':'invalid_deadline'}
-            if not draft['course']:
+            if missing_course:
                 from timetable import _timetable
                 courses = {c['course'] for c in _timetable(batch.server.academic_db_path)['courses'] if c['course'] in text}
+                courses.update(c for alias,c in study.aliases(db).items() if alias in text)
                 if len(courses)!=1:
                     return {'error':'missing_course_or_title'}
                 draft['course'] = courses.pop()
@@ -314,7 +338,19 @@ def answer(batch, body):
                 return {'error':'answer_unclear'}
             if date:
                 draft['deadline'] = date
-                if draft['kind'] in ('lab','exam'):
+                if scheduled:
                     item['slot'] = schedule.suggest(text,date,batch.server.academic_db_path)
+                    if ('节' in text and not item['slot']) or (item['slot'] and item['slot']['end']>10):
+                        return {'error':'answer_unclear'}
             draft['requirements'] = (draft.get('requirements','')+'\n本人补充：'+text).strip()
+            missing_time=time_question(item)
+            if (date or missing_course) and missing_time:
+                item.update(question='',needsReview=True)
+                changed=db.execute('UPDATE analysis SET result=? WHERE rowid=? AND result=?',
+                                   (json.dumps(item),key,row[0]))
+                if not changed.rowcount:
+                    return {'error':'version_conflict'}
+                return {'question':missing_time}
+            if not item.get('question') and missing_time:
+                return {'error':'answer_unclear'}
         return academic._handle_save(item,batch.server.academic_db_path)

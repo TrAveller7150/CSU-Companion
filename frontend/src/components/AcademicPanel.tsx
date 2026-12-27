@@ -58,6 +58,7 @@ export interface Review {
   facts?: Record<string,string>;
   question?: string;
   quick?: boolean;
+  awaitingTime?: boolean;
   delegate?: boolean;
   updateDeadline?: boolean;
   key: number;

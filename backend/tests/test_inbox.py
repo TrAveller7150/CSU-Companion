@@ -167,6 +167,39 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(result['task']['deadline'],'')
         self.assertFalse(self.b.status()['pending'])
 
+    def test_ask_only_for_missing_lab_period_and_keep_date(self):
+        inbox.apply(self.b,self.rows,[dict(self.event,kind='lab',title='上机实验',high=False)])
+        item,=self.b.status()['pending']
+        self.assertIn('2099-12-29',item['question'])
+        self.assertNotIn('哪天',item['question'])
+        self.assertFalse(item['quick'])
+        def reply(text):
+            return self.b.handle('answer',dict(key=item['key'],action='reply',answer=text))
+        for text in ['第5-6节或第7-8节','第15-16节','不确定','应该是第5-6节']:
+            self.assertIn('error',reply(text))
+        self.assertFalse(academic._handle_list({},self.path)['tasks'])
+        self.assertIn('task',reply('第5-6节'))
+        task,=academic._handle_list({},self.path)['tasks']
+        self.assertEqual(task['slot']['date'],'2099-12-29')
+        self.assertEqual(task['slot']['start'],5)
+
+    def test_ask_for_date_then_period_across_reloads(self):
+        inbox.apply(self.b,self.rows,[dict(self.event,kind='lab',title='上机',deadline='',high=False)])
+        item,=self.b.status()['pending']
+        result=self.b.handle('answer',dict(key=item['key'],action='reply',answer='2099年12月30日'))
+        self.assertNotIn('task',result)
+        again=batch.Batch(self.b.server)
+        follow,=again.status()['pending']
+        self.assertIn('2099-12-30',follow['question'])
+        self.assertIn('task',again.handle('answer',dict(key=follow['key'],action='reply',answer='第3-4节')))
+
+    def test_exam_known_date_accept_clock_only(self):
+        inbox.apply(self.b,self.rows,[dict(self.event,kind='exam',title='期末考试',high=False)])
+        item,=self.b.status()['pending']
+        self.assertIn('几点',item['question'])
+        result=self.b.handle('answer',dict(key=item['key'],action='reply',answer='下午2:30'))
+        self.assertEqual(result['task']['deadline'],'2099-12-29 14:30')
+
     def test_answer_date_and_ignore(self):
         inbox.apply(self.b,self.rows,[dict(self.event,deadline=''),dict(self.event,title='问卷',deadline='')])
         first,second=self.b.status()['pending']
