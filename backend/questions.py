@@ -1,6 +1,7 @@
 """Keep historical context accessible without making it a required decision."""
 import json
 import re
+import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta
 
@@ -353,4 +354,26 @@ def answer(batch, body):
                 return {'question':missing_time}
             if not item.get('question') and missing_time:
                 return {'error':'answer_unclear'}
-        return academic._handle_save(item,batch.server.academic_db_path)
+        result = academic._handle_save(item,batch.server.academic_db_path)
+        if (action=='reply' and missing_course and scheduled and item.get('slot')
+                and hasattr(getattr(batch.server,'qq_service',None),'bootstrap')):
+            message = item['message']
+            pair = message['accountAlias'],message['groupAlias']
+            if not batch.lock.acquire(False):
+                result['feedback'] = '课程已保存，后台分析中，请稍后核对课表。'
+                return result
+            try:
+                batch.synced_notices(db,memory.table(db),only=pair)
+            except (OSError, ValueError, sqlite3.Error, academic._ApiError):
+                result['feedback'] = '课程已保存，未能核对后续通知，请检查课表。'
+                return result
+            finally:
+                batch.lock.release()
+            updated = db.execute('SELECT t.*,p.slot FROM tasks t JOIN history h ON h.task_id=t.id '
+                                 'JOIN placements p ON p.task_id=t.id WHERE h.account_alias=? AND h.group_alias=? '
+                                 'AND h.message_id=? AND p.slot IS NOT NULL LIMIT 1',(*pair,message['id'])).fetchone()
+            if updated:
+                result['task'] = academic._task_dict(updated)
+                when = json.loads(updated['slot'])
+                result['feedback'] = f"已核对群通知，{updated['course']}已排在 {when['date']} 第 {when['start']}–{when['end']} 节。"
+        return result

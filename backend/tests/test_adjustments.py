@@ -64,6 +64,58 @@ class AdjustmentsTest(unittest.TestCase):
                          (text,[course,dict(course,periodStart=5,periodEnd=6)])]:
             self.assertFalse(lab_time.dated(t,date(2026,9,7),others))
 
+    def shorthand(self):
+        self.packages=[]
+        self.original='12月22日 1-2节 上机地点是 信息楼404\n12月29日 1-2节 上机地点是 信息楼404\n汇报同学另交材料。'
+        self.add('GFX课程群',[(15,self.original),(18,self.text),(19,'上机地点调整：\n12月24日 5-8节（2:00-5:00）信息楼 503')])
+
+    def test_shorthand_group_uses_matching_dates_and_supersedes_old_lab_only(self):
+        import memory, inbox
+        self.shorthand()
+        with closing(self.b.connect()) as db:
+            groups,rows=self.b.synced_notices(db,memory.table(db))
+            self.assertEqual(groups[('a','GFX课程群')],('课程群','图形学'))
+            self.assertEqual(self.b.group_metadata(db,memory.table(db),('a','GFX课程群')),('课程群','图形学'))
+        inbox.apply(self.b,rows[:1],[dict(ids=[0],kind='lab',title='旧安排',course='',deadline='2026-12-29'),
+                                    dict(ids=[0],kind='homework',title='另交材料',course='图形学',deadline='2099-12-22')])
+        self.assertEqual([i['draft']['title'] for i in self.b.status()['pending']],['另交材料'])
+        task,=self.replay()
+        self.assertEqual((task['course'],task['slot']['date'],task['slot']['end']),('图形学','2026-12-24',8))
+        self.assertIn('503',task['location'])
+        self.assertEqual(sorted(c['date'] for c in timetable._timetable(self.path)['changes']),['2026-12-22','2026-12-29'])
+
+    def test_reply_rechecks_later_notices(self):
+        import json
+        self.shorthand()
+        msg=dict(id='event-legacy',accountAlias='a',groupAlias='GFX课程群',text=self.original,
+                 sentAt=str(self.packages[0]['package']['messages'][0]['sentAt']))
+        item=dict(message=msg,draft=dict(kind='lab',title='上机',course='',deadline='2026-12-29',location='404',requirements=''),
+                  slot=dict(date='2026-12-29',start=1,end=2,replaces=''),matches=[])
+        with closing(self.b.connect()) as db,db:
+            db.execute("INSERT INTO analysis VALUES('a','GFX课程群','15',NULL)")
+            row=db.execute("INSERT INTO analysis VALUES(?,?,?,?)",('a','GFX课程群',msg['id'],json.dumps(item))).lastrowid
+        result=self.b.handle('answer',dict(key=row,action='reply',answer='是图形学的课'))
+        self.assertIn('2026-12-24',result['feedback'])
+        task,=self.replay()
+        self.assertEqual(task['slot']['date'],'2026-12-24')
+        self.assertFalse(self.b.status()['pending'])
+        with closing(self.b.connect()) as db:
+            self.assertIn(self.original,[r[0] for r in db.execute('select message_text from history where task_id=?',(task['id'],))])
+
+    def test_ambiguous_or_unrelated_group_is_not_bound(self):
+        import memory
+        self.shorthand()
+        with closing(self.b.connect()) as db:
+            table=memory.table(db)
+            rows=self.packages[0]['package']['messages']
+            self.assertEqual(memory.group(db,('a','g'),'班群',table,rows)[1],'')
+            self.assertEqual(memory.group(db,('a','g'),'GFX课程群',table,rows[1:])[1],'')
+            other=[dict(text='12月22日 第1 至 2节 实验课地点：机房A\n12月29日 第1 至 2节 实验课地点：机房B')]
+            self.assertEqual(memory.group(db,('a','g'),'GFX教学群',table,other)[1],'图形学')
+            self.assertEqual(memory.group(db,('a','g'),'《图 形 学》课程群',table)[1],'图形学')
+            table['courses'].append(dict(table['courses'][0],course='数学'))
+            self.assertEqual(memory.group(db,('a','g'),'GFX课程群',table,rows)[1],'')
+
     def test_reconcile(self):
         task,=self.replay()
         self.assertEqual(task['course'],'图形学')

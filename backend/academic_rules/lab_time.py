@@ -59,6 +59,44 @@ _PERIOD = re.compile(
 )
 
 
+def listed_sessions(text, first):
+    """Only dated lines that explicitly state a lab period and venue, not nearby submission dates."""
+    if not first or re.search(r'取消|暂定|待定|延期|任选|改期|推迟|[？?]|转发',text):
+        return []
+    result = []
+    for line in text.splitlines():
+        m = re.fullmatch(r'(\d{1,2})月(\d{1,2})日\s*第?\s*(\d{1,2})\s*[-–—~～至到]\s*(\d{1,2})\s*节\s*'
+                         r'(?:上机|实验)(?:课)?地点[是为：: ]+([^。；\n]{1,60})[。；]?',line.strip())
+        if not m:
+            continue
+        month,num,start,end = map(int,m.groups()[:4])
+        try:
+            when = first.replace(year=first.year+int(month<first.month),month=month,day=num)
+        except ValueError:
+            return []
+        if not (first<=when<first+timedelta(weeks=26) and 1<=start<=end<=10):
+            return []
+        result.append((when,start,end))
+    return result
+
+
+def course_by_sessions(messages, first, courses):
+    if not first:
+        return ''
+    dates = set()
+    matches = None
+    for m in messages:
+        for when,start,end in listed_sessions(m['text'],first):
+            week = (when-first).days//7+1
+            found = {c['course'] for c in courses if c.get('dayOfWeek')==when.isoweekday()%7
+                     and week in c.get('weeks',[]) and (c['periodStart'],c['periodEnd'])==(start,end)}
+            if len(found)!=1:
+                return ''
+            dates.add(when)
+            matches = found if matches is None else matches & found
+    return next(iter(matches)) if len(dates)>=2 and matches else ''
+
+
 def dated(text, first, courses):
     """Resolve parallel sections only against an exact, unique regular lesson on each date."""
     if '实验' not in text or re.search(r'取消|暂停|另行|改期|推迟|任选|合并|连续|暂定|分组|[?？]|提交|报告|补课|[班组]|如果|可能',text):

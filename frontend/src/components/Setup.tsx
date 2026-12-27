@@ -163,7 +163,6 @@ export function Setup({ token, onReady, sync }: { sync:QqSyncPanelProps; token: 
                 }}/>
                 <details className="text-xs leading-6 text-ink-soft"><summary>教务识别到的课程（{study.courses?.length??0} 门）</summary>{study.courses?.join('、')}</details>
               </> : error ? <button className={SECONDARY} onClick={()=>void confirmProfile()}>{error}</button> : <div className={STATUS}>{spinner}正在读取教务信息…</div>}
-              <button className={SECONDARY} onClick={chooseModel}>稍后在个人记忆中核对</button>
             </>}
             {phase === 'model' && (
               <>

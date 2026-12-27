@@ -1,5 +1,7 @@
 """Keep group associations local and select only relevant facts for each request."""
 import re
+from datetime import date
+from academic_rules import lab_time
 import academic
 import study
 
@@ -12,7 +14,7 @@ def table(db):
     return data
 
 
-def group(db, pair, name, semester):
+def group(db, pair, name, semester, messages=()):
     term = semester.get('firstMonday','')
     saved = db.execute("SELECT kind,course FROM study_groups WHERE term=? AND account=? AND grp=? AND kind LIKE '指定%'",
                        (term,*pair)).fetchone()
@@ -25,8 +27,13 @@ def group(db, pair, name, semester):
         if code and sum(n.startswith(code[0]) for n in courses)==1:
             names[code[0]] = c
     names.update(study.aliases(db))
-    matches = {c for label,c in names.items() if label and label.lower() in name.lower()}
-    course = matches.pop() if len(matches)==1 else ''
+    def compact(value):
+        return re.sub(r'[\s·《》()（）_-]', '', value).casefold()
+    title = compact(name)
+    matches = {c for label,c in names.items() if compact(label) and compact(label) in title}
+    course = next(iter(matches)) if len(matches)==1 else ''
+    if not matches and term and re.search('课程群|教学群|课群',title) and not re.search('班群|年级群',title):
+        course = lab_time.course_by_sessions(messages,date.fromisoformat(term),semester.get('courses',[]))
     kind = '课程群' if course else '年级群' if '年级' in name else '班群' if '班群' in name else '其他群'
     with db:
         db.execute('INSERT INTO study_groups VALUES(?,?,?,?,?) ON CONFLICT(term,account,grp) DO UPDATE '

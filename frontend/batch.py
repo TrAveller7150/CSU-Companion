@@ -227,7 +227,7 @@ class Batch:
         self.progress = dict(done=0, failed=0, total=0)
         threading.Thread(target=self.run, args=(messages,), daemon=True).start()
 
-    def synced_notices(self,db,table):
+    def synced_notices(self,db,table,only=None):
         labels, messages = {}, []
         for entry in self.server.qq_service.bootstrap()['packages']:
             pack = entry['package']
@@ -240,7 +240,13 @@ class Batch:
             first = record['messages'][0]
             labels[(first['accountAlias'],first['groupAlias'])] = record['name']
             messages.extend(academic._message_from(m) for m in record['messages'])
-        groups = {pair:memory.group(db,pair,name,table) for pair,name in labels.items()}
+        if only:
+            labels = {p:name for p,name in labels.items() if p==only}
+            messages = [m for m in messages if identity(m)[:2]==only]
+        by_group = {p:[] for p in labels}
+        for m in messages:
+            by_group[identity(m)[:2]].append(m)
+        groups = {pair:memory.group(db,pair,name,table,by_group[pair]) for pair,name in labels.items()}
         adjustments.reconcile(self,db,table,groups,labels,messages)
         return groups,messages
 

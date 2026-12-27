@@ -209,6 +209,10 @@ def apply(batch, messages, events, *, audited=False):
             if not draft['title'] or draft['kind'] == 'other':
                 continue
             draft['course'] = aliases.get(draft['course'],draft['course'])
+            if draft['kind']=='lab':
+                replaced = {r.get('mergedLabDates',{}).get(draft['deadline'][:10]) for r in rows} - {None}
+                if replaced and (not draft['course'] or draft['course'] in replaced):
+                    continue
             identity = (draft['course'], draft['title'])
             message = dict(max(rows, key=lambda m: int(m['sentAt'])))
             text = '\n'.join(r['text'] for r in rows)

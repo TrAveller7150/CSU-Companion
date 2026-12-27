@@ -115,6 +115,40 @@ def parallel_labs(batch,db,m,first,courses):
     return True
 
 
+def supersede_labs(db,task,pair,course,earlier,dates):
+    """Keep old evidence on the merged task, without swallowing unrelated deliverables."""
+    texts = {m['text'] for m in earlier}
+    if not texts:
+        return
+    for m in earlier:
+        m['mergedLabDates'] = dict.fromkeys(dates,course)
+        source = dict(m,id='before-merge-'+m['id'])
+        if not db.execute('SELECT 1 FROM history WHERE task_id=? AND message_id=?',(task,source['id'])).fetchone():
+            academic._insert_history(db,task_id=task,version=1,action='update',changes=[('notice','','原上机安排')],
+                                     message=source,created_at=academic._now_iso())
+    for row in db.execute('SELECT t.*,p.slot,a.task_id FROM tasks t JOIN placements p ON t.id=p.task_id '
+                          'LEFT JOIN auto_added a ON t.id=a.task_id WHERE t.account_alias=? AND t.group_alias=? '
+                          'AND t.course=? AND t.kind="lab" AND t.version=1 AND p.done=0 AND p.slot IS NOT NULL '
+                          'AND t.id<>? AND t.id NOT IN (SELECT task_id FROM agent_cancelled)',(*pair,course,task)).fetchall():
+        if row['message_text'] not in texts:
+            continue
+        slot = json.loads(row['slot'])
+        if dates.get(slot['date'])!=(slot['start'],slot['end']):
+            continue
+        # An answer supplying only the missing course is not a manual reschedule.
+        if not row['task_id'] and not (row['message_id'].startswith('event-') and
+                re.fullmatch(r'本人补充：(是|这是)?《?'+re.escape(course)+r'》?(的课)?',row['requirements'].splitlines()[-1] if row['requirements'] else '')):
+            continue
+        db.execute('UPDATE history SET task_id=? WHERE task_id=?',(task,row['id']))
+        db.execute('DELETE FROM tasks WHERE id=?',(row['id'],))
+    for rowid,raw in db.execute('SELECT rowid,result FROM analysis WHERE account=? AND grp=? AND result IS NOT NULL',pair).fetchall():
+        item = json.loads(raw)
+        draft = item['draft']
+        if (draft['kind']=='lab' and draft['course'] in ('',course) and item['message']['text'] in texts
+                and draft['deadline'][:10] in dates):
+            db.execute('UPDATE analysis SET result=NULL WHERE rowid=?',(rowid,))
+
+
 def reconcile(batch,db,table,groups,labels,messages):
     if not table.get('firstMonday') or not messages:
         return
@@ -246,9 +280,14 @@ def reconcile(batch,db,table,groups,labels,messages):
             line = compact(evidence[-1]['text'].splitlines()[-1])
             if len(line)>=20:
                 copies.extend(r for r in rows if key(r)[:2]==pair and r not in evidence and compact(r['text'])==line)
+        original_slots = {(first+timedelta(days=(w-1)*7+(courses[i]['dayOfWeek']+6)%7),
+                           courses[i]['periodStart'],courses[i]['periodEnd']) for i,w in originals}
+        earlier = [r for r in rows if key(r)[:2]==pair and float(r['sentAt'])<float(m['sentAt'])
+                   and set(lab_time.listed_sessions(r['text'],first))==original_slots]
         task = merged_task(batch,db,course,slot,evidence)
         if task:
             with db:
+                supersede_labs(db,task,pair,course,earlier,{d.isoformat():(a,b) for d,a,b in original_slots})
                 for row in db.execute('SELECT t.id,t.message_text,t.group_alias,p.slot FROM tasks t JOIN auto_added a ON a.task_id=t.id '
                                       'JOIN placements p ON p.task_id=t.id WHERE t.account_alias=? AND t.kind="lab" '
                                       'AND t.version=1 AND p.done=0 AND t.id<>? AND p.slot IS NOT NULL',(pair[0],task)).fetchall():
@@ -259,7 +298,7 @@ def reconcile(batch,db,table,groups,labels,messages):
                         db.execute('UPDATE history SET task_id=? WHERE task_id=?',(task,row['id']))
                         db.execute('DELETE FROM tasks WHERE id=?',(row['id'],))
                 for idx,week in originals:
-                    cancel(idx,week,[m],task)
+                    cancel(idx,week,earlier+[m],task)
                 for account,grp,mid,raw in db.execute('SELECT account,grp,mid,result FROM analysis WHERE result IS NOT NULL AND account=?',(pair[0],)):
                     item = json.loads(raw)
                     if item['draft']['kind'] in ('lab','change') and text.strip() in item['message']['text']:
