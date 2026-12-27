@@ -24,4 +24,5 @@ if not "%ACTUAL%"=="%REV%" (
 .venv\Scripts\python.exe -B -c "from poc.notice_export import Batch; import xlrd, rapidocr_onnxruntime, playwright" || exit /b 1
 call npm.cmd ci --prefix frontend --no-fund --no-audit || exit /b 1
 call npm.cmd run build --prefix frontend || exit /b 1
-echo Ready. Run desktop.cmd.
+call backend\windows\build.cmd || exit /b 1
+echo Ready. Run CSU Companion.exe.

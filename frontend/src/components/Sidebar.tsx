@@ -286,7 +286,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
           {panel === 'settings' && <>
             {token && status ? <ModelSettings token={token} status={status} onSaved={() => {
               void refresh(); setFeedback('模型设置已保存'); setError(''); close();
-            }} /> : <p>{token ? error || '正在读取设置…' : '请双击「打开消息中心.cmd」使用模型服务。'}</p>}
+            }} /> : <p>{token ? error || '正在读取设置…' : '请双击「CSU Companion.exe」使用模型服务。'}</p>}
             <button className="mt-5 text-xs text-muted hover:text-accent" disabled={busy} onClick={() => {close(); onImport();}}>从备份文件导入消息</button>
           </>}
           {panel === 'review' && token && (item ? <>

@@ -8,6 +8,21 @@ from pathlib import Path
 
 @unittest.skipUnless(os.name=='nt','Windows launcher')
 class InstanceTest(unittest.TestCase):
+    def test_tray_reopens_and_stops_on_pipe_close(self):
+        with tempfile.TemporaryDirectory() as root:
+            cmd = [sys._base_executable, '-u', '-c',
+                   "import launcher; launcher.webbrowser.open=lambda *a,**kw:print('opened'); "
+                   "raise SystemExit(launcher.main(['--tray', '--no-browser']))"]
+            with subprocess.Popen(cmd, cwd=Path(__file__).resolve().parents[2] / 'frontend',
+                                  env=dict(os.environ, LOCALAPPDATA=root, PYTHONUTF8='1', CSU_WECHAT_AUTO_POLL='0'),
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding='utf8') as service:
+                try:
+                    output = service.communicate('open\n', timeout=10)[0]
+                    self.assertEqual(service.returncode, 0)
+                    self.assertEqual(output.count('opened'), 1)
+                finally:
+                    service.terminate()
+
     def test_reopen_and_release(self):
         with tempfile.TemporaryDirectory() as root:
             # Terminate the Python process directly, not the Windows venv redirector.

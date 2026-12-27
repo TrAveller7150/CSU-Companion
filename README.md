@@ -26,10 +26,10 @@
 git clone https://github.com/TrAveller7150/CSU-Companion.git
 cd CSU-Companion
 .\setup.cmd
-.\desktop.cmd
+& '.\CSU Companion.exe'
 ```
 
-首次安装需联网。脚本用 uv 创建仓库内的 Python 3.13 环境 `.venv`，安装 [Python 依赖](frontend/requirements.txt)，检出指定版本的 Notice Hub 到 `.deps/notice-hub`，再运行 npm ci 和桌面构建。看到 `Ready. Run desktop.cmd.` 即可启动。后续直接双击「启动正式版.cmd」。保持控制台运行，关闭后桌面提醒和后台任务会停止。
+首次安装需联网。脚本用 uv 创建仓库内的 Python 3.13 环境 `.venv`，安装 [Python 依赖](frontend/requirements.txt)，检出指定版本的 Notice Hub 到 `.deps/notice-hub`，再运行 npm ci 和桌面构建，最后调用 Windows 自带的 .NET Framework 4.x 编译器生成启动器。看到 `Ready. Run CSU Companion.exe.` 即可启动。后续直接双击「CSU Companion.exe」。关闭网页后后台仍会提醒。双击系统托盘图标重新打开，右键选择「退出并停止提醒」关闭服务。启动器依赖同目录的项目及运行环境，不能单独复制到其他电脑。可右键创建桌面快捷方式。
 
 如果只想验证代码，安装后在根目录运行以下命令，无需提供个人密钥。自检覆盖 Python、QQ 接口模拟、前端测试和构建，不会替你登录真实账号。
 
@@ -45,7 +45,7 @@ cd CSU-Companion
 
 ```powershell
 $env:CSU_ONEBOT_TOKEN = [System.Net.NetworkCredential]::new('', (Read-Host 'OneBot token' -AsSecureString)).Password
-try { .\desktop.cmd } finally { Remove-Item Env:CSU_ONEBOT_TOKEN }
+try { & '.\CSU Companion.exe' } finally { Remove-Item Env:CSU_ONEBOT_TOKEN }
 ```
 
 「登录 QQ」只会尝试启动约定目录下已有的 `NapCat\launcher-user.bat`。其他安装方式请自行启动 NapCat，再点「重新检测」。群列表、最近会话、历史消息和合并转发取决于 OneBot 实现及账号权限。

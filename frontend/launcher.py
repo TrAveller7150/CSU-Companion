@@ -991,7 +991,8 @@ def qq_login(service, launch):
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="CSU Companion QQ 消息中心本地启动器")
+    parser = argparse.ArgumentParser(description="CSU Companion 学业助手")
+    parser.add_argument("--tray", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--no-browser", action="store_true", help="不自动打开默认浏览器")
     args = parser.parse_args(argv)
 
@@ -1066,6 +1067,17 @@ def serve(args,event=None):
                 if _winapi.WaitForSingleObject(event, 0) == 0:
                     webbrowser.open(browser_url(port, token), new=2)
             server.service_actions = reopen
+        if getattr(args, 'tray', False):
+            def tray_commands():
+                try:
+                    for line in sys.stdin:
+                        if line.strip() == 'open':
+                            webbrowser.open(browser_url(port, token), new=2)
+                        elif line.strip() == 'exit':
+                            break
+                finally:
+                    server.shutdown()
+            threading.Thread(target=tray_commands, daemon=True).start()
         server.serve_forever(poll_interval=0.25)
     except KeyboardInterrupt:
         pass

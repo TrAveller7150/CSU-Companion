@@ -1,6 +1,6 @@
 # CSU Companion 桌面后端
 
-在仓库根目录运行 `desktop.cmd`。脚本会检查 `frontend/dist`，再启动 `backend/desktop.py`。桌面网页仍在 `frontend` 内构建。
+在仓库根目录运行 `CSU Companion.exe`。启动器会检查 `frontend/dist`，再启动 `backend/desktop.py`。桌面网页仍在 `frontend` 内构建。
 
 | 目录或文件 | 职责 |
 | --- | --- |

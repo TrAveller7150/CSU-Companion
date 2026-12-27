@@ -261,7 +261,7 @@ export default function App() {
 
   const sourceDisplay = activeSource ? (activeSource.platform === 'wechat' ? '微信' : 'QQ') : syncAvailable ? '本机群聊记录' : '离线浏览';
   const emptySourceNote = busy ? '正在加载…' : syncAvailable
-    ? '选择课程群，同步最近 30 天的消息。' : '导入消息，或使用「打开消息中心」连接 QQ。';
+    ? '选择课程群，同步最近 30 天的消息。' : '导入消息，或使用「CSU Companion.exe」连接 QQ。';
   const handleSyncQueryChange = (value: string) => {
     setSync((previous) => ({ ...previous, query: value }));
   };

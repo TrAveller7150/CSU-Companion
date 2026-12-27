@@ -10,6 +10,7 @@ exports/
 *.log
 .venv/
 .deps/
+/CSU Companion.exe
 *.apk
 *.jks
 *.keystore
