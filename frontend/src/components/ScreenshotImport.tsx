@@ -41,20 +41,6 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-function isValidDateValue(value: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-  );
-}
-
 export function ScreenshotImport({
   token,
   onReview,
@@ -63,7 +49,6 @@ export function ScreenshotImport({
   const [imageDataUrl, setImageDataUrl] = useState('');
   const [fileName, setFileName] = useState('');
   const [text, setText] = useState('');
-  const [sentDate, setSentDate] = useState('');
   const [ocrLoading, setOcrLoading] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -193,7 +178,6 @@ export function ScreenshotImport({
     }
     setImageDataUrl(dataUrl);
     setFileName(file.name || '粘贴的截图');
-    setSentDate('');
     void runOcr(base64);
   }
 
@@ -210,11 +194,6 @@ export function ScreenshotImport({
       setError(academicErrorMessage('empty_text'));
       return;
     }
-    const dateValue = sentDate.trim();
-    if (dateValue && !isValidDateValue(dateValue)) {
-      setError('消息日期格式需为 YYYY-MM-DD，无法确定请留空。');
-      return;
-    }
     submitLockRef.current = true;
     const seq = ++submitSeqRef.current;
     const { controller, signal } = beginRequest();
@@ -224,7 +203,7 @@ export function ScreenshotImport({
       const result = await postAcademic<Review>(
         token,
         'screenshot',
-        { text: trimmedText, sentDate: dateValue },
+        { text: trimmedText },
         signal,
       );
       if (!aliveRef.current || submitSeqRef.current !== seq) return;
@@ -318,36 +297,15 @@ export function ScreenshotImport({
           placeholder={
             ocrLoading
               ? '正在识别截图文字…'
-              : '例如，软件测试实验报告改到本周五下午 5 点前提交。使用相对日期时请填写下方消息日期。'
+              : '例如，软件测试实验报告改到 12 月 31 日下午 5 点前提交。'
           }
           className={cx(INPUT_CLASS, 'min-h-[150px] resize-y leading-5')}
         />
       </label>
 
-      <label className="block max-w-full text-[10.5px] text-muted sm:max-w-[240px]">
-        <span className="mb-1 block">消息日期（可选）</span>
-        <input
-          type="date"
-          value={sentDate}
-          onChange={(event) => setSentDate(event.target.value)}
-          disabled={busy}
-          className={INPUT_CLASS}
-        />
-        <span className="mt-1 block text-[10px] leading-4 text-muted">
-          不确定请留空，不会自动补全缺失日期或时刻。
-        </span>
-      </label>
-
-      <div className="rounded-lg border border-line-soft bg-[#f8f8fc] px-2.5 py-2 text-[10.5px] leading-5 text-ink-soft">
-        <p className="break-words">
-          {destinationLabel ? <>点击“分析”后，编辑过的文字会发送至
-          <span className="font-medium text-ink">{destinationLabel}</span>。</> : '请先在「模型与 API Key」配置模型，仍可识别和编辑文字。'}
-        </p>
-        <p className="mt-0.5 text-[10px] text-muted">
-          图片仅用于本机文字识别，不会上传外网，也不会被保存。
-        </p>
-      </div>
-
+      {!destinationLabel && (
+        <p className="text-xs text-muted">请先在「模型与 API Key」配置模型，仍可识别和编辑文字。</p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -367,9 +325,7 @@ export function ScreenshotImport({
             ? '等待文字识别完成'
             : analyzing
               ? '正在生成待确认事务'
-              : text.trim()
-                ? '仅发送上方编辑后的文字'
-                : '输入通知或选择截图'}
+              : !text.trim() && '输入通知或选择截图'}
         </span>
       </div>
     </div>

@@ -1039,7 +1039,7 @@ def serve(args,event=None):
     print("保持此窗口打开；关闭窗口或按 Ctrl+C 可停止服务。")
     sys.stdout.flush()
 
-    if not args.no_browser:
+    def open_page():
         try:
             opened = bool(webbrowser.open(browser_url(port, token), new=2))
         except Exception:
@@ -1049,6 +1049,10 @@ def serve(args,event=None):
                 "无法自动打开默认浏览器，请检查系统默认浏览器设置后重新启动。",
                 file=sys.stderr,
             )
+
+    def request_open():
+        # Windows may wait for the browser to load the URL before returning.
+        threading.Thread(target=open_page, daemon=True).start()
 
     try:
         for plugin in getattr(server, "plugins", {}).values():
@@ -1060,24 +1064,26 @@ def serve(args,event=None):
                     pass
         threading.Thread(target=server.batch.schedule, daemon=True).start()
         threading.Thread(target=reminders.run, args=(server.academic_db_path, server.batch.stop,
-                         lambda: webbrowser.open(browser_url(port, token), new=2)), daemon=True).start()
+                         request_open), daemon=True).start()
         if event is not None:
             import _winapi
             def reopen():
                 if _winapi.WaitForSingleObject(event, 0) == 0:
-                    webbrowser.open(browser_url(port, token), new=2)
+                    request_open()
             server.service_actions = reopen
         if getattr(args, 'tray', False):
             def tray_commands():
                 try:
                     for line in sys.stdin:
                         if line.strip() == 'open':
-                            webbrowser.open(browser_url(port, token), new=2)
+                            request_open()
                         elif line.strip() == 'exit':
                             break
                 finally:
                     server.shutdown()
             threading.Thread(target=tray_commands, daemon=True).start()
+        if not args.no_browser:
+            request_open()
         server.serve_forever(poll_interval=0.25)
     except KeyboardInterrupt:
         pass

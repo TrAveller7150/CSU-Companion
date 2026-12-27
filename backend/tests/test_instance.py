@@ -8,6 +8,32 @@ from pathlib import Path
 
 @unittest.skipUnless(os.name=='nt','Windows launcher')
 class InstanceTest(unittest.TestCase):
+    def test_browser_can_load_page_before_open_returns(self):
+        with tempfile.TemporaryDirectory() as root:
+            cmd = [sys._base_executable, '-u', '-c', """
+import launcher, urllib.request, sys
+def open_page(url, **kw):
+    try:
+        client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with client.open(url.split('#')[0], timeout=2) as page:
+            print('loaded', page.status)
+    except OSError:
+        print('timeout')
+    return True
+launcher.webbrowser.open = open_page
+sys.exit(launcher.main(['--tray']))
+"""]
+            with subprocess.Popen(cmd, cwd=Path(__file__).resolve().parents[2] / 'frontend',
+                                  env=dict(os.environ, LOCALAPPDATA=root, PYTHONUTF8='1', CSU_WECHAT_AUTO_POLL='0'),
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding='utf8') as service:
+                try:
+                    import time
+                    time.sleep(3.5)
+                    output = service.communicate('exit\n', timeout=6)[0]
+                    self.assertIn('loaded 200', output)
+                finally:
+                    service.terminate()
+
     def test_tray_reopens_and_stops_on_pipe_close(self):
         with tempfile.TemporaryDirectory() as root:
             cmd = [sys._base_executable, '-u', '-c',

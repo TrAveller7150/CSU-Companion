@@ -1,6 +1,13 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+echo CSU Companion - first-time installation and rebuild
+echo For daily use, open CSU Companion.exe instead.
+tasklist /FI "IMAGENAME eq CSU Companion.exe" /NH | findstr /I /L /C:"CSU Companion.exe" >nul
+if not errorlevel 1 (
+  echo Exit CSU Companion from the system tray before rebuilding.
+  exit /b 1
+)
 for %%T in (git uv node npm.cmd) do (
   where %%T >nul 2>nul || (echo Missing %%T. See README.md. & exit /b 1)
 )
