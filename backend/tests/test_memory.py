@@ -267,7 +267,7 @@ class MemoryTest(unittest.TestCase):
         msg=dict(sentAt=self.sent,text='24级软工全体同学参加，1月31日提交报告，委员收齐。')
         with patch('agent_context.extract',return_value=dict(events=[])),patch('academic._post_json') as post, \
                 patch('academic._parse_model_content',return_value=dict(events=[])):
-            self.assertEqual(inbox.extract([msg],batch.LOCAL,'',self.start,lookup=lambda _:[]),[])
+            self.assertEqual(inbox.extract([msg],batch.LOCAL,'',self.start,session=object()),[])
             self.assertEqual(post.call_count,1)
 
     def test_variations(self):

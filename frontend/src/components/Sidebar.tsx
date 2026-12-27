@@ -278,7 +278,7 @@ export function Sidebar({ stats, sources, activeSourceKey, onSelectSource, onImp
               ))}
             </div>
             <p className="mb-3 rounded-lg bg-canvas px-3 py-2 text-xs leading-5 text-ink-soft">
-              {status?.paused ? '分析已暂停，继续后处理新消息。' : '同步的消息可在「我的群聊」中统一搜索。'}{status?.hasKey ? `消息正文、发送时间、同日邻近消息及相关学业上下文将发往 ${status.baseUrl}，可能产生费用。` : '请先在「模型与 API Key」配置模型。'}
+              {status?.paused ? '分析已暂停，继续后处理新消息。' : '同步的消息可在「我的群聊」中统一搜索。'}{status?.hasKey ? `消息正文、发送时间及按需查询的同群记录和学业信息将发往 ${status.baseUrl}，可能产生费用。` : '请先在「模型与 API Key」配置模型。'}
             </p>
             {visitedWechat && token && <div hidden={sourceTab !== 'wechat'}>
               <Suspense fallback={<p>正在加载微信群…</p>}>

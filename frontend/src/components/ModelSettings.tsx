@@ -63,7 +63,7 @@ export function ModelSettings({ token, status, onSaved, setup = false }: {
       <p className="rounded-lg bg-warn-soft p-3 text-xs leading-5 text-warn">验证时会向 {baseUrl || '所填地址'} 发送一条测试请求，不包含群聊内容，可能产生少量费用。验证失败不会覆盖原配置。</p>
       <label className="flex items-start gap-2 rounded-lg bg-warn-soft p-3 text-xs leading-5 text-warn">
         <input type="checkbox" required className="mt-1 shrink-0" checked={consent} onChange={e => setConsent(e.target.checked)} />
-        <span className="break-all">允许同步后、手动和每日提取时，将所有已同步群中尚未处理的消息正文、发送时间、同日邻近消息，以及已知的专业、简称、年级、班号和本学期课程名发送到 {baseUrl || '所填地址'}。按需附带课程别名、相关历史、任务摘要和分工。包括首次导入的历史消息，可能产生费用。</span>
+        <span className="break-all">允许自动和手动分析时，将已同步群的未处理消息、发送时间及已知的专业、简称、年级、班号和课程别名发送到 {baseUrl || '所填地址'}。按需附带同群前文、课表、课程与教师、待办摘要和课程记忆。包括首次导入的消息及后续查询，可能产生费用。</span>
       </label>
     </fieldset>
     <p className="text-xs leading-5 text-muted">每天北京时间 20:00 分析已同步记录。请保持启动器运行，错过后下次启动补跑。备份文件仅参与手动提取。</p>

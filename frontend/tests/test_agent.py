@@ -91,18 +91,132 @@ class AgentTest(unittest.TestCase):
         last=dict(choices=[dict(message=dict(content='{"events":[]}'))])
         def run(paused):
             payload=dict(messages=[{}])
-            return agent_context.extract('',payload,'',lambda word:[[word]],lambda:paused)
+            self.a.lookup=lambda word:[[word]]
+            return agent_context.extract('',payload,'',self.a,lambda:paused)
         with patch.object(academic,'_post_json',side_effect=[first,last]) as post:
             self.assertEqual(run(False),dict(events=[]))
             self.assertEqual(post.call_count,2)
-            self.assertNotIn('tools',post.call_args.args[1])
+            self.assertNotIn('search_messages',[t['function']['name'] for t in post.call_args.args[1]['tools']])
         with patch.object(academic,'_post_json',return_value=first) as post:
             with self.assertRaises(academic._ApiError):
                 run(True)
             call['function']['name']='save_memory'
             with self.assertRaises(academic._ApiError):
                 run(False)
-            self.assertEqual(post.call_count,2)
+            self.assertEqual(post.call_count,1)
+
+    def test_shared_background_reads_and_budget(self):
+        import academic, agent_context, json
+        from unittest.mock import patch
+        agent_context.save(self.a,'数学','同组同学负责提交')
+        self.a.lookup=lambda word:[['2026-12-24','按上次分组']]
+        def request(*names):
+            args={'get_schedule':{'date':'2026-12-28'},'get_memory':{'course':'数学'},
+                  'get_course':{'course':'数学'},'get_tasks':{'course':'数学'}}
+            return dict(choices=[dict(message=dict(tool_calls=[
+                dict(id=name,function=dict(name=name,arguments=json.dumps(args[name]))) for name in names]))])
+        final=dict(choices=[dict(message=dict(content='{"events":[]}'))])
+        def run():
+            return agent_context.extract('',dict(messages=[{}]),'',self.a,lambda:False)
+        with patch.object(academic,'_post_json',side_effect=[
+                request('get_schedule','get_course'),request('get_memory'),final]) as post:
+            self.assertEqual(run(),{'events':[]})
+            self.assertEqual(post.call_count,3)
+            first=post.call_args_list[0].args[1]
+            self.assertEqual({t['function']['name'] for t in first['tools']},
+                             {'get_schedule','get_tasks','get_course','get_memory','search_messages'})
+            self.assertNotIn('tools',post.call_args.args[1])
+            output=str(post.call_args.args[1]['messages'])
+            for value in ['同组同学负责提交','老师','101']:
+                self.assertIn(value,output)
+            self.assertNotIn(self.a.stamp,output)
+        with patch.object(academic,'_post_json',side_effect=[request('get_tasks'),request('get_tasks'),final]) as post:
+            with patch.object(self.a,'query',wraps=self.a.query) as query:
+                run()
+                self.assertEqual(query.call_count,1)
+        with patch.object(academic,'_post_json',side_effect=[
+                request('get_schedule','get_tasks'),request('get_course','get_memory'),final]) as post:
+            with patch.object(self.a,'query',wraps=self.a.query) as query:
+                run()
+                self.assertEqual(query.call_count,3)
+                self.assertNotIn('tools',post.call_args.args[1])
+                self.assertIn('上限',post.call_args.args[1]['messages'][-1]['content'])
+
+    def test_interactive_history_can_be_checked_against_schedule(self):
+        import academic, json
+        from unittest.mock import patch
+        self.a.lookup=lambda word:[['2026-12-24','下周一正常上课']]
+        def response(name,**args):
+            call=dict(id=name,function=dict(name=name,arguments=json.dumps(args)))
+            return dict(choices=[dict(message=dict(tool_calls=[call]))])
+        with patch.object(academic,'_post_json',side_effect=[
+                response('search_messages',keyword='正常'),response('get_schedule',date='2026-12-28'),
+                response('answer',text='周一早八')]) as post:
+            result=agent.invoke(self.a,batch.LOCAL)
+            self.assertEqual(result['trace'],['search_messages','get_schedule','answer'])
+            tools={t['function']['name'] for t in post.call_args_list[1].args[1]['tools']}
+            self.assertEqual(tools,{'get_course','get_memory','get_tasks','get_schedule','ask_user','answer'})
+
+    def test_background_only_returns_requested_context(self):
+        import academic, agent_context, json
+        from unittest.mock import patch
+        agent_context.save(self.a,'数学','同组同学负责提交')
+        self.db.execute('INSERT INTO study_answers VALUES(?,?,?,?)',('2026-09-07','数学','team',''))
+        self.db.commit()
+        self.assertEqual(self.a.query('get_memory',dict(course='数学'))['reportAnswers'],{'数学':'team'})
+        self.assertEqual(self.a.query('get_course',dict(teacher='老'))[0]['course'],'数学')
+        self.assertEqual(self.a.query('get_course',{}),['数学'])
+        row=agent.evidence('数学交报告')
+        prior=dict(row,id='earlier',text='无关前文',sentAt=str(int(row['sentAt'])-15))
+        final=dict(choices=[dict(message=dict(content='{"events":[]}'))])
+        with patch.object(academic,'_post_json',return_value=final) as post:
+            self.batch.extract_block(self.db,[prior,row],[row],batch.LOCAL,'数学',self.a.table,'课程群')
+        content=post.call_args.args[1]['messages'][1]['content']
+        self.assertEqual(json.loads(content)['context'],{'groupType':'课程群'})
+        self.assertNotIn('无关前文',content)
+        self.assertNotIn('同组同学',content)
+
+    def test_background_rejects_unscoped_calls_and_pauses_between_rounds(self):
+        from unittest.mock import patch
+        import academic, agent_context
+        def run(args,stopped=None):
+            call=dict(id='x',function=dict(name='get_tasks',arguments=args))
+            with patch.object(academic,'_post_json',return_value=dict(choices=[dict(message=dict(tool_calls=[call]))])) as post:
+                with self.assertRaises(academic._ApiError):
+                    agent_context.extract('',dict(messages=[{}]),'',self.a,stopped)
+                self.assertEqual(post.call_count,1)
+        run('{"account":"someone-else"}')
+        run('{"course":42}')
+        run('{"course":"数学"}',iter([False,True]).__next__)
+
+    def test_background_task_preview_has_no_identifiers_or_other_terms(self):
+        self.a.apply('create_event',dict(kind='homework',course='数学',title='个人报告',date='2026-12-30'))
+        self.assertFalse(self.a.seen)
+        preview=self.a.query('get_tasks',dict(course='数学'),preview=True)
+        self.assertEqual(len(preview),1)
+        self.assertNotIn('id',preview[0])
+        self.assertFalse(self.a.seen)
+        with self.db:
+            self.db.execute("UPDATE tasks SET deadline='',created_at='2025-09-30'")
+        self.assertFalse(self.a.query('get_tasks',dict(course='数学'),preview=True))
+
+    def test_lab_time_is_not_borrowed_from_another_course(self):
+        import academic, json
+        from unittest.mock import patch
+        row=agent.evidence('物理一会儿上实验')
+        row['sentAt']='1798417080'
+        call=dict(id='slot',function=dict(name='get_schedule',arguments='{"date":"2026-12-28"}'))
+        first=dict(choices=[dict(message=dict(tool_calls=[call]))])
+        for course,text,due in [('物理','一会儿上实验','2026-12-28'),('数学','上午上实验','2026-12-28 08:00'),
+                                ('物理','08:00上实验','2026-12-28 08:00')]:
+            event=dict(ids=[0],kind='lab',course=course,title='实验',deadline='2026-12-28 08:00',high=True)
+            final=dict(choices=[dict(message=dict(content=json.dumps(dict(events=[event]))))])
+            with patch.object(academic,'_post_json',side_effect=[first,final]):
+                message=dict(row,text=course+text)
+                results=self.batch.extract_block(self.db,[message],[message],batch.LOCAL,'',self.a.table,'班群')
+            self.assertEqual(results[0]['deadline'],due)
+            if len(due)==10:
+                self.assertFalse(results[0]['high'])
 
     def test_original(self):
         q=dict(date='2026-12-28')

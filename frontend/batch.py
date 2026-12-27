@@ -244,25 +244,27 @@ class Batch:
         adjustments.reconcile(self,db,table,groups,labels,messages)
         return groups,messages
 
-    def extract_block(self,db,rows,block,config,course,table,context):
+    def extract_block(self,db,rows,block,config,course,table,kind,nearby=None):
         import agent
         import agent_context
         stop=lambda: self.stop.is_set() or self.paused(db)
         term=table.get('firstMonday','')
         pair=identity(block[0])[:2]
-        options={}
-        if term and not db.execute("SELECT 1 FROM analysis_state WHERE name='legacy_extract'").fetchone():
-            notes=agent_context.relevant(db,term,context.get('courses',[]))
-            if notes:
-                context['notes']=notes
+        session=None
+        if not term or nearby is not None:
+            context=memory.relevant(db,pair,table,kind,course,block)
+            memory.add_nearby(context,nearby or {},block)
+        else:
+            ref=academic._beijing_reference(block[-1]['sentAt'])[:10]
+            session=agent.Session(db,'',ref)
+            context=dict(groupType=kind,semesterCourses=session.names,aliases=session.aliases,
+                         student=session.table.get('profile') or {})
             before=min(float(m['sentAt']) for m in block)
             def lookup(keyword):
                 self.progress['searches']=self.progress.get('searches',0)+1
                 return agent_context.search(rows,pair,before,term,keyword)
-            options['lookup']=lookup
+            session.lookup=lookup
             if course and len(block)<=6:
-                ref=academic._beijing_reference(block[-1]['sentAt'])[:10]
-                session=agent.Session(db,'',ref)
                 evidence=block
                 if len(block)==1:
                     images=[m for m in rows if identity(m)[:2]==pair and m['id'].startswith('ocr-')
@@ -273,9 +275,7 @@ class Batch:
                 if source.get('condition') or source.get('verifiedSlot'):
                     context['verified']=source.get('condition') or source['verifiedSlot']
                     course=source['course']
-                    if source.get('verifiedSlot') and evidence is not block:
-                        context.pop('nearby',None)
-        events=inbox.extract(block,config,course,term,context,stopped=stop,**options)
+        events=inbox.extract(block,config,course,term,context,stopped=stop,session=session)
         verified=context.get('verified',{})
         if verified.get('start'):
             slot={k:verified[k] for k in ('date','start','end')}
@@ -314,7 +314,6 @@ class Batch:
                         continue
                     del unique[key]
                     self.progress['done'] += 1
-                nearby = memory.neighbors(source.values()) if unique else {}
                 if unique and llama_wrapper.is_default_local_config(config):
                     if self.server.llama_supervisor is None:
                         self.progress.update(problem='model_required',failed=len(unique))
@@ -324,6 +323,8 @@ class Batch:
                         self.progress.update(problem=code or 'local_model_unavailable', failed=len(unique))
                         return
                 if unique and config['baseUrl'].rstrip('/') == 'https://api.deepseek.com':
+                    legacy = not table.get('firstMonday') or db.execute("SELECT 1 FROM analysis_state WHERE name='legacy_extract'").fetchone()
+                    nearby = memory.neighbors(source.values()) if legacy else None
                     grouped = {}
                     for key, msg in sorted(unique.items(), key=lambda pair:float(pair[1]['sentAt'])):
                         grouped.setdefault(key[:2], []).append(msg)
@@ -341,9 +342,7 @@ class Batch:
                             if self.stop.is_set() or self.paused(db):
                                 return
                             try:
-                                context = memory.relevant(db,pair,table,kind,course,block)
-                                memory.add_nearby(context,nearby,block)
-                                events = self.extract_block(db,source.values(),block,config,course,table,context)
+                                events = self.extract_block(db,source.values(),block,config,course,table,kind,nearby)
                                 inbox.apply(self,block,events)
                                 questions.organize(self)
                                 self.progress['done'] += len(block)
@@ -352,6 +351,7 @@ class Batch:
                                 if exc.code == 'model_auth':
                                     return
                     return
+                nearby = memory.neighbors(source.values()) if unique else {}
                 for m in sorted(unique.values(), key=lambda x: float(x['sentAt'])):
                     if self.stop.is_set() or self.paused(db):
                         return

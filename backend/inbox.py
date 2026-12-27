@@ -51,7 +51,7 @@ def _seen_pending_questions(db, account, group):
     return seen
 
 
-def extract(messages, config, course, first_monday, context=None, *, retry=True, stopped=None, lookup=None):
+def extract(messages, config, course, first_monday, context=None, *, retry=True, stopped=None, session=None):
     endpoint, model, key = academic._model_target(config)
     rows = []
     for i, m in enumerate(messages):
@@ -59,16 +59,17 @@ def extract(messages, config, course, first_monday, context=None, *, retry=True,
         if text.startswith('[文件]') and '\n' not in text:
             text = '[文件]'
         rows.append([i, academic._beijing_reference(m['sentAt']), text])
-    content = dict(context=context or {},course=course, firstMonday=first_monday, messages=rows,
+    visible = {k:v for k,v in context.items() if k!='semesterCourses' and v} if session and context else context
+    content = dict(context=visible or {},course=course, firstMonday=first_monday, messages=rows,
                    today=datetime.now(academic.BEIJING).date().isoformat())
     payload = dict(model=model, temperature=0, stream=False, response_format={'type':'json_object'},
                    messages=[dict(role='system',content=PROMPT),
-                             dict(role='user',content=json.dumps(content,ensure_ascii=False))])
+                             dict(role='user',content=json.dumps(content,ensure_ascii=False,separators=(',',':')))])
     if 'api.deepseek.com/' in endpoint:
         payload['thinking'] = {'type':'disabled'}
-    if lookup:
+    if session and retry:
         import agent_context
-        raw = agent_context.extract(endpoint,payload,key,lookup,stopped)
+        raw = agent_context.extract(endpoint,payload,key,session,stopped)
     else:
         raw = academic._parse_model_content(academic._post_json(endpoint, payload, key))
     events = raw.get('events')
@@ -86,11 +87,13 @@ def extract(messages, config, course, first_monday, context=None, *, retry=True,
         event.pop('unverifiedCourse',None)
         evidence = '\n'.join(messages[i]['text'] for i in event['ids'])
         due = event.get('deadline')
-        if (event.get('kind')=='lab' and isinstance(due,str) and len(due)==16
-                and due[11:] not in evidence.replace('：',':')
-                and any(rows[i][1][:16]==due for i in event['ids'])):
-            event['deadline'] = due[:10]
         name = event.get('course')
+        if (event.get('kind')=='lab' and isinstance(due,str) and len(due)==16
+                and due[11:] not in evidence.replace('：',':')):
+            if session and session.conflicting_time(name,due):
+                event.update(deadline=due[:10],high=False)
+            elif any(rows[i][1][:16]==due for i in event['ids']):
+                event['deadline'] = due[:10]
         if (context and context.get('groupType') in ('班群','年级群','其他群')
                 and name and name in context.get('semesterCourses',[]) and name not in evidence
                 and not any(a in evidence and c==name for a,c in context.get('aliases',{}).items())):
@@ -104,7 +107,7 @@ def extract(messages, config, course, first_monday, context=None, *, retry=True,
         sent = academic._parse_timestamp(m['sentAt'])
         if not sent or not lab_time.evening(text,datetime.fromtimestamp(sent,academic.BEIJING)):
             continue
-        names = {c for c in context.get('courses',[]) if c in text}
+        names = {c for c in context.get('semesterCourses',context.get('courses',[])) if c in text}
         names.update(c for a,c in context.get('aliases',{}).items() if a in text)
         if not names and course:
             names.add(course)
@@ -115,11 +118,11 @@ def extract(messages, config, course, first_monday, context=None, *, retry=True,
         covered = {i for e in events for i in e['ids']}
         missing = [i for i,m in enumerate(messages) if i not in covered
                    and re.search('组长|负责人|委员|班委',m['text']) and re.search('提交|上交',m['text'])
-                   and (len(messages)>1 or (lookup and re.search('全体|全部|所有',m['text'])))
+                   and (len(messages)>1 or (session and re.search('全体|全部|所有',m['text'])))
                    and re.search(r'\d+月\d+日',m['text']) and not re.search('无需|不必|不用|取消|[?？]',m['text'])]
         if missing and (not stopped or not stopped()):
             try:
-                extra = extract([messages[i] for i in missing],config,course,first_monday,context,retry=False)
+                extra = extract([messages[i] for i in missing],config,course,first_monday,context,retry=False,session=session)
             except academic._ApiError:
                 return events
             for event in extra:

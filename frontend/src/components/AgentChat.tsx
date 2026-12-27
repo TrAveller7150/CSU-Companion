@@ -56,7 +56,7 @@ export function AgentChat({token,rows,group,onSaved}:{
       {prefs && <div className="mt-3 space-y-2">
         <label className="block"><input type="checkbox" checked={prefs.background} disabled={busy}
           onChange={e=>void preferences({background:e.target.checked})}/> 启用后台 Agent（DeepSeek）</label>
-        <p className="text-xs text-muted">分析新增消息时可检索同群本学期近 90 天的历史，每次最多 4 条。关闭后沿用原分析流程。</p>
+        <p className="text-xs text-muted">模型可按需查课表、待办、教师和课程记忆，或查同群本学期近 90 天的前文（最多 4 条）。每批最多查两轮，共 3 次。关闭后沿用原分析流程。</p>
         <select className="w-full rounded-lg border border-line p-2" value={course} onChange={e=>{
           setCourse(e.target.value);setNote(prefs.notes[e.target.value]||'');setFeedback('');
         }}>{prefs.courses.map(n=><option value={n} key={n}>{n}{prefs.notes[n]?' · 已记住':''}</option>)}</select>
