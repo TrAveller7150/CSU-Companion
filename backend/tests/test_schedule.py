@@ -1,4 +1,5 @@
 import tempfile
+import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -10,6 +11,18 @@ import timetable
 
 
 class ScheduleTests(unittest.TestCase):
+    def test_ocr_timeout_and_worker_failure_allow_retry(self):
+        import base64
+        encoded = base64.b64encode(b'image').decode()
+        outcomes = [subprocess.TimeoutExpired('ocr', 30),
+                    subprocess.CompletedProcess([], 1, b''),
+                    subprocess.CompletedProcess([], 0, b'{"text":"CSU"}')]
+        with patch.object(subprocess, 'run', side_effect=outcomes) as run:
+            self.assertEqual(screenshots.recognize(encoded), {'error': 'ocr_timeout'})
+            self.assertEqual(screenshots.recognize(encoded), {'error': 'ocr_failed'})
+            self.assertEqual(screenshots.recognize(encoded), {'text': 'CSU'})
+            self.assertGreater(run.call_args.kwargs['timeout'], 0)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

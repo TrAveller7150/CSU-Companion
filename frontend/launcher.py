@@ -1001,20 +1001,55 @@ def main(argv: list[str] | None = None) -> int:
     import _winapi
     import hashlib
     name = hashlib.sha256(os.fsencode(str(default_academic_db_path()).casefold())).hexdigest()
-    event = _winapi.CreateEventW(0, False, False, 'Local\\CSUCompanion-'+name)
+    event_name = 'Local\\CSUCompanion-' + name
+    event = _winapi.CreateEventW(0, False, False, event_name)
     exists = _winapi.GetLastError() == 183  # ERROR_ALREADY_EXISTS
+    acknowledged = _winapi.CreateEventW(0, True, False, event_name + '-opened')
     try:
         if exists:
             if not args.no_browser:
+                _winapi.ResetEvent(acknowledged)
                 _winapi.SetEvent(event)
+                if _winapi.WaitForSingleObject(acknowledged, 6000) != 0:
+                    return 2
             print("CSU Companion 已在运行，沿用已有服务。")
             return 0
-        return serve(args,event)
+        return serve(args, event, acknowledged)
     finally:
+        _winapi.CloseHandle(acknowledged)
         _winapi.CloseHandle(event)
 
 
-def serve(args,event=None):
+def _tray_commands(stop):
+    if os.name != 'nt':
+        yield from sys.stdin
+        return
+
+    import _winapi
+    import msvcrt
+
+    # A pending synchronous stdin read can block native library initialization
+    # on Windows. Only read bytes already queued by the tray, including partial lines.
+    pipe = msvcrt.get_osfhandle(sys.stdin.fileno())
+    pending = b''
+    while not stop.is_set():
+        try:
+            available, _ = _winapi.PeekNamedPipe(pipe, 0)
+            if not available:
+                stop.wait(0.15)
+                continue
+            chunk, _ = _winapi.ReadFile(pipe, min(available, 1024))
+        except BrokenPipeError:
+            return
+        if not chunk:
+            return
+        lines = (pending + chunk).split(b'\n')
+        pending = lines.pop()
+        for line in lines:
+            yield line.decode('ascii')
+
+
+def serve(args, event=None, acknowledged=None):
     frontend_dir = Path(__file__).resolve().parent
     dist_dir = frontend_dir / "dist"
     if not (dist_dir / "index.html").is_file():
@@ -1050,9 +1085,14 @@ def serve(args,event=None):
                 file=sys.stderr,
             )
 
+    tray_pipe = getattr(args, 'tray', False) and os.environ.pop('CSU_TRAY_PIPE', '') == '1'
+
     def request_open():
-        # Windows may wait for the browser to load the URL before returning.
-        threading.Thread(target=open_page, daemon=True).start()
+        if tray_pipe:
+            # Private redirected pipe to the tray. Never invoke ShellExecute in the HTTP process.
+            print('CSU_OPEN ' + browser_url(port, token), flush=True)
+        else:
+            threading.Thread(target=open_page, daemon=True).start()
 
     try:
         for plugin in getattr(server, "plugins", {}).values():
@@ -1070,11 +1110,12 @@ def serve(args,event=None):
             def reopen():
                 if _winapi.WaitForSingleObject(event, 0) == 0:
                     request_open()
+                    _winapi.SetEvent(acknowledged)
             server.service_actions = reopen
         if getattr(args, 'tray', False):
             def tray_commands():
                 try:
-                    for line in sys.stdin:
+                    for line in _tray_commands(server.batch.stop):
                         if line.strip() == 'open':
                             request_open()
                         elif line.strip() == 'exit':

@@ -1,41 +1,50 @@
 """Local screenshot recognition followed by explicit, editable text analysis."""
 import base64
 import hashlib
-import io
+import json
+import os
 import re
+import subprocess
+import sys
 import threading
 from datetime import date, datetime
+from pathlib import Path
 
 import academic
 import llama_wrapper
 
-_lock = threading.Lock()
-_engine = None
+_workers = threading.BoundedSemaphore(2)
 
 
 def recognize(encoded):
-    global _engine
-    try:
-        from PIL import Image
-        from rapidocr_onnxruntime import RapidOCR
-    except ImportError:
-        return {"error": "ocr_unavailable"}
     try:
         raw = base64.b64decode(encoded, validate=True)
-        if len(raw) > 6 * 1024 * 1024:
-            return {"error": "payload_too_large"}
-        with Image.open(io.BytesIO(raw), formats=("JPEG", "PNG")) as image:
-            if image.width * image.height > 16000000:
-                return {"error": "payload_too_large"}
-            image.verify()
-        with _lock:
-            if _engine is None:
-                _engine = RapidOCR(intra_op_num_threads=3, inter_op_num_threads=1)
-            rows, _ = _engine(raw)
-        text = "\n".join(row[1] for row in rows or []).strip()
-        return {"text": text} if text else {"error": "empty_text"}
-    except Exception:
+    except (TypeError, ValueError):
         return {"error": "ocr_failed"}
+    if len(raw) > 6 * 1024 * 1024:
+        return {"error": "payload_too_large"}
+    if not _workers.acquire(timeout=3):
+        return {"error": "ocr_busy"}
+    try:
+        python, env = sys.executable, None
+        if os.name == 'nt' and sys.prefix != sys.base_prefix:
+            # As in multiprocessing, bypass the venv redirector so timeout kills the worker itself.
+            python = sys._base_executable
+            env = dict(os.environ, __PYVENV_LAUNCHER__=sys.executable)
+        worker = subprocess.run(
+            [python, '-B', str(Path(__file__).with_name('ocr_worker.py'))],
+            input=raw, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), env=env,
+        )
+        if worker.returncode:
+            return {"error": "ocr_failed"}
+        return json.loads(worker.stdout)
+    except subprocess.TimeoutExpired:
+        return {"error": "ocr_timeout"}
+    except (OSError, ValueError):
+        return {"error": "ocr_failed"}
+    finally:
+        _workers.release()
 
 
 def handle(action, body, server):

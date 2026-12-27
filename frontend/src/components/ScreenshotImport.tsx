@@ -125,6 +125,7 @@ export function ScreenshotImport({
   async function runOcr(base64: string): Promise<void> {
     const seq = ++ocrSeqRef.current;
     const { controller, signal } = beginRequest();
+    const timeout = window.setTimeout(() => controller.abort(), 40000);
     setOcrLoading(true);
     setText('');
     setError(null);
@@ -137,7 +138,7 @@ export function ScreenshotImport({
       );
       if (!aliveRef.current || ocrSeqRef.current !== seq) return;
       if (!result.ok) {
-        setError(result.error);
+        setError(signal.aborted ? '识别服务响应超时，请重试或直接输入文字。' : result.error);
         return;
       }
       if (typeof result.data.text !== 'string') {
@@ -146,6 +147,7 @@ export function ScreenshotImport({
       }
       setText(result.data.text);
     } finally {
+      window.clearTimeout(timeout);
       finishRequest(controller);
       if (aliveRef.current && ocrSeqRef.current === seq) setOcrLoading(false);
     }

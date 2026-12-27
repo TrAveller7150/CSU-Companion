@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
+using System.Text.RegularExpressions;
+using System.Collections.Concurrent;
 
 class Launcher
 {
@@ -28,6 +30,7 @@ class Launcher
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
         info.EnvironmentVariables["PYTHONUTF8"] = "1";
+        info.EnvironmentVariables["CSU_TRAY_PIPE"] = "1";
         try
         {
             using (var service = Process.Start(info))
@@ -36,6 +39,12 @@ class Launcher
             using (var tray = new NotifyIcon { Icon = icon, Text = Name, ContextMenuStrip = menu })
             using (var timer = new Timer { Interval = 300 })
             {
+                var pages = new ConcurrentQueue<string>();
+                service.OutputDataReceived += (sender, line) => {
+                    if (line.Data != null && Regex.IsMatch(line.Data,
+                        @"\ACSU_OPEN http://127\.0\.0\.1:[0-9]{1,5}/#snapshot=[A-Za-z0-9_-]{32}\z"))
+                        pages.Enqueue(line.Data.Substring(9));
+                };
                 service.BeginOutputReadLine();
                 service.BeginErrorReadLine();
                 Action<string> send = command => {
@@ -51,13 +60,24 @@ class Launcher
                 });
                 tray.DoubleClick += delegate { send("open"); };
                 timer.Tick += delegate {
-                    if (service.HasExited) Application.ExitThread();
-                    else if (!tray.Visible) tray.Visible = true;
+                    if (service.HasExited) { Application.ExitThread(); return; }
+                    if (!tray.Visible) tray.Visible = true;
+                    string url;
+                    if (pages.TryDequeue(out url))
+                    {
+                        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+                        catch (Exception) { MessageBox.Show("无法打开页面，请检查 Windows 默认浏览器。", Name); }
+                    }
                 };
                 timer.Start();
                 Application.Run();
                 tray.Visible = false;
                 if (service.HasExited && service.ExitCode == 0) return 0;
+                if (service.HasExited && service.ExitCode == 2)
+                {
+                    MessageBox.Show("已有助手服务未响应。请从托盘退出助手，再重新打开。", Name);
+                    return 2;
+                }
             }
         }
         catch (Exception error)

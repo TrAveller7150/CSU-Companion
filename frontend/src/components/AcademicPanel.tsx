@@ -130,6 +130,8 @@ const ACADEMIC_ERROR_MESSAGES: Record<string, string> = {
   invalid_slot: '排课信息无效，请检查日期、起止小节（1–12）及先后顺序。',
   invalid_replacement: '被替换的原课选择无效，请重新选择或保留原课。',
   ocr_failed: '截图识别失败，请更换截图或重试。',
+  ocr_timeout: '识别超过 30 秒，已停止本次识别。请裁剪截图后重试或直接输入文字。',
+  ocr_busy: '正在识别其他图片，请稍后重试。',
   ocr_unavailable: '截图识别服务不可用，请稍后重试。',
   empty_text: '识别文本不能为空，请先填写或编辑内容。',
   model_auth: '模型服务拒绝了密钥，请检查 API Key 和访问权限。',
