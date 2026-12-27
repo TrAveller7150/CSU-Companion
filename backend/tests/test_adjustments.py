@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from contextlib import closing
@@ -205,6 +206,91 @@ class AdjustmentsTest(unittest.TestCase):
         schedule.update('unschedule',dict(taskId=tasks[0]['id']),self.path)
         self.replay()
         self.assertFalse(timetable._timetable(self.path).get('changes'))
+
+    def propose(self,text,**override):
+        self.packages=[]
+        self.add('图形学课群',[(14,text)])
+        args=dict(ids=[0],kind='replace_lessons',course='图形学',firstWeek=15,lastWeek=17,slots='2026-12-17 5-7,2026-12-31 5-7')
+        args.update(override)
+        config=dict(batch.LOCAL,baseUrl='https://api.deepseek.com',apiKey='mock')
+        response=dict(choices=[dict(message=dict(content=json.dumps(dict(events=[args]))))])
+        with patch.object(self.b,'config',return_value=config), patch('academic._post_json',return_value=response) as post:
+            self.b.lock.acquire()
+            self.b.run([])
+            self.assertIn('replace_lessons',post.call_args_list[0].args[1]['messages'][0]['content'])
+        self.assertNotIn('problem',self.b.progress)
+        return timetable._timetable(self.path)
+
+    alternate='第15至17周的实验我们放到两天下午做完，12月17日5-7节、12月31日5-7节，地点：实验楼501。'
+
+    def test_replacement_tool_checks_evidence_and_replays_once(self):
+        table=self.propose(self.alternate)
+        self.assertEqual(sorted(c['week'] for c in table['changes']),[15,16,17])
+        self.assertEqual(table['changes'][0]['sources'][0]['text'],self.alternate)
+        self.assertEqual([t['slot']['date'] for t in sorted(self.replay(),key=lambda t:t['deadline'])],
+                         ['2026-12-17','2026-12-31'])
+        self.assertFalse(self.b.status()['pending'])
+
+    def test_replacement_asks_then_accepts_missing_week_and_dates(self):
+        table=self.propose('后几周的实验我们就放到两天下午一次性做完。',firstWeek=0,lastWeek=0,slots='')
+        self.assertFalse(table.get('changes'))
+        item,=self.b.status()['pending']
+        self.assertIn('周',item['question'])
+        result=self.b.handle('answer',dict(key=item['key'],action='reply',answer='第15到17周，12月17日5-7节、12月31日5-7节'))
+        self.assertIn('已',result['feedback'])
+        self.assertEqual(len(self.replay()),2)
+        self.assertFalse(self.b.status()['pending'])
+
+    def test_replacement_partial_reply_keeps_weeks(self):
+        self.propose('后几周实验放两天做完。',firstWeek=0,lastWeek=0,slots='')
+        item,=self.b.status()['pending']
+        self.b.handle('answer',dict(key=item['key'],action='reply',answer='第15至17周'))
+        item,=self.b.status()['pending']
+        self.assertIn('哪几天',item['question'])
+        self.b.handle('answer',dict(key=item['key'],action='reply',answer='12月17日5-7节，12月31日5-7节'))
+        self.assertEqual(len(self.replay()),2)
+        self.assertIn('第15至17周',timetable._timetable(self.path)['changes'][0]['sources'][0]['text'])
+
+    def test_replacement_validates_weekdays_without_specific_template(self):
+        text='第15到17周的实验我们分两次上完，定在第15周和第17周的周四下午5-7节。'
+        self.assertEqual(len(self.propose(text).get('changes',[])),3)
+
+    def test_replacement_does_not_cancel_normal_lessons_for_additional_labs(self):
+        table=self.propose(self.alternate+'这两次都是加课，原课正常上。')
+        self.assertFalse(table.get('changes'))
+
+    def test_replacement_atomic_if_second_insert_fails(self):
+        from academic_rules import replacement
+        msg=dict(id='atomic',accountAlias='a',groupAlias='g',text=self.alternate,sentAt='1797235200')
+        save=academic._handle_save
+        with closing(self.b.connect()) as db:
+            def fail(body,*args,**kwargs):
+                if body['slot']['date']=='2026-12-31':
+                    raise RuntimeError('failed second insert')
+                return save(body,*args,**kwargs)
+            with patch('academic._handle_save',side_effect=fail),self.assertRaises(RuntimeError):
+                replacement.apply(db,msg,'课群','图形学')
+            for name in ('analysis','tasks','history','placements','lesson_changes'):
+                self.assertFalse(db.execute('select 1 from '+name).fetchone())
+
+    def test_replacement_disallows_fabricated_dates(self):
+        table=self.propose(self.alternate,slots='2026-12-17 5-7,2026-12-30 5-7')
+        self.assertFalse(table.get('changes'))
+        self.assertFalse(self.replay())
+
+    def test_replacement_blocks_conflicts(self):
+        table=self.propose('第15至17周的实验合到12月16日8-10节、12月31日5-7节。',slots='2026-12-16 8-10,2026-12-31 5-7')
+        self.assertFalse(table.get('changes'))
+        self.assertIn('物理',self.b.status()['pending'][0]['question'])
+        self.assertFalse(self.replay())
+
+    def test_replacement_respects_manual_override(self):
+        stamp=timetable._timetable(self.path)['importedAt']
+        timetable.save_lesson(self.path,dict(idx=0,week=16,stamp=stamp,date='2026-12-22',
+                                             start=1,end=2,location='A',cancel=False))
+        timetable.save_lesson(self.path,dict(idx=0,week=16,undo=True,stamp=stamp))
+        self.assertFalse(self.propose(self.alternate).get('changes'))
+        self.assertFalse(self.replay())
 
     def test_concentrated_labs_must_balance(self):
         self.packages=[]

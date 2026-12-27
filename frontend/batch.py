@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 
 import academic
 import adjustments
+from academic_rules import replacement
 import llama_wrapper
 import inbox
 import questions
@@ -243,6 +244,8 @@ class Batch:
         if only:
             labels = {p:name for p,name in labels.items() if p==only}
             messages = [m for m in messages if identity(m)[:2]==only]
+        if not only:
+            self.group_labels = labels
         by_group = {p:[] for p in labels}
         for m in messages:
             by_group[identity(m)[:2]].append(m)
@@ -263,6 +266,7 @@ class Batch:
         else:
             ref=academic._beijing_reference(block[-1]['sentAt'])[:10]
             session=agent.Session(db,'',ref)
+            session.check_replacement=any(replacement.candidate(m['text']) for m in block)
             context=dict(groupType=kind,semesterCourses=session.names,aliases=session.aliases,
                          student=session.table.get('profile') or {})
             before=min(float(m['sentAt']) for m in block)
@@ -296,6 +300,8 @@ class Batch:
             for event in events:
                 if event.get('kind')=='lab' and len(block)-1 in event['ids'] and event.get('course')==course:
                     event.update(deadline=slot['date'],location=verified['location'],verifiedSlot=slot)
+        if session and session.check_replacement and not stop():
+            events=replacement.process(db,block,events,session.names,course,getattr(self,'group_labels',{}).get(pair,''))
         return events
 
     def run(self, messages):

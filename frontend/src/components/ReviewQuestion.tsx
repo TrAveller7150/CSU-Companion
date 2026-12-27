@@ -37,7 +37,7 @@ export function ReviewQuestion({item,source,onAnswer,onEdit,token}:{token?:strin
         {item.message.text}
       </div>
       <p className="mt-3 text-sm font-medium text-ink">{question}</p>
-      <p className="mt-1 text-xs text-ink-soft">{item.draft.title}{item.draft.deadline ? ` · ${item.draft.deadline}` : ' · 未给出确切时间，不设置提醒'}</p>
+      <p className="mt-1 text-xs text-ink-soft">{item.draft.title}{item.replacement ? ' · 核对前保留原课表' : item.draft.deadline ? ` · ${item.draft.deadline}` : ' · 未给出确切时间，不设置提醒'}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         {item.updateDeadline && <button type="button" className="primary-button rounded-lg px-3 py-2 text-sm text-white" disabled={busy} onClick={()=>void act('确认更新截止时间','reply')}>更新截止时间</button>}
         {item.awaitingTime && <button type="button" className="rounded-lg border border-line px-3 py-2 text-sm text-ink-soft" disabled={busy} onClick={()=>void act('先记为待办','accept')}>先记为待办</button>}
@@ -55,7 +55,7 @@ export function ReviewQuestion({item,source,onAnswer,onEdit,token}:{token?:strin
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) send(); }}
-          maxLength={300} placeholder={item.awaitingTime ? (item.draft.deadline ? '例如第5-6节、下午2:30' : '例如明天、12月30日第5-6节') : '直接回答，如我符合、已交了、明天第5-6节'}
+          maxLength={300} placeholder={item.replacement ? '补充原课周次、实验日期和节次' : item.awaitingTime ? (item.draft.deadline ? '例如第5-6节、下午2:30' : '例如明天、12月30日第5-6节') : '直接回答，如我符合、已交了、明天第5-6节'}
           aria-label="回答助手"
           disabled={busy}
           className="min-w-0 flex-1 rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink outline-none focus:border-accent-strong disabled:opacity-50"

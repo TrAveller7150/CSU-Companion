@@ -34,6 +34,7 @@ import json
 import math
 import re
 import sqlite3
+from contextlib import nullcontext
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -708,7 +709,7 @@ def _insert_history(
         )
 
 
-def _handle_save(body: Mapping[str, Any], db_path: Any, *, automatic=False) -> dict[str, Any]:
+def _handle_save(body: Mapping[str, Any], db_path: Any, *, automatic=False, transaction=None) -> dict[str, Any]:
     message = _message_from(body.get("message"))
     draft = _normalize_draft(body.get("draft"))
 
@@ -727,7 +728,9 @@ def _handle_save(body: Mapping[str, Any], db_path: Any, *, automatic=False) -> d
     fields = _select_fields(body.get("fields"), updating=updating)
     facts = _clean_facts(body.get("facts"))
     now = _now_iso()
-    connection = _connect(db_path)
+    if transaction is not None and (updating or not automatic or not transaction.in_transaction):
+        raise ValueError("Only automatic inserts can join a transaction")
+    connection = transaction if transaction is not None else _connect(db_path)
     try:
         if not updating:
             values = {
@@ -737,7 +740,7 @@ def _handle_save(body: Mapping[str, Any], db_path: Any, *, automatic=False) -> d
             if not values["course"] or not values["title"]:
                 raise _ApiError("missing_course_or_title")
             try:
-                with connection:
+                with nullcontext() if transaction is not None else connection:
                     if message["accountAlias"] == "screenshots" and values["kind"] == "homework":
                         connection.execute("BEGIN IMMEDIATE")
                         if screenshot_homework(connection, draft=values):
@@ -917,7 +920,8 @@ def _handle_save(body: Mapping[str, Any], db_path: Any, *, automatic=False) -> d
             ).fetchone()
         return {"task": _task_dict(updated)}
     finally:
-        connection.close()
+        if transaction is None:
+            connection.close()
 
 
 def _account_filter(body: Mapping[str, Any]) -> str | None:

@@ -232,6 +232,9 @@ def classify(rows, first_monday=''):
         sent = academic._parse_timestamp(msg['sentAt'])
         item['delegate'] = bool(item.get('quick') and kind=='homework' and draft['deadline'] and not item.get('matches'))
         item['quick'] = bool(not item.get('conflict') and draft['course'] and title and not item.get('matches') and kind in ('lab','exam','homework'))
+        if item.get('replacement'):
+            pending.append(item)
+            continue
         if stale_form(draft,msg) and not item.get('matches'):
             item['question'] = f'这是 {academic._beijing_reference(sent)[:10]} 的通知，你还需要「{title}」吗？可以回答“已填了”或“需要”。'
         elif kind=='change' and not item.get('matches') and not item.get('question'):
@@ -299,6 +302,11 @@ def answer(batch, body):
         if action=='ignore' or re.fullmatch(r'(我)?(不符合|不需要|不用|不归我管|无关|不参加|与我无关|已(经)?(填|填过|填完|交|提交|完成|做完)(了)?|不是我负责的?)',text):
             db.execute('UPDATE analysis SET result=NULL WHERE rowid=?',(key,))
             return {'ignored':True}
+        if item.get('replacement'):
+            from academic_rules import replacement
+            if action!='reply' or not text:
+                return {'error':'answer_unclear'}
+            return replacement.apply(db,item['message'],item['replacement']['label'],draft['course'],reply=text)
         if action=='reply' and re.fullmatch('组员负责|队友负责|组员交|这次由组员负责|交给组员了',text) and item.get('quick') and draft['deadline']:
             return study.answer(batch,dict(answer='delegate',key=key,course=draft['course']))
         matches = item.get('matches',[])

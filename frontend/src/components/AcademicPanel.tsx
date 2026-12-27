@@ -59,6 +59,7 @@ export interface Review {
   question?: string;
   quick?: boolean;
   awaitingTime?: boolean;
+  replacement?: { label: string };
   delegate?: boolean;
   updateDeadline?: boolean;
   key: number;

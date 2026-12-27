@@ -118,6 +118,9 @@ def extract(endpoint,payload,key,session,stopped):
 全员材料逐项提取，即使委员代收。活动不用职务猜课名。各项截止独立，开学等模糊日期留空。实验与交报告分开。取消改期用change。排除文件名、未答提问、题型、可选报名和仅收集人工作。无事务返回空events。\n"""+shape
     history=[dict(role='system',content=prompt),*payload['messages'][1:]]
     tools=available_reads(session)
+    if getattr(session,'check_replacement',False):
+        from academic_rules import replacement
+        history[0]['content']+='\n'+replacement.PROMPT
     seen=set()
     remaining=3
     for turn in range(3):

@@ -7,7 +7,7 @@ from contextlib import closing
 
 import study
 import memory
-from academic_rules import lab_time
+from academic_rules import lab_time, replacement
 from academic_rules import schedule
 import reminders
 from datetime import datetime, timedelta
@@ -144,6 +144,9 @@ def scheduled_labs(batch, message, table, course):
         name = names.pop()
         apply(batch,[message],[dict(ids=[0],kind='lab',course=name,title=name+'实验课')])
         return True
+    if (replacement.RANGE.search(text) or re.search('两天|一次性|合并|集中',text)) and any(
+            c.get('weeks') for c in table.get('courses',[]) if c['course'] in names or c['course']==course):
+        return False
     slots = lab_time.weekly(text,table.get('firstMonday',''))
     if not names and course:
         names.add(course)
