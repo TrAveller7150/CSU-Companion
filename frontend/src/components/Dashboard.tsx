@@ -16,6 +16,7 @@ interface Plan {
   strategy: keyof typeof goals;
   weights: Record<string, {name:string; weight:number; count?:number; equal?:true}[]>;
   courses: string[];
+  courseCredits: Record<string,number>;
   tasks: Task[];
   scheduled: Task[];
   table: PlanTable;
@@ -194,7 +195,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
                   className={cx('rounded-md px-3 py-1.5',strategy===key?'bg-white text-accent-strong shadow-sm':'text-ink-soft')}>{label}</button>)}
               </div>
             </div>
-            <p className="mb-3 mt-2 text-xs leading-5 text-ink-soft">{strategy==='research'?'侧重单项成绩影响':strategy==='graduate'?'优先降低未通过风险':'兼顾考核占比和必过要求'}，同时考虑截止时间和剩余工作量，时间按北京时间显示。</p>
+            <p className="mb-3 mt-2 text-xs leading-5 text-ink-soft">{strategy==='research'?'侧重单项成绩影响':strategy==='graduate'?'优先降低未通过风险':'兼顾考核占比和必过要求'}，同时考虑截止时间和剩余工作量。{tasks.some(t=>t.credits!=null) && '课程学分占排序权重的 '+(strategy==='graduate'?5:10)+'%。'}</p>
             {stressTasks.length>=2 && <p className="mb-3 rounded-lg bg-warn-soft px-3 py-2 text-xs leading-5 text-warn">未来 7 天有 {stressTasks.length} 项工作量较大或极大的任务，建议提前安排。</p>}
             {!tasks.length && <div className="rounded-xl bg-canvas p-6 text-center text-ink-soft">
               <p className="mb-2">暂无需要优先处理的任务</p><button className={link} onClick={onReview}>查看分析结果 <ArrowUpRight size={14}/></button>
@@ -221,6 +222,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
                     <div className="mt-1 flex flex-wrap items-start gap-x-2.5 gap-y-1 text-xs leading-5 text-ink-soft">
                       <span className="min-w-0 break-words">
                         {t.course ? t.course+' · ' : ''}
+                        {t.credits != null && <span className="text-accent-strong" title="来自本学期教务选课和培养方案">{t.credits} 学分 · </span>}
                         <span className={cx('tabular-nums font-medium', deadlineTextClass[deadline.urgency])}>{dateLabel}</span>
                         {deadline.relativeLabel && <span className={cx('ml-1.5 inline-block rounded px-1.5 py-0.5 align-middle text-[10.5px] font-medium', deadlineBadgeClass[deadline.urgency])}>{deadline.relativeLabel}</span>}
                       </span>
@@ -269,7 +271,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
     <dialog ref={dialog} onCancel={close} className="m-auto max-h-[90dvh] w-[min(540px,94vw)] rounded-2xl border border-line bg-white p-5 text-ink shadow-xl backdrop:bg-slate-900/25">
       <div className="mb-4 flex items-center justify-between"><h2 className="font-semibold">{editor==='weights'?'课程考核占比':editor==='lesson'?'调整单次课程':editor?.course+' · 补充与修正'}</h2>
         <button onClick={close} aria-label="关闭"><X size={18}/></button></div>
-      {editor==='weights'?<AssessmentEditor {...controls} courses={plan.courses} weights={weights}/>:
+      {editor==='weights'?<AssessmentEditor {...controls} courses={plan.courses} credits={plan.courseCredits} weights={weights}/>:
         editor==='lesson'?<LessonEditor token={token} table={table} onSaved={()=>{close();reload();}}/>:
         editor && <TaskEditor {...controls} task={editor} items={weights[editor.course]??[]}/>}
     </dialog>

@@ -546,6 +546,10 @@ class RankingTests(unittest.TestCase):
 
     def test_credits_factor_mapping_and_unknown(self) -> None:
         for credits, expected in (
+            (0.2, 14.0),
+            (2.5, 60.0),
+            (3.5, 80.0),
+            (4.5, 95.0),
             (1, 30.0),
             (2, 50.0),
             (3, 70.0),

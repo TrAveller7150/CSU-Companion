@@ -8,7 +8,7 @@ rank(tasks, weights, strategy, now) 返回新列表，不修改输入：
   W 取极小/较小/一般/较大/极大 = 10/25/50/75/100，兼容旧 minutes，未知 50；
   G = 100 * min(1, sqrt(单项百分比 / 50))，未知类别按类型估算；
   R 必过 100，其余按 facts.risk，未知考试 75、其他 40；
-  C 学分 1~5 映射 30/50/70/90/100，未知 50；
+  C 学分 1~5 映射 30/50/70/90/100，正小数学分分段线性计分，未知、0 或超出 5 分取 50；
 - 策略权重（时间, 工作负荷, 考核单项, 风险, 学分）：
   balanced=(30, 15, 25, 20, 10)，research=(25, 15, 30, 20, 10)，
   graduate=(30, 10, 10, 45, 5)；
@@ -69,13 +69,6 @@ _RISK_SCORES = {
     "exam": 75.0,
     "normal": 40.0,
     "optional": 5.0,
-}
-_CREDITS_SCORES = {
-    1.0: 30.0,
-    2.0: 50.0,
-    3.0: 70.0,
-    4.0: 90.0,
-    5.0: 100.0,
 }
 _GRADE_SUFFIX = "（仅按考核结构估算，不等同单项得分）"
 
@@ -277,11 +270,11 @@ def _risk_info(
 
 
 def _credits_info(value: Any) -> tuple[float, str]:
-    if _is_number(value):
-        score = _CREDITS_SCORES.get(float(value))
-        if score is not None:
-            return score, f"学分为{_fmt(float(value))}，学分项按{_fmt(score)}分计"
-    return 50.0, "学分未知或不在1~5分范围，学分项按50分计"
+    if _is_number(value) and 0 < value <= 5:
+        # 保留原有整数档位，分段线性插值支持小数学分。
+        score = 10.0 + 20 * value if value <= 4 else 90.0 + 10 * (value - 4)
+        return score, f"学分为{_fmt(value)}，学分项按{_fmt(score)}分计"
+    return 50.0, "学分未知、本期不计分或超过5分，学分项按50分计"
 
 
 def rank(

@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import closing
 import unittest
@@ -27,6 +28,25 @@ class PlanTest(unittest.TestCase):
 
     def task(self, task_id):
         return next(t for t in self.call()['tasks'] if t['id'] == task_id)
+
+    def test_credits_use_only_current_unambiguous_selection(self):
+        table = dict(semester="2026-2027-1", firstMonday="2026-09-07", courses=[], remarks=[])
+        timetable._timetable(self.path, table)
+        degree = dict(semester=table["semester"], courses=[
+            dict(name="测试", credits=2.5), dict(name="实习", credits=1.5)])
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("CREATE TABLE school_meta(key TEXT PRIMARY KEY, value TEXT)")
+            db.execute("INSERT INTO school_meta VALUES('degree',?)", (json.dumps(degree),))
+        plan = self.call()
+        self.assertEqual(plan["tasks"][0]["factors"]["credits"], 60)
+        self.assertEqual(plan["courseCredits"]["实习"], 1.5)
+        self.assertIn("实习", plan["courses"])
+        with closing(sqlite3.connect(self.path)) as db, db:
+            degree["courses"].append(dict(name="测试",credits=3))
+            db.execute("UPDATE school_meta SET value=?", (json.dumps(degree),))
+        self.assertNotIn("测试", self.call()["courseCredits"])
+        timetable._timetable(self.path, dict(table, semester="2026-2027-2"))
+        self.assertEqual(self.call()["courseCredits"], {})
 
     def test_preferences(self):
         items = [dict(name=k, weight=w, count=1, equal=True) for k, w in zip('甲乙丙', [60, 10, 30])]

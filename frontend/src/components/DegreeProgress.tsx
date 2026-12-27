@@ -3,12 +3,13 @@ import { BookOpen, ChevronDown, ChevronRight, CircleAlert, Menu } from 'lucide-r
 import { postAcademic } from './AcademicPanel';
 import { SchoolSync } from './SchoolSync';
 
-interface CreditGroup { credits: number; target: number | null; items: string[] }
+interface CreditGroup { credits: number; pending?: number; target: number | null; items: string[] }
+const statusLabel = {earned:'已获', pending:'待获', deferred:'本期不计分', unknown:'待核对'};
 interface Degree {
   program: string; semester: string; term: number; updated: string;
-  earned: number; minimum: number; taking: number | null; suggested: number;
+  earned: number; minimum: number; taking: number | null; pending?: number | null; suggested: number;
   official: Record<string, number>; categories: Record<string, CreditGroup>;
-  courses: { name: string; code: string; kind: string; credits: number | null; note: string }[];
+  courses: { name: string; code: string; kind: string; credits: number | null; note: string; status?: keyof typeof statusLabel; category?: string }[];
   rules: Record<string, string>; graduation: string; warnings: string[]; overdue: string[];
 }
 interface Result { snapshot: Degree | null; stale: boolean }
@@ -20,30 +21,40 @@ const gap = (a: number, b: number) => Math.max(0, Number((a - b).toFixed(3)));
 const pct = (a: number, b: number) => b > 0 ? Math.min(100, 100 * a / b) : 0;
 const categoryName = (name: string) => ({思政类:'思政类 · 选择性必修', 外语类:'外语类 · 限定选修'}[name] || name);
 
+function CreditBar({earned,pending,target}: {earned:number; pending:number; target:number}) {
+  const done = pct(earned, target);
+  return <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-[#e4e5f1]" aria-hidden="true">
+    <div className="bg-accent" style={{width:done+'%'}}/>
+    <div className="bg-amber-400" style={{width:(pct(earned+pending,target)-done)+'%'}}/>
+  </div>;
+}
+
 function Breakdown({ data }: { data: Degree }) {
   const official = data.official['专业选修课学分'];
   const professional = data.categories['专业选修课']?.credits;
   return <section className={card}>
     <h2 className="text-base font-semibold">分类学分</h2>
-    <p className="mt-1 text-xs leading-5 text-ink-soft">按有效成绩的课程性质和研学记录归类。展开查看计入明细。</p>
+    <p className="mt-1 text-xs leading-5 text-ink-soft">展开查看已获和待获课程。差额按已获学分计算。</p>
     <div className="mt-3 divide-y divide-line-soft">
       {Object.entries(data.categories).map(([name, group]) => {
-        const { credits, target, items } = group;
+        const { credits, pending=0, target, items } = group;
         const left = target == null ? null : gap(target, credits);
         return <details key={name} className="group py-3">
           <summary className="focus-ring cursor-pointer list-none">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-medium">{categoryName(name)}</span>
-              <span className="tabular-nums text-ink-soft">{credits} / {target ?? '待核实'}</span>
+              <span className="tabular-nums text-ink-soft">{credits}{pending>0 && <span className="font-medium text-amber-700"> + {pending} 待获</span>} / {target ?? '待核实'}</span>
               <span className="ml-auto text-xs text-ink-soft">{left === null ? '核对要求' : left ? '差 ' + left + ' 学分' : '达到分值'}</span>
               <ChevronDown className="text-muted group-open:rotate-180" size={15}/>
             </div>
-            {target != null && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-canvas">
-              <div className={left ? 'h-full rounded-full bg-accent' : 'h-full rounded-full bg-good'} style={{width:pct(credits,target)+'%'}}/>
-            </div>}
+            {target != null && <CreditBar earned={credits} pending={pending} target={target}/>}
           </summary>
           <div className="mt-3 space-y-2 text-xs leading-5 text-ink-soft">
-            {items.length ? <ul className="grid gap-1 sm:grid-cols-2">{items.map((item,i)=><li key={i}>{item}</li>)}</ul> : <p>尚未找到可计入的明细。</p>}
+            {pending>0 && <div className="rounded-lg bg-amber-50 p-3 text-amber-800">
+              <p className="mb-1 font-medium">本学期待获{target != null && ' · 若全部取得，还差 '+gap(target,credits+pending)+' 学分'}</p>
+              <ul className="grid gap-1 sm:grid-cols-2">{data.courses.filter(c=>c.status==='pending' && c.category===name).map(c=><li key={c.code}>{c.name} · {c.credits}</li>)}</ul>
+            </div>}
+            {items.length ? <><p className="font-medium text-accent-strong">已获学分明细</p><ul className="grid gap-1 sm:grid-cols-2">{items.map((item,i)=><li key={i}>{item}</li>)}</ul></> : <p>尚未找到可计入的明细。</p>}
             <p className="rounded-lg bg-canvas p-3">{data.rules[name] || '必修总量见培养方案第四节的学分分配表。各模块另有要求。'}</p>
           </div>
         </details>;
@@ -100,7 +111,8 @@ function Courses({ data }: { data: Degree }) {
         <td className="p-3">{c.name} <span className="ml-1 text-xs text-muted">{c.code}</span>
           {c.note && <p className="mt-1 text-xs leading-5 text-warn">{c.note}</p>}</td>
         <td className="whitespace-nowrap p-3 text-ink-soft">{c.kind || '待核对'}</td>
-        <td className="p-3 text-right font-semibold tabular-nums">{c.credits ?? '待核对'}</td>
+        <td className="p-3 text-right font-semibold tabular-nums">{c.credits ?? '—'}
+          {c.status && <span className={'block text-xs font-normal '+(c.status==='pending'?'text-amber-700':c.status==='earned'?'text-accent-strong':'text-muted')}>{statusLabel[c.status]}</span>}</td>
       </tr>)}</tbody>
     </table>
   </section>;
@@ -141,9 +153,17 @@ export function DegreeProgress({token, onMenu}: {token:string; onMenu:()=>void})
             <div className="flex items-baseline justify-between text-accent-strong">
               <span className="font-medium">已获学分</span><span className="font-semibold tabular-nums">{pct(data.earned,data.minimum).toFixed(1)}%</span>
             </div>
-            <div className="my-1 text-ink-soft"><strong className="text-[32px] font-semibold tabular-nums text-ink">{data.earned}</strong> / {data.minimum}</div>
-            <div className="h-2 overflow-hidden rounded-full bg-white"><div className="h-full rounded-full bg-accent" style={{width:pct(data.earned,data.minimum)+'%'}}/></div>
-            <p className="mt-2 text-xs text-ink-soft">距最低总量还差 {gap(data.minimum,data.earned)} 学分 · 以教务已获学分为准</p>
+            <div className="my-1 flex flex-wrap items-baseline gap-2 tabular-nums text-ink-soft">
+              <strong className="text-[32px] font-semibold text-accent-strong">{data.earned}</strong>
+              {data.pending != null && data.pending>0 && <span className="font-medium text-amber-700">+ <strong className="text-xl">{data.pending}</strong> 待获</span>}
+              <span>/ {data.minimum}</span>
+            </div>
+            <CreditBar earned={data.earned} pending={data.pending ?? 0} target={data.minimum}/>
+            <p className="mt-2 text-xs leading-5 text-ink-soft">距最低总量还差 {gap(data.minimum,data.earned)} 学分
+              {data.pending != null && data.pending>0 && <> · 若全部取得，将达到 {Number((data.earned+data.pending).toFixed(3))} 学分，还差 {gap(data.minimum,data.earned+data.pending)} 学分</>}
+              {data.pending === undefined && ' · 重新同步教务可查看待获学分'}
+              {data.pending === null && ' · 部分记录待核对，暂不估算待获总量'}
+            </p>
           </div>
           <div className="sm:border-l sm:border-accent-line sm:pl-7">
             <p className="text-xs text-ink-soft">{data.semester} 学期 · 已选 {data.courses.length} 门</p>

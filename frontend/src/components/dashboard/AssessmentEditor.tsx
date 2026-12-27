@@ -47,7 +47,8 @@ function readFileAsDataUrl(file: File): Promise<string> {
     reader.onerror = () => reject(new Error('read_failed')); reader.readAsDataURL(file);
   });
 }
-export function AssessmentEditor({ token, courses, weights, onSaved, onClose }: {
+export function AssessmentEditor({ token, courses, credits, weights, onSaved, onClose }: {
+  credits: Record<string,number>;
   token: string; courses: string[]; weights: Record<string, RuleItem[]>; onSaved: () => void; onClose: () => void;
 }) {
   const initial = courses[0] ?? Object.keys(weights)[0] ?? '';
@@ -169,7 +170,8 @@ export function AssessmentEditor({ token, courses, weights, onSaved, onClose }: 
       {error && <div role="alert" className="flex items-start gap-1.5 rounded-lg border border-[#f3d6dc] bg-danger-soft px-3 py-2 text-xs leading-5 text-danger"><ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="break-words">{error}</span></div>}
       <label className="block text-xs text-muted"><span className="mb-1 block">课程</span>
         <input aria-label="课程" list="assessment-editor-courses" value={course} onChange={(event) => changeCourse(event.target.value)} disabled={saving} placeholder="选择或输入课程名称" className={INPUT_CLASS} />
-        <datalist id="assessment-editor-courses">{courses.map((name) => <option key={name} value={name} />)}</datalist></label>
+        <datalist id="assessment-editor-courses">{courses.map((name) => <option key={name} value={name}>{credits[name] != null ? credits[name]+' 学分' : ''}</option>)}</datalist></label>
+      {credits[course.trim()] != null && <p className="text-xs text-accent-strong">教务选课 · 本学期 {credits[course.trim()]} 学分</p>}
       <section aria-label="计分项" className="space-y-2">
         <div className="flex items-center justify-between gap-2"><h3 className="text-xs font-semibold text-ink">计分项</h3><span className={cx('text-xs tabular-nums', total === 10000 ? 'text-good' : total === null ? 'text-muted' : 'text-danger')}>合计 {total === null ? '—' : total / 100} / 100</span></div>
         <p className="text-xs text-muted">同类任务等权时填次数，单项填 1，不确定可留空。</p>

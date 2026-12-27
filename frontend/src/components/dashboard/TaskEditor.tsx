@@ -7,6 +7,7 @@ export interface Task {
   version: number;
   title: string;
   course: string;
+  credits?: number;
   deadline: string;
   requirements: string;
   location: string;

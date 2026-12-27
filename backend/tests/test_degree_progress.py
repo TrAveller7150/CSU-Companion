@@ -38,6 +38,20 @@ def pages():
 
 
 class DegreeTest(unittest.TestCase):
+    def test_pending_excludes_earned_and_deferred_and_groups_by_code(self):
+        sample = pages()
+        sample["selection"][0].extend([["没选", "D"], ["原理", "X"]])
+        sample["execution"][0].append(["2026-2027-1", "X", "原理", "2.5", "选修"])
+        sample["curriculum"][1].append(["专业", "专业选修课", "D", "没选", "选修", "3", "48", "2", "总计8学分"])
+        sample["curriculum"][2].insert(-1, ["X", "原理", "选修", "2.5", ""])
+        data = build_progress(**sample)
+        self.assertEqual(data["pending"], 3.2)
+        self.assertEqual(data["taking"], 5.7)
+        self.assertEqual(data["earned"], 5.5)
+        self.assertEqual(data["categories"]["专业选修课"]["pending"], 3)
+        self.assertEqual(data["categories"]["必修课"]["pending"], 0.2)
+        self.assertEqual([c["status"] for c in data["courses"]], ["pending","deferred","pending","earned"])
+
     def test_selected_only_and_term_credit(self):
         data = build_progress(**pages())
         self.assertEqual(data["earned"], 5.5)

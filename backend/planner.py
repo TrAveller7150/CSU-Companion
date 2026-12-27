@@ -11,6 +11,7 @@ from academic_rules import ranking
 import reminders
 from academic_rules import schedule
 import timetable
+import study
 
 ACTIONS = ('plan', 'save-strategy', 'save-weights', 'suggest-weights', 'save-plan-task',
            'suggest-task', 'suggest-lesson', 'save-lesson')
@@ -154,6 +155,22 @@ def save_task(db, body, weights):
         sentAt=stamp, groupAlias=row['group_alias'], accountAlias=row['account_alias']))
 
 
+def _course_credits(db, semester):
+    if not semester or not db.execute("SELECT 1 FROM sqlite_master WHERE name='school_meta'").fetchone():
+        return {}
+    meta = dict(db.execute("SELECT key,value FROM school_meta WHERE key IN ('degree','degree_stale')"))
+    if meta.get("degree_stale") == "1" or not meta.get("degree"):
+        return {}
+    degree = json.loads(meta["degree"])
+    if degree.get("semester") != semester:
+        return {}
+    credits = {}
+    for course in degree["courses"]:
+        name = course["name"]
+        credits[name] = None if name in credits else course["credits"]
+    return {name: value for name, value in credits.items() if value is not None}
+
+
 def handle(action, body, server):
     path = server.academic_db_path
     now = datetime.now(BEIJING).replace(tzinfo=None)
@@ -189,7 +206,16 @@ def handle(action, body, server):
                 workloads = {r['task_id']: r['level'] for r in db.execute('SELECT * FROM task_workload')}
                 fallbacks = {r[0] for r in db.execute('SELECT task FROM fallback_tasks')}
                 tasks = academic._handle_list({}, path)['tasks']
+                table = timetable._timetable(path)
+                credits = _course_credits(db, table.get('semester'))
+                aliases = study.aliases(db) if credits and db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='study_aliases'").fetchone() else {}
                 for t in tasks:
+                    name = t['course']
+                    if name not in credits:
+                        name = aliases.get(name)
+                    if name in credits:
+                        t['credits'] = credits[name]
                     due = reminders.effective_deadline(t)
                     t['overdue'] = bool(due and due <= now)
                     t['dueSoon'] = bool(due and now < due <= now + timedelta(hours=24))
@@ -198,12 +224,11 @@ def handle(action, body, server):
                     t.update(fallback=t['id'] in fallbacks,category=p['category'] if p else '', mandatory=bool(p and p['mandatory']),
                              minutes=p['minutes'] if p else None, note=p['note'] if p else '',
                              workload=level if level in WORKLOADS else '')
-                table = timetable._timetable(path)
                 if table['importedAt']:
                     table['original'] = json.loads(db.execute('SELECT content FROM timetable WHERE id=1').fetchone()[0])['courses']
-                courses = sorted(set(weights) | {t['course'] for t in tasks + table['courses']})
+                courses = sorted(set(weights) | set(credits) | {t['course'] for t in tasks + table['courses']})
                 tasks = [t for t in tasks if not (t['kind']=='lab' and t['overdue'] and t['deadline'][:10] < now.date().isoformat())]
-                return dict(strategy=strategy, weights=weights, courses=courses, table=table,
+                return dict(strategy=strategy, weights=weights, courses=courses, table=table, courseCredits=credits,
                             tasks=ranking.rank(tasks, weights, strategy, now),
                             scheduled=[t for t in tasks if t.get('slot') and not t.get('done')])
             else:

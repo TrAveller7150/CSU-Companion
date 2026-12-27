@@ -119,7 +119,32 @@ def _earned(grades, warnings):
             earned[code] = value
     if uncertain:
         warnings.append("成绩中有重复或无法确认取得学分的记录。相同编号只计一次，有冲突的暂不计入分类明细。")
-    return {code: row for code, row in earned.items() if row}
+    return earned
+
+
+def _pending(courses, passed, curriculum, categories, warnings):
+    rows = _table(curriculum, "课程编号", "课程名称", "课程类别", "学分要求")
+    for course in courses:
+        code, credits = course["code"], course["credits"]
+        if code in passed:
+            course["status"] = "earned" if passed[code] else "unknown"
+        elif credits is None:
+            course["status"] = "unknown"
+        elif credits == 0:
+            course["status"] = "deferred"
+        else:
+            course["status"] = "pending"
+            names = {r[1] for r in rows if len(r) == 9 and r[2] == code and r[3] == course["name"]}
+            category = "必修课" if course["kind"] == "必修" else next(iter(names)) if len(names) == 1 else ""
+            if category in categories:
+                course["category"] = category
+                group = categories[category]
+                group["pending"] = round(group["pending"] + credits, 3)
+            else:
+                warnings.append(f"《{course['name']}》已计入待获总量，具体类别尚需核对。")
+    if any(c["status"] == "unknown" for c in courses):
+        return None
+    return round(sum(c["credits"] for c in courses if c["status"] == "pending"), 3)
 
 
 def build_progress(*, semester, selection, execution, curriculum, text, summary, grades):
@@ -159,7 +184,9 @@ def build_progress(*, semester, selection, execution, curriculum, text, summary,
             continue
         match = re.search(pattern, rules[name]) if pattern else None
         target = _number(match[1]) if match else targets.get(name)
-        categories[name] = dict(target=target, credits=0, items=[])
+        categories[name] = dict(target=target, credits=0, pending=0, items=[])
+    pending_credits = _pending(courses, passed, curriculum, categories, warnings)
+    passed = {code: row for code, row in passed.items() if row}
     for name, kind, nature, credits in passed.values():
         category = "必修课" if kind == "必修" else nature
         if category not in categories:
@@ -190,5 +217,5 @@ def build_progress(*, semester, selection, execution, curriculum, text, summary,
                if n <= current and code not in passed and code not in enrolled]
     return dict(semester=semester, program=program, graduation=graduation, minimum=minimum,
                 earned=earned, official=official, categories=categories, rules=rules,
-                term=current, suggested=suggested, taking=taking, courses=courses,
+                term=current, suggested=suggested, taking=taking, pending=pending_credits, courses=courses,
                 overdue=overdue, warnings=warnings)
