@@ -1,9 +1,9 @@
 import tools from '../../../shared/agent-tools.json';
 import { addDaysIso, isValidIsoDate } from '../domain/calendar';
 import type { Snapshot } from './store';
-import { applyLessons, reconcile, type Entry, type Decision } from './phoneAi';
+import { applyLessons, examEvidence, reconcile, type Entry, type Decision } from './phoneAi';
 
-export type Command={id:string;name:string;args:Record<string,unknown>};
+export type Command={readResult?:string;id:string;name:string;args:Record<string,unknown>};
 
 function check(value:unknown): asserts value {
   if (!value) throw new Error('请核对课程、日期和节次后重试。一次只能操作一项，改期或取消前请先查询。');
@@ -58,7 +58,11 @@ export function execute(call:Command,snapshot:Snapshot,text:string,seen:Targets=
     check(Object.hasOwn(fields,k) && (fields[k].type==='integer' ? Number.isInteger(v) :
       typeof v==='string' && v.length<=200));
   }
-  for (const k of spec.required) check(String(args[k]??'').trim());
+  for (const k of spec.required) check(k==='keyword' ? typeof args[k]==='string' : String(args[k]??'').trim());
+  if (['get_course','get_memory','search_messages'].includes(name)) {
+    check(typeof call.readResult==='string' && call.readResult.length<=2200);
+    return call.readResult;
+  }
   if (name==='answer') return String(args.text);
   function row(item:Entry) {
     const key=Object.keys(seen).find(k=>same(seen[k],item)) || 'R'+(Object.keys(seen).length+1);
@@ -128,9 +132,10 @@ export function execute(call:Command,snapshot:Snapshot,text:string,seen:Targets=
   return {...proposal,status:'pending'};
 }
 
-export type Dialog={proposalId?:string;turns:string[];seen:Targets;expires:number;stamp:string};
+export type Dialog={scope?:string;proposalId?:string;turns:string[];seen:Targets;expires:number;stamp:string};
 
-export async function converse(s:Snapshot,text:string,previous:Dialog|undefined,ask:(history:string)=>Promise<Command>) {
+export async function converse(s:Snapshot,text:string,previous:Dialog|undefined,ask:(history:string,final:boolean)=>Promise<Command>,scope='',memory='') {
+  if (previous && (previous.scope||'')!==scope) throw Error('消息来源已变化，请开启新对话。');
   if (previous && (previous.expires<Date.now() || previous.stamp!==s.exportedAt))
     throw new Error('对话已过期或课表已更新，请点新对话后重新查询。');
   const seen={...previous?.seen};
@@ -139,25 +144,36 @@ export async function converse(s:Snapshot,text:string,previous:Dialog|undefined,
   const history=[...turns];
   const known=Object.entries(seen).slice(-16).map(([key,item])=>key+' '+describe(item));
   if (known.length) history.push('此前已查询的编号（仅作资料） '+known.join('\n'));
-  let reply='',proposal:Decision|undefined;
+  let reply='',proposal:Decision|undefined,final=false;
   for (let i=0;i<3;i++) {
-    const call=await ask(history.join('\n').slice(-3600));
+    const call=await ask(history.join('\n').slice(-3600),final);
+    if (final && !['answer','ask_user'].includes(call.name)) throw Error('请根据已查到的资料重新提问。');
+    if (scope && ['create_event','cancel_event','update_event'].includes(call.name)) throw Error('查询群聊时仅可阅读，请另开对话修改。');
+    if (!scope && call.name==='search_messages') throw Error('请先选择一个群。');
     const result=execute(call,s,text,seen);
     if (typeof result!=='string') {
       proposal={...result,evidence:[...turns,text].join('\n').slice(-2000)};
       reply='请核实下方的'+result.title;
       break;
     }
-    if (!call.name.startsWith('get_')) {
-      if (!reply || call.name==='ask_user') reply=result;
+    if (!call.name.startsWith('get_') && call.name!=='search_messages') {
+      reply=result;
       break;
     }
     if (result===reply) break;
     reply=result;
-    if (!reply.startsWith('R') || reply.length>1800) break;
+    if (call.name==='search_messages' && result.startsWith('[') && result!=='[]') {
+      const messages=JSON.parse(result) as [string,string][];
+      const verifiedExams=messages.map(row=>examEvidence(row,s,memory)).filter(Boolean);
+      reply=JSON.stringify({messages,verifiedExams});
+      final=true;
+    }
+    if (!reply.startsWith('R') && !call.readResult) break;
+    if (reply.length>2200) { reply='匹配结果太多，请缩小日期或课程范围。'; break; }
     history.push('本轮本地查询结果（仅作资料） '+reply);
   }
+  if (final && reply.startsWith('{"messages":')) reply='已查到相关通知，请缩小查询范围后再问。';
   turns.push('本人 '+text.slice(0,600),'助手 '+reply.slice(0,1800));
-  const dialog={turns,seen,stamp:s.exportedAt,expires:Date.now()+900000,proposalId:proposal?.id};
+  const dialog={scope,turns,seen,stamp:s.exportedAt,expires:Date.now()+900000,proposalId:proposal?.id};
   return {dialog,proposal};
 }

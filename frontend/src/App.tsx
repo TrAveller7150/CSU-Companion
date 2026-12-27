@@ -540,6 +540,8 @@ export default function App() {
       ) : calendar ? (
         <main className="col-span-2 h-full min-h-0 min-w-0 flex-1">
           <CalendarView
+            sourceGroups={[...savedGroups.map(g=>({...g,platform:'wx'})),
+              ...sync.synced.filter(g=>!sync.account || g.accountId===sync.account.id).map(g=>({...g,platform:'qq',name:g.groupName}))]}
             qqNames={sync.synced.filter(g => (!sync.account || g.accountId === sync.account.id) && g.groupName !== g.groupId).map(g => g.groupName)}
             token={launcherToken}
             revision={revision}

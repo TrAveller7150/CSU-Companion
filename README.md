@@ -2,7 +2,7 @@
 
 老师在群里说“下周一的实验推迟两天”，教务课表却没有更新。CSU Companion 把教务课表、课程通知和个人补充放到同一张周课表上。遇到同一天有两场实验，助手会请你选择，再展示修改前后的时间。你可以核对原文、撤销调整，也可以在手机上继续管理日程。
 
-**Windows 桌面端 + Android 应用 · v1.5.5 · SOA 课程项目**
+**Windows 桌面端 + Android 应用 · v1.6.1 · SOA 课程项目**
 
 [安装与首次使用](#windows-快速开始) · [手机使用](#android-使用方法) · [架构与复用](docs/architecture.md) · [实测与限制](docs/evaluation.md) · [七分钟汇报](docs/presentation.md)
 

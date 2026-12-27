@@ -24,7 +24,13 @@ public class AnalysisPlugin extends Plugin {
             data.put("listening",NoticeListener.prefs(getContext()).getBoolean("running",false) && NoticeListener.connected);
             JSONArray queue=new JSONArray(p.getString("queue","[]"));
             int count=0;
-            for(int i=0;i<queue.length();i++) if(!queue.getJSONObject(i).optBoolean("done")) count++;
+            java.util.Set<String> scopes=new java.util.LinkedHashSet<>();
+            for(int i=0;i<queue.length();i++) {
+                JSONObject m=queue.getJSONObject(i);
+                if(!m.optBoolean("done")) count++;
+                else if(m.optBoolean("verified")) scopes.add(m.getString("platform")+":"+m.getString("group"));
+            }
+            data.put("scopes",new JSONArray(scopes));
             data.put("pending",count);
             data.put("results",new JSONArray(p.getString("results","[]")));
             call.resolve(data);
@@ -56,7 +62,7 @@ public class AnalysisPlugin extends Plugin {
                 JSONObject example=new JSONObject().put("semesterCourses",new JSONArray()).put("aliases",new JSONObject())
                     .put("firstMonday","2026-09-07");
                 JSONArray rows=new JSONArray().put(new JSONArray().put("2026-09-08 10:00").put("收到"));
-                PhoneModel.request(getContext(),token,model,PhoneModel.input(example,"",rows));
+                PhoneModel.request(getContext(),model,PhoneModel.input(example,"",rows),null,body->PhoneModel.send(token,body));
                 String encrypted=PhoneModel.seal(token);
                 AnalysisJob.pause(getContext());
                 prefs().edit().putString("token",encrypted).putString("model",model).apply();
@@ -116,19 +122,28 @@ public class AnalysisPlugin extends Plugin {
                 }
                 if(rows.length()==0 || rows.length()>45)
                     throw new PhoneModel.ModelError("请提供 1 至 45 行有效通知");
+                String token=PhoneModel.open(p.getString("token",""));
+                String[] scope=call.getString("scope","").split(":",2);
+                PhoneReads reads=scope.length==2 && call.getBoolean("command",false) ?
+                    new PhoneReads(getContext(),info,new JSONArray(p.getString("queue","[]")),scope[0],scope[1],System.currentTimeMillis()) :
+                    new PhoneReads(getContext(),info,new JSONArray(),"","",0);
                 if (call.getBoolean("command",false)) {
-                    JSONObject fn=PhoneModel.command(getContext(),PhoneModel.open(p.getString("token","")),
-                        p.getString("model",""),PhoneModel.input(info,"",rows)
-                            .put("history",PhoneModel.clean(call.getString("history",""))));
+                    JSONObject fn=PhoneModel.command(token,
+                        p.getString("model",""),PhoneModel.input(info,scope.length==2?scope[0]:"",scope.length==2?scope[1]:"",rows)
+                            .put("history",PhoneModel.clean(call.getString("history",""))),reads,call.getBoolean("final",false));
                     JSObject command=new JSObject();
                     command.put("id",UUID.randomUUID().toString());
-                    command.put("name",fn.getString("name"));
-                    command.put("args",new JSONObject(fn.getString("arguments")));
+                    String name=fn.getString("name");
+                    command.put("name",name);
+                    JSONObject args=new JSONObject(fn.getString("arguments"));
+                    command.put("args",args);
+                    if(name.equals("search_messages") || name.equals("get_course") || name.equals("get_memory"))
+                        command.put("readResult",reads.query(name,args));
                     call.resolve(command);
                     return;
                 }
-                JSONArray events=PhoneModel.request(getContext(),PhoneModel.open(p.getString("token","")),
-                    p.getString("model",""),PhoneModel.input(info,"",rows));
+                JSONArray events=PhoneModel.request(getContext(),p.getString("model",""),
+                    PhoneModel.input(info,"",rows),reads,body->PhoneModel.send(token,body));
                 JSObject result=new JSObject();
                 result.put("id",UUID.randomUUID().toString());
                 result.put("platform","manual");

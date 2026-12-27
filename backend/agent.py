@@ -303,12 +303,8 @@ def tool(name,description,fields,required=''):
 
 
 SHARED=json.loads((Path(__file__).resolve().parents[1] / "shared" / "agent-tools.json").read_text(encoding="utf8"))
-READ_TOOLS=[
-    tool('get_memory','按正式课名查询用户已确认的课程分工或偏好。','course','course'),
-    SHARED['get_schedule'],
-    SHARED['get_tasks'],
-    tool('get_course','按课名查教师，按教师查课名，留空列出本学期课名。','course teacher'),
-]
+READ_TOOLS=[SHARED[k] for k in ('get_memory','get_schedule','get_tasks','get_course')]
+
 TOOLS=READ_TOOLS+[
     tool('save_memory','仅在本人明确要求记住时，提议保存本学期该课程完整事实，必须保留已有有效信息。','course note','course note'),
     SHARED['create_event'],

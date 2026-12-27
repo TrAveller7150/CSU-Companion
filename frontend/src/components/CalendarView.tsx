@@ -95,6 +95,7 @@ function SourceList({ sources, token }: { sources?: TaskSource[]; token:string }
 
 export interface CalendarViewProps {
   qqNames?: string[];
+  sourceGroups?: {platform:string; name:string; accountAlias:string; groupAlias:string}[];
   token: string;
   onBack: () => void;
   onReview: () => void;
@@ -103,6 +104,7 @@ export interface CalendarViewProps {
 
 export function CalendarView({
   qqNames = [],
+  sourceGroups = [],
   token,
   onBack,
   onReview,
@@ -136,7 +138,17 @@ export function CalendarView({
     const prefs = await postAcademic<{notes?:Record<string,string>}>(token,'agent',{preferences:'read'});
     const lines = Object.entries(prefs.ok ? prefs.data.notes || {} : {}).map(([c,n])=>c+'：'+n.replace(/[\r\n]+/g,' '));
     let notes = result.ok ? studyNotes(result.data.study,timetable.firstMonday) : '';
-    for (const line of lines) {
+    const teachers=timetable.courses.filter(c=>c.teacher && !/[\r\n=]|\d{7,}/.test(c.course+c.teacher))
+      .map(c=>'教师：'+c.course+'='+c.teacher);
+    const bindings:string[]=[];
+    if(result.ok && result.data.study?.term===timetable.firstMonday) {
+      for(const {accountAlias,groupAlias,course,kind} of result.data.study.groups||[]) {
+        const g=sourceGroups.find(s=>s.accountAlias===accountAlias && s.groupAlias===groupAlias);
+        if(!g || !course || kind!=='课程群' || /[=\r\n]|\d{7,}/.test(g.name+course)) continue;
+        if((g.platform==='qq'?qqNames:wx).includes(g.name)) bindings.push('群课：'+g.platform+'/'+g.name+'='+course);
+      }
+    }
+    for (const line of new Set([...bindings,...lines,...teachers])) {
       if (notes.length+line.length+1<=1000) notes=[notes,line].filter(Boolean).join('\n');
     }
     setTransfer({ wx, qq: cleanNames(qqNames), notes });

@@ -121,21 +121,6 @@ public final class AnalysisJob extends JobService {
             prefs(c).edit().putString("error","系统未能安排后台分析，请重试").apply();
     }
 
-    private static JSONArray nearby(JSONArray queue, JSONObject first) throws JSONException {
-        JSONArray rows=new JSONArray();
-        for(int i=queue.length()-1;i>=0 && rows.length()<3;i--) {
-            JSONObject m=queue.getJSONObject(i);
-            long delta=first.getLong("time")-m.getLong("time");
-            if (!m.optBoolean("done") || delta<0 || delta>3600000 ||
-                !first.getString("platform").equals(m.getString("platform")) ||
-                !first.getString("group").equals(m.getString("group"))) continue;
-            String when=PhoneModel.stamp(m.getLong("time"));
-            if(when.substring(0,10).equals(PhoneModel.stamp(first.getLong("time")).substring(0,10)))
-                rows.put(new JSONArray().put(when).put(PhoneModel.clean(m.getString("text"))));
-        }
-        return rows;
-    }
-
     @Override public boolean onStartJob(JobParameters params) {
         stopped=false;
         running=true;
@@ -149,17 +134,23 @@ public final class AnalysisJob extends JobService {
                 List<JSONObject> block=next(queue);
                 if (block.isEmpty() || due(block)>System.currentTimeMillis()) return;
                 JSONObject first=block.get(0);
-                JSONObject info=new JSONObject(p.getString("context","{}")).put("nearby",nearby(queue,first));
+                JSONObject info=new JSONObject(p.getString("context","{}"));
                 JSONArray rows=new JSONArray();
                 for(JSONObject m:block)
                     rows.put(new JSONArray().put(PhoneModel.stamp(m.getLong("time"))).put(m.getString("text")));
                 String group=first.getString("group");
-                JSONObject input=PhoneModel.input(info,group,rows);
+                JSONObject input=PhoneModel.input(info,first.getString("platform"),group,rows);
                 String token=PhoneModel.open(p.getString("token",""));
                 if (stopped || generation!=p.getLong("generation",0)) return;
-                JSONArray events=PhoneModel.request(this,token,p.getString("model",""),input);
+                PhoneReads reads=new PhoneReads(this,info,queue,first.getString("platform"),group,first.getLong("time"));
+                JSONArray events=PhoneModel.request(this,p.getString("model",""),input,reads,body->{
+                    if(stopped || generation!=p.getLong("generation",0)) throw new InterruptedException();
+                    return PhoneModel.send(token,body);
+                });
+                JSONArray nearby=new JSONArray();
+                if(reads.prior.length()>0) nearby.put(reads.prior.get(0));
                 synchronized(AnalysisJob.class) {
-                    if (generation!=p.getLong("generation",0)) return;
+                    if (stopped || generation!=p.getLong("generation",0)) return;
                     JSONArray live=new JSONArray(p.getString("queue","[]"));
                     Set<String> sent=new HashSet<>();
                     for(JSONObject m:block) sent.add(m.toString());
@@ -169,15 +160,15 @@ public final class AnalysisJob extends JobService {
                     }
                     JSONObject result=new JSONObject().put("id",UUID.randomUUID().toString())
                         .put("platform",first.getString("platform")).put("group",group)
-                        .put("rows",rows).put("events",events).put("nearby",info.get("nearby"));
+                        .put("rows",rows).put("events",events).put("nearby",nearby);
                     JSONArray results=new JSONArray(p.getString("results","[]"));
-                    if(events.length()>0 || rows.toString().contains("实验课") || rows.toString().contains("上机"))
+                    if(events.length()>0 || rows.toString().matches(".*(实验|上机|期末考试|补考).*"))
                         results.put(result);
                     p.edit().putString("queue",live.toString()).putString("results",results.toString())
                         .putLong("last",System.currentTimeMillis()).apply();
                 }
             } catch(Exception e) {
-                if(generation==p.getLong("generation",0)) p.edit().putString("error",PhoneModel.error(e)).apply();
+                if(!stopped && generation==p.getLong("generation",0)) p.edit().putString("error",PhoneModel.error(e)).apply();
             } finally {
                 if (!stopped) jobFinished(params,false);
                 synchronized(AnalysisJob.class) {

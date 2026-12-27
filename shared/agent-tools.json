@@ -188,5 +188,63 @@
         "additionalProperties": false
       }
     }
+  },
+  "get_memory": {
+    "type": "function",
+    "function": {
+      "name": "get_memory",
+      "description": "按正式课名查询用户已确认的课程分工或偏好。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "course": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "course"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "get_course": {
+    "type": "function",
+    "function": {
+      "name": "get_course",
+      "description": "按课名查教师，按教师查课名，留空列出本学期课名。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "course": {
+            "type": "string"
+          },
+          "teacher": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  },
+  "search_messages": {
+    "type": "function",
+    "function": {
+      "name": "search_messages",
+      "description": "查同群前文。keyword 填一个原文短词，或 YYYY-MM-DD 按发送日查。空串取最近通知。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "keyword"
+        ],
+        "additionalProperties": false
+      }
+    }
   }
 }

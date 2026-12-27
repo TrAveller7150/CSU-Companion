@@ -74,3 +74,27 @@ it('拒绝越权、错误节次、日期和伪造字段',()=>{
   for(const patch of [{start:0},{end:11},{date:'2026-02-30'},{course:'未知'},{auto:true},{time:'10:00'}])
     expect(()=>run('create_event',{...lab,...patch})).toThrow();
 });
+
+it('检索资料后继续作答，手动查群时禁止修改和切换来源',async()=>{
+  let n=0;
+  const query=await converse(snapshot,'查通知',undefined,async h=>{
+    if(++n===1) return {id:'1',name:'search_messages',args:{keyword:'数学'},readResult:'数学通知'};
+    expect(h).toContain('数学通知');
+    return {id:'2',name:'answer',args:{text:'已找到原文'}};
+  },'qq:班群');
+  expect(query.dialog.turns.at(-1)).toContain('已找到原文');
+  await expect(converse(snapshot,'继续',query.dialog,async()=>({id:'3',name:'answer',args:{text:'ok'}}),'wx:班群')).rejects.toThrow();
+  await expect(converse(snapshot,'新建',undefined,async()=>({id:'4',name:'create_event',args:lab}),'qq:班群')).rejects.toThrow();
+});
+
+it('查群命中后交给模型的是已核实的考场，下一轮只允许回答或追问',async()=>{
+  const s={...snapshot,studyNotes:'生物工程 2025级 5班'};
+  const query=await converse(s,'查考试',undefined,async(h,final)=>{
+    if(!final) return {id:'a',name:'search_messages',args:{keyword:'数学'},readResult:JSON.stringify([
+      ['2026-12-14 09:00','数学期末考试本周五3-4节，生物工程4-6班在302']])};
+    expect(h).toContain('verifiedExams');
+    expect(h).toContain('2026-12-18');
+    return {id:'b',name:'answer',args:{text:'12月18日第3-4节在302'}};
+  },'qq:班群');
+  expect(query.dialog.turns.at(-1)).toContain('12月18日');
+});

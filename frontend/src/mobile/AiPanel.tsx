@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Sparkles, Settings2 } from 'lucide-react';
 import { formatLocalDateTime, localDayKey } from '../lib/format';
-import { reconcile, contextFor, interpret, recoverEarlyLab, type Analysis, type Decision } from './phoneAi';
+import { reconcile, contextFor, interpret, clarify, recoverEarlyLab, type Analysis, type Decision } from './phoneAi';
 import { includeAiTask, loadSnapshot, removePhoneTask, type Snapshot } from './store';
 import { converse, describe, project, type Dialog, type Command } from './mobileAgent';
 import './ai.css';
 
 type Status = {
   configured:boolean; enabled:boolean; listening:boolean; model:string; running:boolean;
-  pending:number; last:number; overflow:boolean; error:string; results:Analysis[];
+  scopes?:string[]; pending:number; last:number; overflow:boolean; error:string; results:Analysis[];
 };
 type Action = 'enable'|'pause'|'retry'|'forget'|'ack';
 const native = registerPlugin<{
@@ -17,7 +17,7 @@ const native = registerPlugin<{
   status():Promise<Status>;
   control(data:{action:Action;id?:string}):Promise<void>;
   configure(data:{key:string;model:string}):Promise<void>;
-  analyze(data:{text:string;time:number;command:true;history:string}):Promise<Command>;
+  analyze(data:{text:string;time:number;command:true;history:string;scope:string;final:boolean}):Promise<Command>;
   analyze(data:{text:string;time:number}):Promise<Analysis>;
 }>('PhoneAnalysis');
 
@@ -41,6 +41,7 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
   const [busy,setBusy]=useState('');
   const [feedback,setFeedback]=useState('');
   const [error,setError]=useState('');
+  const [scope,setScope]=useState('');
   const [dialog,setDialog]=useState<Dialog>();
   const [text,setText]=useState('');
   const [date,setDate]=useState(()=>localDayKey(Date.now()/1000));
@@ -154,6 +155,9 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
         } else setDialog(undefined);
         return;
       }
+      if (accept && d.replacement && !d.slots.length) throw Error('请先补充完整的实验安排。');
+      if (accept && d.slots.length && reconcile(current,[{...d,status:'accepted'}])[0].status==='pending')
+        throw Error('与已有安排冲突，请先核对日期和节次。');
       if(accept) saveTask(d);
       else if(snapshot.tasks.some(t=>t.id===taskId(d))) onSave(removePhoneTask(taskId(d)));
       commit(latest.current.map(v=>v.id===d.id?{...v,status:accept?'accepted':'ignored'}:v));
@@ -193,19 +197,26 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
         <div className="ai-thread">{dialog.turns.map((line,i)=><p className="ai-evidence" key={i}>{line}</p>)}</div>
         <button disabled={!!busy} onClick={()=>{setDialog(undefined);setFeedback('');setError('');setText('');}}>新对话</button>
       </>}
+      <label>群消息检索
+        <select disabled={!!dialog||!!busy} value={scope} onChange={e=>setScope(e.target.value)}>
+          <option value="">不查群聊</option>
+          {status?.scopes?.map(s=><option key={s} value={s}>{s.startsWith('wx:')?'微信':'QQ'} · {s.slice(3)}</option>)}
+        </select>
+      </label>
+      {scope && <p>当前对话只读，可检索这台手机已处理的该群通知。切换来源或修改日程请开启新对话。</p>}
       <textarea rows={4} maxLength={4000} value={text} disabled={!!busy} placeholder={dialog?"继续回答，或补充时间、地点":"例如，明早的数学实验推迟两天"} onChange={e=>setText(e.target.value)}/>
       <label>原消息日期<input type="date" disabled={!!busy||!!dialog} value={date} onChange={e=>setDate(e.target.value)}/></label>
       <p>会将这段文字、北京时间日期、课表课程名、个人记忆、近期对话和相关查询结果发给 DeepSeek。对话保留 15 分钟。修改仅在手机生效。</p>
       <button disabled={!!busy||!date||!text.trim()} onClick={()=>void run('正在理解指令',async()=>{
-        const result=await converse(current,text,dialog,history=>native.analyze({
-          text,time:Date.parse(date+'T12:00:00+08:00'),command:true,history}));
+        const result=await converse(current,text,dialog,(history,final)=>native.analyze({
+          text,time:Date.parse(date+'T12:00:00+08:00'),command:true,history,scope,final}),scope,memory);
         if(!active.current || loadSnapshot()?.exportedAt!==snapshot.exportedAt) return '课表已更新，请重新查询';
         if(result.proposal) commit([result.proposal,...latest.current]);
         setDialog(result.dialog);
         setText('');
         return '';
       })}>{dialog?'继续对话':'发送指令'}</button>
-      <button className="probe-start" disabled={!!busy||!date||!text.trim()} onClick={()=>void run('正在分析通知',async()=>{
+      <button className="probe-start" disabled={!!busy||!!scope||!date||!text.trim()} onClick={()=>void run('正在分析通知',async()=>{
         const batch=await native.analyze({text,time:Date.parse(date+'T12:00:00+08:00')});
         const count=receive(batch);
         if(count) setText('');
@@ -214,7 +225,7 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
     </section>}
     <section className="probe-card">
       <h2>群通知自动分析 · {status?.enabled?'已开启':'已关闭'}</h2>
-      <p>{status?.listening?'监听已连接':'请在「群通知」选择群并开始监听'}。仅发送开启后系统明确标识的目标群通知及相关上下文。只有群名时，实验课短通知仅在本机识别，结果列在下方。紧急通知优先，普通消息等两分钟合并。系统可能延迟执行。</p>
+      <p>{status?.listening?'监听已连接':'请在「群通知」选择群并开始监听'}。仅发送开启后系统明确标识的目标群通知及相关学业资料，可按需查询同群已处理通知。只有群名时，实验课短通知仅在本机识别，结果列在下方。紧急通知优先，普通消息等两分钟合并。系统可能延迟执行。</p>
       {items.some(d=>d.source.endsWith("仅本机识别")) && <p>本机已识别实验通知，未发送给模型。请在下方核实。</p>}
       <small>{status?.running?'AI 正在分析':(status?.pending??0)+' 条排队中'}{status?.last?' · 上次处理 '+formatLocalDateTime(status.last):''}</small>
       {status?.overflow && <p>通知队列已满，可能漏收，请扫码补充。</p>}
@@ -227,7 +238,7 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
     </section>
     <details className="probe-card"><summary>个人记忆 · {snapshot.semester}</summary>
       {snapshot.studyNotes && <p className="ai-evidence">电脑导入 · {snapshot.studyNotes}</p>}
-      <p>保存专业、班级、分工和课程别名。每次分析会附带这些说明，请勿填写密码、姓名或学号。课程别名每行写一条，格式为「简称=课表正式名」。</p>
+      <p>保存专业、班级、分工和课程别名。课程分工按需查询，每行写「正式课名：分工」。其他个人说明会附在请求中，请勿填写密码、姓名或学号。课程别名每行写一条，格式为「简称=课表正式名」。</p>
       <textarea rows={4} maxLength={500} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="例如：本学期课程项目由组长提交"/>
       <button disabled={!!busy} onClick={()=>{try{localStorage.setItem(term+':notes',draft);setMemory(draft);setFeedback('个人记忆已更新');}catch(e){setError(failure(e));}}}>保存记忆</button>
     </details>
@@ -245,6 +256,20 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
           {current.stale.includes(d.id) && <p role="alert">原安排已变化或冲突，修改未应用。</p>}
         </> : <strong>{d.slots.length?d.slots.map(s=>s.date+' 第'+s.start+'–'+s.end+'节').join('、'):d.deadline||'未设时间'} {d.location}</strong>}
         {d.question && <p>{d.question}</p>}
+        {d.status==='pending' && !lab && !d.edit && ['lab','exam'].includes(d.kind) && (d.replacement || d.slots.length<=1) &&
+          <form onSubmit={e=>{
+            e.preventDefault();
+            const field=e.currentTarget.elements.namedItem('reply') as HTMLInputElement;
+            try {
+              const updated=clarify(d,field.value,current,memory,localDayKey(Date.now()/1000));
+              commit(latest.current.map(v=>v.id===d.id?updated:v));
+              field.value='';
+              setError('');
+            } catch(err) {setError(failure(err));}
+          }}>
+            <input name="reply" aria-label="补充课程或时间" placeholder={d.replacement?'补充原课周次、新日期和节次':'补充课程、日期或节次，如第3-4节'} maxLength={100} required/>
+            <button>补充安排</button>
+          </form>}
         <details><summary>查看原文</summary><p className="ai-evidence">{d.evidence}</p></details>
         <div className="probe-actions">
           {lab && <button onClick={()=>{
@@ -254,7 +279,7 @@ export function AiPanel({snapshot,onSave,visible,onDecisions}:{
               setFeedback('已加入 '+lab.slots[0].date+' 第 1–2 节');
             } catch(e) {setError(failure(e));}
           }}>转入课表 · {lab.slots[0].date} 第 1–2 节</button>}
-          {!lab && d.status==='pending' && <button onClick={()=>decide(d,true)}>{d.edit?'确认'+(d.edit.after?'调整':'取消本次安排'):d.slots.length?'加入课表':d.kind==='change'?'记为变更提醒':'加入待办'}</button>}
+          {!lab && d.status==='pending' && (!d.replacement || d.slots.length>0) && <button onClick={()=>decide(d,true)}>{d.edit?'确认'+(d.edit.after?'调整':'取消本次安排'):d.replacement?'确认替换原课':d.slots.length?'加入课表':d.kind==='change'?'记为变更提醒':d.kind==='lab'||d.kind==='exam'?'先记为待办':'加入待办'}</button>}
           <button onClick={()=>decide(d,false)}>{d.status==='pending'?'忽略':d.edit?'撤销修改':'撤销加入'}</button>
         </div>
       </section>
