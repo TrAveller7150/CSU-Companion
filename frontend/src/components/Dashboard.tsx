@@ -122,10 +122,8 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
   const tasks = ranked.filter(t=>t.recommend);
   const undated = tasks.filter(t=>!dateOf(t)).length;
   const reminders = ranked.filter(t=>!t.recommend && !dateOf(t));
-  const events = [...ranked.filter(t=>!t.slot), ...scheduled].filter(t=>dateOf(t))
+  const upcoming = [...ranked.filter(t=>!t.slot), ...scheduled].filter(t=>!t.overdue && dateOf(t))
     .sort((a,b)=>dateOf(a).localeCompare(dateOf(b)));
-  const overdue = events.filter(t=>t.overdue && !t.slot);
-  const upcoming = events.filter(t=>!t.overdue);
   const exams = upcoming.filter(t=>t.kind==='exam');
   const week = table.firstMonday ? 1 + Math.floor((Date.parse(today)-Date.parse(table.firstMonday))/604800000) : 0;
   const controls = {token, onSaved:reload, onClose:close};
@@ -252,14 +250,13 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
             {reminders.map(t=><button key={t.id} className="mt-4 block text-left text-[13px] hover:text-accent-strong" onClick={()=>setEditor(t)}>
               <span className="mr-2 text-muted">时间待定 · 仅提醒</span>{t.course} · {t.title}
             </button>)}
-            {!events.length && <p className="mt-4 text-xs text-muted">暂无已确定日期的事项</p>}
-            {overdue.length>0 && <p className="mt-3 text-xs text-danger">{overdue.length} 项已过期，请核对或更新</p>}
-            {[...upcoming,...overdue.reverse()].map(t=>{
+            {!upcoming.length && <p className="mt-4 text-xs text-muted">暂无已确定日期的事项</p>}
+            {upcoming.map(t=>{
               const deadline = taskDeadline(t, today);
               const dateLabel = formatDeadlineLabel(deadline, t.kind) || deadline.dateTimeLabel || '时间待定';
               return <button key={t.id} className="mt-4 flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 text-left text-[13px] hover:text-accent-strong" onClick={()=>setEditor(t)}>
                 <span className={cx('shrink-0 tabular-nums font-medium',deadlineTextClass[deadline.urgency])}>{dateLabel}{deadline.relativeLabel && <span className={cx('ml-1 rounded px-1 py-0.5 text-[10.5px] font-medium', deadlineBadgeClass[deadline.urgency])}>{deadline.relativeLabel}</span>}</span>
-                <span className="min-w-[6em] flex-1 break-words">{t.course ? t.course+' · ' : ''}{t.title}{!t.overdue && t.recommend===false && <span className="ml-2 text-xs text-muted">{t.fallback?'有替代方案 · ':''}仅提醒</span>}</span><ChevronRight size={12}/>
+                <span className="min-w-[6em] flex-1 break-words">{t.course ? t.course+' · ' : ''}{t.title}{t.recommend===false && <span className="ml-2 text-xs text-muted">{t.fallback?'有替代方案 · ':''}仅提醒</span>}</span><ChevronRight size={12}/>
               </button>;
             })}
           </section>
