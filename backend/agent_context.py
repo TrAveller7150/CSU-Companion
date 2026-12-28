@@ -92,6 +92,7 @@ def search(rows,pair,before,term,keyword='',aliases=None,group_course=''):
 SHARED = Path(__file__).resolve().parents[1] / 'shared'
 SEARCH = json.loads((SHARED / 'agent-tools.json').read_text(encoding='utf8'))['search_messages']
 EXTRACT_PROMPT = (SHARED / 'agent-extract.txt').read_text(encoding='utf8')
+WINDOW_PROMPT = (SHARED / 'agent-window.txt').read_text(encoding='utf8')
 
 
 def available_reads(session):
@@ -109,11 +110,11 @@ def available_reads(session):
     return [t for t in agent.READ_TOOLS if t['function']['name'] in available]+([SEARCH] if session.lookup else [])
 
 
-def extract(endpoint,payload,key,session,stopped):
+def extract(endpoint,payload,key,session,stopped,*,window=False):
     import agent
     from inbox import PROMPT
     shape=next(line for line in PROMPT.splitlines() if line.startswith('返回 {"events"'))
-    prompt=EXTRACT_PROMPT+shape
+    prompt=EXTRACT_PROMPT+(WINDOW_PROMPT if window else '')+shape
     history=[dict(role='system',content=prompt),*payload['messages'][1:]]
     tools=available_reads(session)
     if getattr(session,'check_replacement',False):

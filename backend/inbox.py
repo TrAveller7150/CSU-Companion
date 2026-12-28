@@ -69,7 +69,7 @@ def extract(messages, config, course, first_monday, context=None, *, retry=True,
         payload['thinking'] = {'type':'disabled'}
     if session and retry:
         import agent_context
-        raw = agent_context.extract(endpoint,payload,key,session,stopped)
+        raw = agent_context.extract(endpoint,payload,key,session,stopped,window='window' in content['context'])
     else:
         raw = academic._parse_model_content(academic._post_json(endpoint, payload, key))
     events = raw.get('events')

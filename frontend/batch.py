@@ -269,6 +269,9 @@ class Batch:
             session.check_replacement=any(replacement.candidate(m['text']) for m in block)
             context=dict(groupType=kind,semesterCourses=session.names,aliases=session.aliases,
                          student=session.table.get('profile') or {})
+            window=memory.agent_window(rows,block)
+            if window:
+                context['window']=window
             before=min(float(m['sentAt']) for m in block)
             earlier=list(agent_context.prior(rows,pair,before,term))
             session.history_course=course if kind=='课程群' else ''
@@ -283,7 +286,7 @@ class Batch:
                     recent=sorted((m for m in earlier if before-float(m['sentAt'])<=1800),
                                   key=lambda m:float(m['sentAt']))
                     if recent:
-                        # Only a locally verified slot crosses the block boundary, never the raw prior messages.
+                        # Verify against full local evidence independently of the clipped window.
                         images=[m for m in recent[:-1] if m['id'].startswith('ocr-')]
                         evidence=images[-4:]+recent[-1:]+block
                 source=agent.notice_context(session,evidence,course)

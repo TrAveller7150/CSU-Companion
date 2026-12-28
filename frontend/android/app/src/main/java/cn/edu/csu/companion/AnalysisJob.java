@@ -96,9 +96,48 @@ public final class AnalysisJob extends JobService {
         int size=0;
         for(int i=0;i<best.size();i++) {
             size+=best.get(i).getString("text").length();
-            if (size>4800 || i>=45) return best.subList(0,i);
+            if ((i>0 && size>4800) || i>=45) return best.subList(0,i);
         }
         return best;
+    }
+
+    static JSONObject window(JSONArray queue,List<JSONObject> block) throws JSONException {
+        JSONObject first=block.get(0),last=block.get(block.size()-1);
+        long start=first.getLong("time"),end=last.getLong("time");
+        String day=PhoneModel.stamp(start).substring(0,10);
+        List<JSONObject> scoped=new ArrayList<>();
+        for(int i=0;i<queue.length();i++) {
+            JSONObject m=queue.getJSONObject(i);
+            long t=m.getLong("time");
+            if (m.optBoolean("verified") && first.getString("platform").equals(m.optString("platform"))
+                && first.getString("group").equals(m.optString("group")) && t>=start-3600000 && t<=end+3600000
+                && PhoneModel.stamp(t).startsWith(day) && !PhoneModel.skip(m.getString("text"))) scoped.add(m);
+        }
+        // next() returns these same queue objects. Stable sorting preserves ties.
+        Collections.sort(scoped,(a,b)->Long.compare(a.optLong("time"),b.optLong("time")));
+        int left=scoped.indexOf(first),right=scoped.indexOf(last);
+        JSONObject result=new JSONObject();
+        if (left<0 || right<left) return result;
+        JSONArray before=new JSONArray(),after=new JSONArray();
+        for(int i=Math.max(0,left-3);i<=Math.min(scoped.size()-1,right+2);i++) {
+            if (i>=left && i<=right) continue;
+            JSONObject m=scoped.get(i);
+            String text=PhoneModel.clean(m.getString("text"));
+            int limit=text.offsetByCodePoints(0,Math.min(140,text.codePointCount(0,text.length())));
+            (i<left?before:after).put(new JSONArray().put(PhoneModel.stamp(m.getLong("time")).substring(11))
+                .put(text.substring(0,limit)));
+        }
+        if (before.length()>0) result.put("before",before);
+        if (after.length()>0) result.put("after",after);
+        return result;
+    }
+
+    static JSONObject modelInput(JSONObject info,JSONArray queue,List<JSONObject> block,JSONArray rows) throws Exception {
+        JSONObject first=block.get(0);
+        JSONObject input=PhoneModel.input(info,first.getString("platform"),first.getString("group"),rows);
+        JSONObject nearby=window(queue,block);
+        if (nearby.length()>0) input.getJSONObject("context").put("window",nearby);
+        return input;
     }
 
     static long due(List<JSONObject> block) {
@@ -139,7 +178,7 @@ public final class AnalysisJob extends JobService {
                 for(JSONObject m:block)
                     rows.put(new JSONArray().put(PhoneModel.stamp(m.getLong("time"))).put(m.getString("text")));
                 String group=first.getString("group");
-                JSONObject input=PhoneModel.input(info,first.getString("platform"),group,rows);
+                JSONObject input=modelInput(info,queue,block,rows);
                 String token=PhoneModel.open(p.getString("token",""));
                 if (stopped || generation!=p.getLong("generation",0)) return;
                 PhoneReads reads=new PhoneReads(this,info,queue,first.getString("platform"),group,first.getLong("time"));

@@ -9,7 +9,9 @@
 | Windows | **[下载 Windows v1.6.2（EXE，160 MiB）](https://github.com/TrAveller7150/CSU-Companion/releases/download/v1.6.2/CSU-Companion-Windows-v1.6.2-Setup.exe)** | Windows 10/11 x64。安装程序未做 Windows 代码签名。 |
 | Android | **[下载 Android v1.6.1（APK，4 MiB）](https://github.com/TrAveller7150/CSU-Companion/releases/download/v1.6.2/CSU-Companion-v1.6.1.apk)** | Android 6.0 及以上。已签名的调试版，已在 Android 15 模拟器上验证。 |
 
-**第一次使用请先安装 Windows 版。** 电脑上完成教务登录和群聊同步后，在「课表与待办」选择「导出到手机」，手机点「扫码导入」即可。两端独立编号，安装无需克隆仓库或运行脚本。
+**第一次使用请先安装 Windows 版。** 电脑上完成教务登录和群聊同步后，在「课表与待办」选择「导出到手机」，手机点「扫码导入」即可。安装无需克隆仓库或运行脚本。
+
+从 v1.6.3 起，两端从 `frontend/package.json` 读取同一版本号。上表指向已发布的安装包。新版后台 Agent 会参考同群同日一小时内最多前 3 条和后 2 条消息，每条最多 140 字，仅当前批次的消息可作为提取来源。手机只能参考分析开始时已收到的通知。
 
 [发布说明](https://github.com/TrAveller7150/CSU-Companion/releases/tag/v1.6.2) · [SHA-256 校验文件](https://github.com/TrAveller7150/CSU-Companion/releases/download/v1.6.2/SHA256SUMS.txt) · [首次使用](#首次使用) · [Android 使用方法](#android-使用方法) · [从源码运行](#从源码运行)
 

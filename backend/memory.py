@@ -80,11 +80,37 @@ def add_nearby(context, nearby, block):
         context['nearby'] = extra
 
 
+def skip_message(text):
+    return file_only(text) or re.fullmatch(r'(收到|好的|谢谢|OK|\+1)[。!！]*',text,re.I)
+
+
+def agent_window(rows, block):
+    """Keep the same stable order as blocks, including messages sent in the same second."""
+    first,last=block[0],block[-1]
+    start,end=float(first['sentAt']),float(last['sentAt'])
+    day=academic._beijing_reference(first['sentAt'])[:10]
+    scoped=sorted((m for m in rows if m['accountAlias']==first['accountAlias']
+                   and m['groupAlias']==first['groupAlias']
+                   and start-3600<=float(m['sentAt'])<=end+3600
+                   and academic._beijing_reference(m['sentAt'])[:10]==day
+                   and not skip_message(m['text'].strip())),key=lambda m:float(m['sentAt']))
+    positions={m['id']:i for i,m in enumerate(scoped)}
+    if first['id'] not in positions or last['id'] not in positions:
+        return {}
+    left,right=positions[first['id']],positions[last['id']]+1
+    result={}
+    for side,items in [('before',scoped[max(0,left-3):left]),('after',scoped[right:right+2])]:
+        for m in items:
+            text=re.sub(r'https?://\S+|[\w.+-]+@[\w.-]+|\d{7,}', '[隐去]',m['text'])
+            result.setdefault(side,[]).append([academic._beijing_reference(m['sentAt'])[11:],text[:140]])
+    return result
+
+
 def blocks(messages):
     block, size = [], 0
     for m in messages:
         text = m['text'].strip()
-        if file_only(text) or re.fullmatch(r'(收到|好的|谢谢|OK|\+1)[。!！]*',text,re.I):
+        if skip_message(text):
             continue
         current = academic._beijing_reference(m['sentAt'])[:10]
         if block and (len(block)>=45 or size+len(text)>4800 or current!=day):

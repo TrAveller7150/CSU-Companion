@@ -78,7 +78,8 @@ def build(compiler):
                         "import launcher, qq_install, xlrd, rapidocr_onnxruntime, playwright, pypdf; "
                         "from sources.notice_export import Batch; from noticehub.qq import napcat_admin; "
                         "assert napcat_admin.bundled_package()"], cwd=dest, check=True)
-        subprocess.run([compiler, "/Q", "/DPayload=" + str(dest),
+        version = json.loads(Path("frontend/package.json").read_text(encoding="utf8"))["version"]
+        subprocess.run([compiler, "/Q", "/DVersion=" + version, "/DPayload=" + str(dest),
                         "backend/windows/installer.iss"], check=True)
 
 

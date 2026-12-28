@@ -184,6 +184,52 @@ class AgentTest(unittest.TestCase):
         self.assertEqual({t['function']['name'] for t in post.call_args.args[1]['tools']},
                          {'get_schedule','get_course'})
 
+    def test_agent_window_is_scoped_and_not_numbered(self):
+        import academic, json, memory
+        from datetime import datetime
+        from unittest.mock import patch
+        t=int(datetime(2026,12,28,12,tzinfo=academic.BEIJING).timestamp())
+        def row(i,**kw):
+            return dict(dict(id=str(i),accountAlias='me',groupAlias='g',text=f'消息{i}',sentAt=t+i),**kw)
+        rows=[row(i) for i in range(48)]
+        rows[44]['text']='上机安排 '+('文'*150)
+        rows[45]['text']='改到周四 123456789'
+        extra=[row(60,groupAlias='h'),row(61,accountAlias='other'),row(62,text='收到'),
+               row(63,text='[文件]私人文档'),row(3700)]
+        with patch.object(academic,'_post_json',return_value=dict(choices=[dict(message=dict(content='{"events":[]}'))])) as post:
+            for block in memory.blocks(rows):
+                self.batch.extract_block(self.db,rows+extra,block,batch.LOCAL,'数学',self.a.table,'课程群')
+        a,b=[json.loads(call.args[1]['messages'][1]['content']) for call in post.call_args_list]
+        self.assertEqual([len(a['messages']),len(b['messages'])],[45,3])
+        self.assertEqual([r[1] for r in a['context']['window']['after']],['改到周四 [隐去]','消息46'])
+        self.assertEqual([r[1] for r in b['context']['window']['before']],['消息42','消息43',rows[44]['text'][:140]])
+        self.assertNotIn('after',b['context']['window'])
+        self.assertEqual([r[0] for r in b['messages']],[0,1,2])
+        self.assertFalse(memory.agent_window([rows[0],*extra],[rows[0]]))
+        midnight=row(99,sentAt=t-43200)
+        self.assertFalse(memory.agent_window([row(98,sentAt=t-43201),midnight],[midnight]))
+
+    def test_agent_window_at_character_limit_and_equal_times(self):
+        import memory
+        m=dict(id='a',accountAlias='me',groupAlias='g',text='文'*4800,sentAt=1798417080)
+        rows=[m,dict(m,id='b',text='后文')]
+        a,b=memory.blocks(rows)
+        self.assertEqual(memory.agent_window(rows,a)['after'][0][1],'后文')
+        self.assertEqual(memory.agent_window(rows,b)['before'][0][1],'文'*140)
+
+    def test_window_never_marks_reference_rows_as_analyzed(self):
+        import academic, inbox
+        from unittest.mock import patch
+        a=dict(id='a',accountAlias='me',groupAlias='g',text='时间有调整',sentAt=1798417080)
+        b=dict(a,id='b',text='周四提交作业',sentAt=1798417081)
+        with patch.object(academic,'_post_json',return_value=dict(choices=[dict(message=dict(content='{"events":[]}'))])):
+            events=self.batch.extract_block(self.db,[a,b],[a],batch.LOCAL,'数学',self.a.table,'课程群')
+        inbox.apply(self.batch,[a],events)
+        self.assertEqual([r[0] for r in self.db.execute('SELECT mid FROM analysis')],['a'])
+        with patch.object(academic,'_post_json',return_value=dict(choices=[dict(message=dict(content='{"events":[{"ids":[1]}]}'))])):
+            with self.assertRaises(academic._ApiError):
+                self.batch.extract_block(self.db,[a,b],[a],batch.LOCAL,'数学',self.a.table,'课程群')
+
     def test_verified_reply_survives_block_boundary_and_empty_output(self):
         import academic
         from datetime import datetime
@@ -194,7 +240,7 @@ class AgentTest(unittest.TestCase):
         def check(prior):
             with patch.object(academic,'_post_json',return_value=dict(choices=[dict(message=dict(content='{"events":[]}'))])) as post:
                 events=self.batch.extract_block(self.db,[prior,row],[row],batch.LOCAL,'数学',self.a.table,'课程群')
-            self.assertNotIn('正常上课',str(post.call_args))
+            self.assertEqual('正常上课' in str(post.call_args),prior['groupAlias']=='g')
             return events
         self.assertFalse(check(dict(prev,groupAlias='other')))
         self.assertFalse(check(dict(prev,sentAt=t-601)))
@@ -296,14 +342,15 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(self.a.query('get_memory',dict(course='数学'))['reportAnswers'],{'数学':'team'})
         self.assertEqual(self.a.query('get_course',dict(teacher='老'))[0]['course'],'数学')
         self.assertEqual(self.a.query('get_course',{}),['数学'])
-        row=agent.evidence('数学交报告')
+        row=dict(agent.evidence('数学交报告'),sentAt='1798417080')
         prior=dict(row,id='earlier',text='无关前文',sentAt=str(int(row['sentAt'])-15))
         final=dict(choices=[dict(message=dict(content='{"events":[]}'))])
         with patch.object(academic,'_post_json',return_value=final) as post:
             self.batch.extract_block(self.db,[prior,row],[row],batch.LOCAL,'数学',self.a.table,'课程群')
         content=post.call_args.args[1]['messages'][1]['content']
-        self.assertEqual(json.loads(content)['context'],{'groupType':'课程群'})
-        self.assertNotIn('无关前文',content)
+        ctx=json.loads(content)['context']
+        self.assertEqual(ctx.pop('window')['before'][0][1],'无关前文')
+        self.assertEqual(ctx,{'groupType':'课程群'})
         self.assertNotIn('同组同学',content)
 
     def test_background_rejects_unscoped_calls_and_pauses_between_rounds(self):

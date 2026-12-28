@@ -163,6 +163,59 @@ public class PhoneAiTest {
         assertFalse(AnalysisJob.shortLab("明天早上上实验课吗？"));
     }
 
+    @Test public void windowIsScopedAndNeverConsumesTheNextBlock() throws Exception {
+        long t=1700000000000L;
+        JSONArray items=new JSONArray();
+        for(int i=0;i<48;i++) items.put(new JSONObject().put("time",t+i)
+            .put("group","班群").put("platform","qq").put("verified",true)
+            .put("text","消息"+i+" 123456789"));
+        List<JSONObject> first=AnalysisJob.next(items);
+        assertEquals(45,first.size());
+        JSONObject window=AnalysisJob.window(items,first);
+        assertFalse(window.has("before"));
+        assertEquals(2,window.getJSONArray("after").length());
+        assertEquals("消息45 [隐去]",window.getJSONArray("after").getJSONArray(0).getString(1));
+        for(JSONObject m:first) m.put("done",true);
+        List<JSONObject> second=AnalysisJob.next(items);
+        assertEquals(3,second.size());
+        for(String key:new String[]{"platform","group","verified","time","text"}) {
+            JSONObject extra=new JSONObject(items.getJSONObject(0).toString()).put("time",t+44);
+            if(key.equals("verified")) extra.put(key,false);
+            else if(key.equals("time")) extra.put(key,t+3601000);
+            else extra.put(key,key.equals("text")?"[文件]私人资料":"其他");
+            items.put(extra);
+        }
+        window=AnalysisJob.window(items,second);
+        assertEquals(3,window.getJSONArray("before").length());
+        assertEquals("消息42 [隐去]",window.getJSONArray("before").getJSONArray(0).getString(1));
+        assertFalse(window.has("after"));
+    }
+
+    @Test public void characterBoundaryAndEqualTimestamps() throws Exception {
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        JSONObject info=new JSONObject().put("semesterCourses",new JSONArray())
+            .put("aliases",new JSONObject()).put("firstMonday","2026-09-07");
+        long t=1798417080000L;
+        String text=new String(new char[4800]).replace('\0','文');
+        JSONObject first=new JSONObject().put("time",t).put("text",text).put("verified",true)
+            .put("platform","wx").put("group","班群");
+        JSONArray items=new JSONArray().put(first).put(new JSONObject(first.toString()).put("text","后文"));
+        List<JSONObject> block=AnalysisJob.next(items);
+        assertEquals(1,block.size());
+        JSONArray rows=new JSONArray().put(new JSONArray().put(PhoneModel.stamp(t)).put(text));
+        JSONObject input=AnalysisJob.modelInput(info,items,block,rows);
+        assertEquals(1,input.getJSONArray("messages").length());
+        assertEquals("后文",input.getJSONObject("context").getJSONObject("window")
+            .getJSONArray("after").getJSONArray(0).getString(1));
+        PhoneModel.request(c,"test",input,null,body->{
+            assertTrue(body.getJSONArray("messages").getJSONObject(0).getString("content").contains("context.window"));
+            return new JSONObject().put("content","{\"events\":[]}");
+        });
+        first.put("done",true);
+        assertEquals(140,AnalysisJob.window(items,AnalysisJob.next(items)).getJSONArray("before")
+            .getJSONArray(0).getString(1).length());
+    }
+
     @Test public void priorityPreservesContext() throws Exception {
         JSONArray items=new JSONArray();
         for(int i=0;i<4;i++) items.put(new JSONObject().put("time",1700000000000L+i)

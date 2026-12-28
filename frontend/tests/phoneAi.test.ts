@@ -76,6 +76,16 @@ it('旧待办按原消息日期转课表，忽略后不恢复，也不用今天�
 const event = {ids:[0,1],kind:'lab',course:'分布式与云计算',title:'上机',deadline:'',high:true};
 const batch: Analysis = {id:'1',group:'分布式与云计算2026',platform:'wx',rows:[
   ['2026-12-22 09:00','今天下午第一节是实验课还是正常上课？'],['2026-12-22 09:01','今天下午实验课']],events:[event]};
+it('跨批问答仅从答复生成一次实验，窗口不能占用当前批次的证据编号',()=>{
+  const s={...snapshot,lessons:[{...snapshot.lessons[0],date:'2026-12-21',start:5,end:6}]};
+  const q:Analysis={...batch,rows:[['2026-12-21 09:25','老师，今天下午第一节是实验课还是正常上课？']],events:[]};
+  const a:Analysis={...batch,id:'2',nearby:q.rows,rows:[['2026-12-21 09:27','今天下午实验课']],
+    events:[{...event,ids:[0],deadline:'2026-12-21'}]};
+  const decisions=[...interpret(q,s),...interpret(a,s)];
+  expect(decisions).toHaveLength(1);
+  expect(decisions[0].slots).toEqual([{date:'2026-12-21',start:5,end:6}]);
+  expect(interpret({...q,nearby:a.rows,events:[{...event,ids:[1]}]},s)).toEqual([]);
+});
 it('同群回答继承提问节次，按发送日定时，不能凭提问或文件创建实验',()=>{
   const manual:Analysis={...batch,platform:'manual',group:'手动补充',events:[],
     rows:[['2026-12-22','分布式与云计算今天下午第一节是实验课还是正常上课？'],batch.rows[1]]};

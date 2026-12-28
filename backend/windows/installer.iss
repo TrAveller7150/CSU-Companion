@@ -1,5 +1,3 @@
-#define Version "1.6.2"
-
 [Setup]
 AppId=CSUCompanion
 AppName=CSU Companion

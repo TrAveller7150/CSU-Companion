@@ -131,6 +131,8 @@ final class PhoneModel {
 
     static JSONArray request(Context context,String model,JSONObject input,PhoneReads reads,Exchange exchange) throws Exception {
         String prompt=read(context.getAssets().open("agent-extract.txt"));
+        if (input.getJSONObject("context").has("window"))
+            prompt+=read(context.getAssets().open("agent-window.txt"));
         for(String line:read(context.getAssets().open("academic-prompt.txt")).split("\n"))
             if(line.startsWith("返回 {\"events\"")) prompt+=line;
         JSONObject policy=new JSONObject(read(context.getAssets().open("lesson-replacement.json")));

@@ -1,4 +1,5 @@
 import { noticeBatches } from './noticeBatches';
+import { version } from '../../package.json';
 import { useEffect, useState } from 'react';
 import { registerPlugin } from '@capacitor/core';
 import { ArrowLeft, Bell, CheckCircle2 } from 'lucide-react';
@@ -139,7 +140,7 @@ export function GroupNotifications({ onBack, groups }: { onBack: () => void; gro
   return (
     <main className="notice-test">
       <header><button aria-label="返回" onClick={onBack}><ArrowLeft size={20} /></button>
-        <h1>群通知</h1><span>v1.6.1</span>
+        <h1>群通知</h1><span>v{version}</span>
       </header>
       <section className="probe-card">
         <h2>{connected ? <CheckCircle2 size={18} /> : <Bell size={18} />}
