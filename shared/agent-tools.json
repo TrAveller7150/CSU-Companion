@@ -57,7 +57,7 @@
     "type": "function",
     "function": {
       "name": "create_event",
-      "description": "新增一项。kind 用 lab、exam、homework、other。课表用 start/end 节次或 time 大节开始时刻。",
+      "description": "新增一项。kind 用 lab、exam、homework、other。课表用 start/end 节次或 time 大节开始时刻。 按每项剩余工作估算workload，区分只需上传和仍需撰写、复习，无法估算留空。仅原文明示不完成会导致无法结课、失去考试资格等严重后果时填critical或serious，并在riskEvidence逐字引用该后果（50字内）。仅明确自愿才用optional，不推断本人接受补救。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -84,6 +84,34 @@
           },
           "location": {
             "type": "string"
+          },
+          "workload": {
+            "type": "string",
+            "description": "极小|较小|一般|较大|极大"
+          },
+          "risk": {
+            "type": "string",
+            "description": "critical|serious|exam|normal|optional"
+          },
+          "riskEvidence": {
+            "type": "string",
+            "description": "未完成后果的原文短句"
+          },
+          "condition": {
+            "type": "string",
+            "description": "适用范围"
+          },
+          "alternative": {
+            "type": "string",
+            "description": "原文的补救路径"
+          },
+          "reason": {
+            "type": "string",
+            "description": "估算依据"
+          },
+          "confidence": {
+            "type": "string",
+            "description": "high|medium|low"
           }
         },
         "required": [

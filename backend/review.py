@@ -45,8 +45,7 @@ def _review_plan(body, server, planner):
     plan, error = _get_plan(server, planner)
     if error:
         return error
-    visible = [t for t in plan['tasks'] if not t.get('overdue')
-               and not (plan.get('strategy')=='graduate' and t.get('fallback'))][:3]
+    visible = [t for t in plan['tasks'] if t['recommend']][:3]
     candidates = [t for t in visible if not t.get('workload') and not t.get('fallback')
                   and len(_short(t.get('requirements')).strip())>=4]
     if not candidates:

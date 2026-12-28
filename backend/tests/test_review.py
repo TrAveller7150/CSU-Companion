@@ -43,15 +43,16 @@ class ReviewTests(unittest.TestCase):
     def task(self, tid, requirements, version=1, **extra):
         value = dict(id=tid, kind='homework', title=f'任务{tid}', course='数据库',
                      deadline='2025-01-01', requirements=requirements, version=version,
-                     overdue=False, fallback=False, note='私密备注', message_text='原聊天内容')
+                     overdue=False, fallback=False, recommend=True, note='私密备注', message_text='原聊天内容')
         value.update(extra)
         self.tasks.append(value)
         return value
 
     def test_review_plan_consent_payload_filter_and_validation(self):
         self.assertIn('error', review.handle('review-plan', {}, self.server))
-        self.task(1, '逾期内容', overdue=True)
-        self.task(2, '兜底内容', fallback=True)
+        self.task(1, '逾期内容', overdue=True, recommend=False)
+        self.task(2, '兜底内容', fallback=True, recommend=False)
+        self.task(7, '仅提醒内容', recommend=False)
         self.task(3, '提交报告 联系13800138000 不少于3000字', version=2)
         self.task(4, '准备演示 需包含数据 来源可靠', workloadLabel='一般')
         self.task(5, '复习第三章 整理错题')

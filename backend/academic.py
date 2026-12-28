@@ -55,7 +55,7 @@ FACTS_ENUMS = {
     "risk": ("critical", "serious", "exam", "normal", "optional"),
     "confidence": ("high", "medium", "low"),
 }
-FACTS_TEXT_FIELDS = ("condition", "alternative", "reason")
+FACTS_TEXT_FIELDS = ("condition", "alternative", "reason", "riskEvidence")
 FACTS_TEXT_MAX = 50
 
 SYSTEM_PROMPT = (
@@ -65,7 +65,7 @@ SYSTEM_PROMPT = (
     "context是辅助资料，nearby是同群同日相邻消息[北京时间,正文]，只用于理解指代和补齐时间、地点、课程。"
     "只抽取messageText直接支持的一条最明确的学业事件。附件只供估算工作量，不能单独产生任务。JSON 必须包含以下基本字段："
     "kind（homework/exam/lab/change/other）、course、title、deadline、location、requirements。"
-    "基本字段均为字符串。可另附facts对象，workload极小/较小/一般/较大/极大，risk为critical/serious/exam/normal/optional，confidence为high/medium/low，reason说明估算依据，condition为个人适用条件，alternative为有依据的替代路径。缺失留空，不推断个人资格。deadline 使用北京时间，格式 YYYY-MM-DD HH:MM，"
+    "基本字段均为字符串。可另附facts对象，workload极小/较小/一般/较大/极大，risk为critical/serious/exam/normal/optional，critical或serious须用riskEvidence逐字引用未完成的明确后果（50字内），confidence为high/medium/low，reason说明估算依据，condition为个人适用条件，alternative为有依据的替代路径。缺失留空，不推断个人资格。deadline 使用北京时间，格式 YYYY-MM-DD HH:MM，"
     "只有日期时填 YYYY-MM-DD，不能臆造时间。无法确定时用空串；其余未知内容用空串。课堂的周次、节次和没有日期的时间必须保留在requirements。"
     '优先判断变更：出现延期、改到、推迟、取消必须填change，保留任务原名；仅明确考试或测验才是exam；上实验课、上机安排为lab，实验报告提交、作业为homework。闲聊为other。示例：数据库实验二报告周五提交 => {"kind":"homework","course":"数据库","title":"实验二报告","deadline":"","location":"","requirements":""}。数据库实验二报告延期 => {"kind":"change","course":"数据库","title":"实验二报告","deadline":"","location":"","requirements":""}。'
 )
@@ -355,6 +355,16 @@ def _clean_facts(raw: Any) -> dict[str, str]:
             value = value.strip()
             if value and len(value) <= FACTS_TEXT_MAX:
                 facts[key] = value
+    return facts
+
+
+def _evidenced_facts(raw, source):
+    facts = _clean_facts(raw)
+    quote = facts.get("riskEvidence")
+    if not quote or quote not in source:
+        facts.pop("riskEvidence", None)
+        if facts.get("risk") in ("critical", "serious"):
+            facts.pop("risk")
     return facts
 
 
@@ -726,7 +736,7 @@ def _handle_save(body: Mapping[str, Any], db_path: Any, *, automatic=False, tran
             raise _ApiError("version_required")
 
     fields = _select_fields(body.get("fields"), updating=updating)
-    facts = _clean_facts(body.get("facts"))
+    facts = _evidenced_facts(body.get("facts"), message["text"])
     now = _now_iso()
     if transaction is not None and (updating or not automatic or not transaction.in_transaction):
         raise ValueError("Only automatic inserts can join a transaction")
@@ -972,6 +982,9 @@ def _handle_list(body: Mapping[str, Any], db_path: Any) -> dict[str, Any]:
             if task['version']==1 and retest_detail(connection,task,task['accountAlias'],row['message_text']):
                 continue
             task["facts"] = facts.get(row["id"], {})
+            if task["kind"] == "homework" and not task["facts"].get("workload"):
+                from academic_rules.ranking import estimate_workload
+                task["estimatedWorkload"] = estimate_workload(task, row["message_text"])
             extra = placements.get(row["id"])
             if extra:
                 task["done"] = bool(extra["done"])

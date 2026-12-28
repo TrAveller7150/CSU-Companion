@@ -275,6 +275,9 @@ class Session:
                 # A new local identity lets a previously undone proposal be applied again.
                 ident=db.execute('INSERT INTO tasks(kind,course,title,deadline,location,requirements,group_alias,account_alias,message_id,message_text,sent_at,latest_evidence_ts,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)',
                     (kind,course,title,deadline,location,'','学业助手','agent-'+uuid.uuid4().hex,message['id'],message['text'],message['sentAt'],float(message['sentAt']),now,now)).lastrowid
+                facts=academic._evidenced_facts(args,'\n'.join(m['text'] for m in self.rows) if self.rows else message['text'])
+                if facts:
+                    db.execute('INSERT INTO task_facts(task_id,content) VALUES(?,?)',(ident,dump(facts)))
                 key='T'+str(ident)
                 if slot:
                     place(db,ident,kind,slot)

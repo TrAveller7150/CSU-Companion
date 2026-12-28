@@ -20,7 +20,7 @@ class PlanTest(unittest.TestCase):
         self.server = SimpleNamespace(academic_db_path=self.path)
         for i in range(2):
             saved = academic.handle('save', dict(message=dict(id=str(i), text='考试', sentAt=1797910500),
-                draft=dict(kind='exam', course='测试', title='测试'+str(i), deadline='2026-12-31')), self.path)
+                draft=dict(kind='exam', course='测试', title='测试'+str(i), deadline='2099-12-31')), self.path)
             self.assertIn('task', saved)
 
     def call(self, action='plan', **body):
@@ -38,7 +38,7 @@ class PlanTest(unittest.TestCase):
             db.execute("CREATE TABLE school_meta(key TEXT PRIMARY KEY, value TEXT)")
             db.execute("INSERT INTO school_meta VALUES('degree',?)", (json.dumps(degree),))
         plan = self.call()
-        self.assertEqual(plan["tasks"][0]["factors"]["credits"], 60)
+        self.assertEqual(plan["tasks"][0]["credits"], 2.5)
         self.assertEqual(plan["courseCredits"]["实习"], 1.5)
         self.assertIn("实习", plan["courses"])
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -59,10 +59,12 @@ class PlanTest(unittest.TestCase):
             self.assertIn('code', self.call('save-plan-task', **dict(payload, workload='不存在')))
             self.assertTrue(self.call('save-plan-task', **payload)['ok'])
             self.assertEqual(self.call('save-plan-task', **payload)['error'], 'version_conflict')
-        for strategy, first in [('research', '甲'), ('graduate', '乙')]:
+        for strategy, lead in [('research', 3), ('graduate', 4)]:
             self.call('save-strategy', strategy=strategy)
             plan = self.call()
-            self.assertEqual(plan['tasks'][0]['category'], first)
+            self.assertEqual(plan['tasks'][0]['category'], '乙')
+            self.assertEqual(plan['tasks'][0]['leadDays'], lead)
+            self.assertEqual(plan['tasks'][0]['assessmentLabel'], '占总评 10%')
             self.assertEqual(plan['tasks'][0]['note'], '开卷')
             self.assertEqual(plan['tasks'][0]['workload'], '一般')
         t = plan['tasks'][0]
@@ -182,12 +184,12 @@ class PlanTest(unittest.TestCase):
         self.call('save-strategy', strategy='graduate')
         first, last = self.call()['tasks']
         self.assertTrue(last['fallback'])
-        self.assertLess(last['score'], first['score'])
+        self.assertFalse(last['recommend'])
+        self.assertTrue(first['recommend'])
         self.call('save-strategy', strategy='research')
         a, b = self.call()['tasks']
-        self.assertGreater(a['score'], b['score'])
-        self.assertEqual(b['factors']['risk'],20)
-        self.assertGreater(b['score'],0)
+        self.assertTrue(a['recommend'] and b['recommend'])
+        self.assertEqual(a['prepareOn'], b['prepareOn'])
         self.assertIn('code', self.call('save-plan-task', **dict(last, mandatory=True)))
 
     def test_login_prompt(self):

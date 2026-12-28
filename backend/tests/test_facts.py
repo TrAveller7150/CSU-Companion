@@ -26,9 +26,10 @@ class FactsTest(unittest.TestCase):
             facts = {"workload": "极大", "risk": "critical", "condition": "需选课",
                      "alternative": "长" * 100, "reason": "通知", "confidence": "high",
                      "extra": "忽略"}
-            saved = academic.handle("save", {"message": MSG, "draft": DRAFT, "facts": facts}, db)
+            facts["riskEvidence"] = "缺交无法结课"
+            saved = academic.handle("save", {"message": dict(MSG, text="1月15日交报告，缺交无法结课"), "draft": DRAFT, "facts": facts}, db)
             tid = saved["task"]["id"]
-            expected = {"workload": "极大", "risk": "critical", "condition": "需选课",
+            expected = {"workload": "极大", "risk": "critical", "riskEvidence": "缺交无法结课", "condition": "需选课",
                         "reason": "通知", "confidence": "high"}
             listed = academic.handle("list", {}, db)["tasks"]
             self.assertEqual(listed[0]["facts"], expected)
@@ -49,6 +50,22 @@ class FactsTest(unittest.TestCase):
                 con.execute("DELETE FROM tasks WHERE id=?", (tid,))
             self.assertEqual(con.execute("SELECT COUNT(*) FROM task_facts WHERE task_id=?", (tid,)).fetchone()[0], 0)
             con.close()
+
+    def test_background_risk_needs_source_and_preserves_manual_workload(self):
+        import planner
+        with tempfile.TemporaryDirectory() as d:
+            server = SimpleNamespace(academic_db_path=Path(d)/'b.db')
+            target = batch.Batch(server)
+            messages = [MSG, dict(MSG, id='m2', text='缺交无法结课')]
+            facts = dict(workload='较大', risk='serious', riskEvidence='缺交无法结课')
+            inbox.apply(target, messages, [dict(DRAFT, ids=[0, 1], high=True, facts=facts)])
+            task, = planner.handle('plan', {}, server)['tasks']
+            self.assertEqual(task['leadDays'], 5)
+            self.assertEqual(task['riskLabel'], '缺交无法结课')
+            self.assertTrue(planner.handle('save-plan-task', dict(task, workload='较小'), server)['ok'])
+            task, = planner.handle('plan', {}, server)['tasks']
+            self.assertEqual(task['leadDays'], 2)
+            self.assertEqual(task['facts'], facts)
 
     def test_old_db_and_inbox_apply(self):
         with tempfile.TemporaryDirectory() as d:

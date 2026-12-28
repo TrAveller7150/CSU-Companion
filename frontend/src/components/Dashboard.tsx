@@ -56,19 +56,6 @@ const deadlineBadgeClass: Record<DeadlineUrgency,string> = {
   upcoming: 'bg-canvas text-ink-soft',
   undated: 'bg-[#f1f2f7] text-ink-soft',
 };
-type WeightItem = Plan['weights'][string][number];
-function sortReason(t:Task, item:WeightItem | undefined, today:string): string {
-  const days = taskDeadline(t, today).days;
-  const weight = item?.count && item.equal ? item.weight / item.count : null;
-  const workload = t.workloadLabel || t.workload;
-  const reason = t.mandatory ? '这项必须通过，建议先准备'
-    : weight ? `这项约占总评 ${Number(weight.toFixed(2))}%`
-    : ['较大','极大'].includes(workload || '') ? '预计比较费时，建议提前开始'
-    : item ? `这类任务合计占总评 ${item.weight}%`
-    : days !== null && days >= 0 && days <= 1 ? '记得留出检查时间' : '';
-  return reason || (days === null ? '尚未确定时间，可先核对要求' : '');
-}
-
 function QqLogin({token}:{token:string}) {
   const [state,setState] = useState('checking');
   const [detail,setDetail] = useState('');
@@ -132,7 +119,9 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
   const dates = weekDatesFromMonday(mondayOfWeekIso(today));
   const lessons = buildWeekGridEntries(dates,table.courses,normalizeAcademicTasks(scheduled),table.firstMonday)
     .filter(e=>e.date===today).sort((a,b)=>a.start-b.start);
-  const tasks = ranked.filter(t=>!t.overdue && (t.mandatory || t.facts?.risk!=='optional') && !(strategy==='graduate' && t.fallback && dateOf(t)));
+  const tasks = ranked.filter(t=>t.recommend);
+  const undated = tasks.filter(t=>!dateOf(t)).length;
+  const reminders = ranked.filter(t=>!t.recommend && !dateOf(t));
   const events = [...ranked.filter(t=>!t.slot), ...scheduled].filter(t=>dateOf(t))
     .sort((a,b)=>dateOf(a).localeCompare(dateOf(b)));
   const overdue = events.filter(t=>t.overdue && !t.slot);
@@ -199,14 +188,12 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
                   className={cx('rounded-md px-3 py-1.5',strategy===key?'bg-white text-accent-strong shadow-sm':'text-ink-soft')}>{label}</button>)}
               </div>
             </div>
-            <p className="mb-3 mt-2 text-xs leading-5 text-ink-soft">{strategy==='research'?'侧重单项成绩影响':strategy==='graduate'?'优先降低未通过风险':'兼顾考核占比和必过要求'}，同时考虑截止时间和剩余工作量。{tasks.some(t=>t.credits!=null) && '课程学分占排序权重的 '+(strategy==='graduate'?5:10)+'%。'}</p>
+            <p className="mb-3 mt-2 text-xs leading-5 text-ink-soft">24 小时内到期的优先，其余按建议开始日排序。{strategy==='research'?'大任务多留 1–2 天。':strategy==='graduate'?'必过或后果严重的任务多留 2 天，已接受补救的只提醒。':'按工作量预留 0–7 天，必过或后果严重的任务多留 1 天。'}</p>
             {stressTasks.length>=2 && <p className="mb-3 rounded-lg bg-warn-soft px-3 py-2 text-xs leading-5 text-warn">未来 7 天有 {stressTasks.length} 项工作量较大或极大的任务，建议提前安排。</p>}
             {!tasks.length && <div className="rounded-xl bg-canvas p-6 text-center text-ink-soft">
               <p className="mb-2">暂无需要优先处理的任务</p><button className={link} onClick={onReview}>查看分析结果 <ArrowUpRight size={14}/></button>
             </div>}
             {tasks.slice(0,all?undefined:3).map((t,i)=>{
-              const item = weights[t.course]?.find(w=>w.name===t.category);
-              const reason = sortReason(t,item,today);
               const deadline = taskDeadline(t, today);
               const dateLabel = formatDeadlineLabel(deadline, t.kind) || deadline.dateTimeLabel || '时间待定';
               const requirements = t.requirements?.trim();
@@ -230,7 +217,11 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
                         <span className={cx('tabular-nums font-medium', deadlineTextClass[deadline.urgency])}>{dateLabel}</span>
                         {deadline.relativeLabel && <span className={cx('ml-1.5 inline-block rounded px-1.5 py-0.5 align-middle text-[10.5px] font-medium', deadlineBadgeClass[deadline.urgency])}>{deadline.relativeLabel}</span>}
                       </span>
-                      {reason && <span className="min-w-0 break-words">{reason}</span>}
+                      {t.assessmentLabel && <span>{t.assessmentLabel}</span>}
+                      {t.riskLabel && <span className="break-words text-warn">{t.riskLabel}</span>}
+                      <span className={cx('break-words',t.dueSoon && 'font-medium text-danger')}>
+                        {t.workloadLabel==='待估'?'工作量待估':(t.workload?'工作量':'预计工作量')+t.workloadLabel} · {t.priorityReason}
+                      </span>
                       {(requirements || note) && <details className="min-w-0 max-w-full text-xs text-muted [&[open]]:basis-full">
                         <summary className="cursor-pointer select-none whitespace-nowrap hover:text-ink-soft">查看要求</summary>
                         <div className="mt-1.5 max-w-full space-y-1.5 rounded-lg bg-canvas p-2.5 leading-5">
@@ -243,7 +234,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
                 </div>
               </article>;
             })}
-            {tasks.length>3 && <button className={link} onClick={()=>setAll(!all)}>{all?'收起':'全部 '+tasks.length+' 项'}</button>}
+            {tasks.length>3 && <button className={link} onClick={()=>setAll(!all)}>{all?'收起':'全部 '+tasks.length+' 项'+(undated?' · '+undated+' 项时间待定':'')}</button>}
             <ReviewPlan key={strategy} token={token} onSaved={reload} onCheck={id=>setEditor(tasks.find(t=>t.id===id) ?? null)}/>
           </section>
         </div>
@@ -258,6 +249,9 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
           </section>
           <section className={card}><h2 className={heading}>截止与安排<span className="text-[11px] font-normal text-muted">北京时间</span></h2>
             {upcoming.some(t=>t.dueSoon) && <p className="mt-3 text-xs text-warn">24 小时内有 {upcoming.filter(t=>t.dueSoon).length} 项截止或开始</p>}
+            {reminders.map(t=><button key={t.id} className="mt-4 block text-left text-[13px] hover:text-accent-strong" onClick={()=>setEditor(t)}>
+              <span className="mr-2 text-muted">时间待定 · 仅提醒</span>{t.course} · {t.title}
+            </button>)}
             {!events.length && <p className="mt-4 text-xs text-muted">暂无已确定日期的事项</p>}
             {overdue.length>0 && <p className="mt-3 text-xs text-danger">{overdue.length} 项已过期，请核对或更新</p>}
             {[...upcoming,...overdue.reverse()].map(t=>{
@@ -265,7 +259,7 @@ export function Dashboard({token,revision,pending,onCalendar,onReview,onMenu}: P
               const dateLabel = formatDeadlineLabel(deadline, t.kind) || deadline.dateTimeLabel || '时间待定';
               return <button key={t.id} className="mt-4 flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 text-left text-[13px] hover:text-accent-strong" onClick={()=>setEditor(t)}>
                 <span className={cx('shrink-0 tabular-nums font-medium',deadlineTextClass[deadline.urgency])}>{dateLabel}{deadline.relativeLabel && <span className={cx('ml-1 rounded px-1 py-0.5 text-[10.5px] font-medium', deadlineBadgeClass[deadline.urgency])}>{deadline.relativeLabel}</span>}</span>
-                <span className="min-w-[6em] flex-1 break-words">{t.course ? t.course+' · ' : ''}{t.title}{strategy==='graduate' && t.fallback && <span className="ml-2 text-xs text-muted">有替代方案 · 仅提醒</span>}</span><ChevronRight size={12}/>
+                <span className="min-w-[6em] flex-1 break-words">{t.course ? t.course+' · ' : ''}{t.title}{!t.overdue && t.recommend===false && <span className="ml-2 text-xs text-muted">{t.fallback?'有替代方案 · ':''}仅提醒</span>}</span><ChevronRight size={12}/>
               </button>;
             })}
           </section>

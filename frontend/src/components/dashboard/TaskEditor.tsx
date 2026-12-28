@@ -20,11 +20,14 @@ export interface Task {
   minutes: number | null;
   workload?: string;
   workloadLabel?: string;
-  facts?: { risk?: string; reason?: string; condition?: string; alternative?: string; confidence?: string };
-  factors?: { time: number; workload: number; grade: number; risk: number; credits: number };
+  facts?: { risk?: string; riskEvidence?: string; reason?: string; condition?: string; alternative?: string; confidence?: string };
+  recommend?: boolean;
+  priorityReason?: string;
+  assessmentLabel?: string;
+  riskLabel?: string;
+  leadDays?: number;
+  prepareOn?: string;
   note: string;
-  score: number;
-  reasons: string[];
   slot?: { date: string; start: number; end: number; replaces: string } | null;
 }
 

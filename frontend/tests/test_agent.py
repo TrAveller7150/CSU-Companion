@@ -20,6 +20,20 @@ class AgentTest(unittest.TestCase):
         self.a=agent.Session(self.db,'下周一早八数学实验','2026-12-25')
         self.lab=dict(course='数学',kind='lab',title='实验',date='2026-12-28',time='08:00')
 
+    def test_created_task_keeps_workload_and_only_sourced_risk(self):
+        import json
+        self.a.text='周五交数学报告，不交不能参加考试'
+        for i,quote in enumerate(('不交不能参加考试','挂科重修')):
+            payload=dict(kind='homework',course='数学',title='报告'+str(i),date='2026-12-25',
+                         workload='较大',risk='serious',riskEvidence=quote,reason='整理多份材料')
+            name,args=agent.parse_call(dict(id='x',function=dict(name='create_event',arguments=json.dumps(payload))),agent.TOOLS)
+            self.a.apply(name,args)
+            row=self.db.execute('SELECT content FROM task_facts ORDER BY task_id DESC LIMIT 1').fetchone()
+            facts=json.loads(row[0])
+            self.assertEqual(facts['workload'],'较大')
+            self.assertEqual('riskEvidence' in facts, i==0)
+            self.assertEqual('risk' in facts, i==0)
+
     def test_lifecycle(self):
         result=self.a.apply('create_event',self.lab)
         found=self.a.query('get_schedule',dict(date='2026-12-28'))
